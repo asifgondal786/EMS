@@ -69,11 +69,13 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 | Custom registers per department (create your own record type + fields, use immediately) | Done |
 | 8 departments with starter registers: Clerical, Accounts, Vehicular, Supply, Security, Admin, Technical, **SSR** | Starter (generic registers) |
 | SSR: camera wall (snapshot / MJPEG / HLS), camera register, extension directory, call log, faults | Done (viewer) |
+| Security: visitors with host approval, gate pass and gate check-in/out | Done |
+| Security: ordered QR patrol checkpoints, missed-checkpoint alerts and supervisor resolution | Done |
 | Urdu / English toggle, RTL layout, installable web app manifest | Basic |
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
-Attendance devices / GPS capture and Security patrol, shift handover and incident workflows; GPS live map for buses, stock ledger and GRN, double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
+Attendance devices / GPS capture, Security shift handover and incident workflows; GPS live map for buses, stock ledger and GRN, double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
 
 ## Structure
 

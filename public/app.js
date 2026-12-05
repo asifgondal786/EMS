@@ -9,8 +9,8 @@ const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [
 let refreshInFlight = null;
 
 const I18N = {
-  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', clockIn: 'Clock in', clockOut: 'Clock out', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
-  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
+  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', clockIn: 'Clock in', clockOut: 'Clock out', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
+  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', patrol: 'گشت', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -344,7 +344,7 @@ function connectSocket() {
     // current view over the authenticated HTTP API so chat and roster stay synchronized.
     state.pollTimer = setInterval(() => {
       if (!state.user || !state.onEvent || !navigator.onLine) return;
-      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update']) state.onEvent(ev, {});
+      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update']) state.onEvent(ev, {});
     }, 10000);
     return;
   }
@@ -368,7 +368,7 @@ function connectSocket() {
       socket.connect();
     } catch { logout(); }
   });
-  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'presence']) {
+  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'presence']) {
     state.socket.on(ev, (p) => { if (state.onEvent) state.onEvent(ev, p); });
   }
   state.socket.on('notify', (p) => { if (p.user_id === state.user.id) toast(p.text); });
@@ -389,6 +389,7 @@ function navItems() {
   const d = dept();
   if (d && d.code === 'SSR') items.push(['#/wall', '📹', t('wall')]);
   if (d && d.code === 'SEC') items.push(['#/visitors', '🪪', t('visitors')]);
+  if (d && d.code === 'SEC') items.push(['#/patrol', '🛡️', t('patrol')]);
   const rts = (state.config && state.config.recordTypes) || [];
   return { items, rts };
 }
@@ -421,7 +422,7 @@ function layout() {
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
   const sel = $('#deptsel');
-  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|attendance|roster|leave|visitors|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
+  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|attendance|roster|leave|visitors|patrol|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
   refreshOfflineIndicator();
   $('#sync-status').onclick = () => syncOfflineQueue(true);
 }
@@ -641,6 +642,45 @@ views.leave = async (root) => {
 };
 
 // ===== Security visitors =====
+views.patrol = async (root) => {
+  const canManage = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);
+  const ownRound = () => patrol?.rounds?.find((round) => round.user_id === state.user.id && round.status === 'in_progress');
+  let patrol = null; let cameraStream = null; let scanning = false;
+  const stopCamera = () => { scanning = false; cameraStream?.getTracks().forEach((track) => track.stop()); cameraStream = null; };
+  state.cleanup = stopCamera;
+  async function load() {
+    patrol = await api('GET', `/patrol?dept=${state.deptId}`);
+    const active = ownRound();
+    const openAlerts = patrol.alerts.filter((alert) => alert.status === 'open').length;
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('patrol')}</h2><span class="pill ${openAlerts ? 'blocked' : 'working'}">${openAlerts} open alert${openAlerts === 1 ? '' : 's'}</span></div>
+      <div class="card muted" style="margin-bottom:14px">Follow checkpoints in sequence. Print each checkpoint code as a QR label using <code>EMS-PATROL:&lt;code&gt;</code>; scan it with the camera or enter the code below.</div>
+      ${canManage ? `<div class="card" style="margin-bottom:14px"><h3>Configure checkpoints</h3><form id="patrol-checkpoint-form" class="row"><input name="name" required maxlength="100" placeholder="Checkpoint name"><input name="sequence" type="number" required min="1" max="100" placeholder="Sequence"><button class="btn green">Add checkpoint</button></form><div class="small muted" style="margin-top:8px">Sequence numbers must be unique. Existing codes stay the same.</div></div>` : ''}
+      <div class="grid cols" style="margin-bottom:14px">${patrol.checkpoints.map((checkpoint) => `<div class="card"><div class="row"><b class="grow">${checkpoint.sequence}. ${esc(checkpoint.name)}</b><button class="btn sec sm" data-copy-patrol="${esc(checkpoint.code)}">Copy QR payload</button></div><code>EMS-PATROL:${esc(checkpoint.code)}</code></div>`).join('') || '<div class="card muted">No checkpoints configured yet.</div>'}</div>
+      ${active ? `<div class="card" style="margin-bottom:14px"><div class="row"><h3 class="grow" style="margin:0">Patrol in progress · ${esc(active.officer_name)}</h3><button class="btn amber sm" data-cancel-round="${active.id}">Cancel patrol</button></div><p>${active.next_checkpoint ? `Next expected: <b>${active.next_checkpoint.sequence}. ${esc(active.next_checkpoint.name)}</b>` : 'All checkpoints scanned.'}</p><div class="small muted">Scanned: ${active.scans.map((scan) => `${scan.sequence}. ${esc(scan.checkpoint_name)} · ${hhmm(scan.scanned_at)}`).join(' → ') || 'None yet'}</div>
+        <div class="row" style="margin-top:12px"><button class="btn" id="patrol-camera">Scan QR with camera</button><span id="patrol-scan-status" class="small muted"></span></div><video id="patrol-video" playsinline muted style="display:none;width:100%;max-height:280px;margin-top:10px;border-radius:8px"></video><form id="patrol-scan-form" class="row" style="margin-top:10px"><input name="code" required placeholder="EMS-PATROL:ABCDEF012345"><button class="btn green">Record checkpoint</button></form></div>` : `<div class="card" style="margin-bottom:14px"><h3>Start a patrol</h3><p class="muted">${patrol.checkpoints.length ? `${patrol.checkpoints.length} checkpoints in this route.` : 'A Security supervisor must configure checkpoints first.'}</p><button class="btn green" id="patrol-start" ${!patrol.checkpoints.length || state.user.role === 'auditor' ? 'disabled' : ''}>Start patrol</button></div>`}
+      ${canManage ? `<h3>Missed checkpoint alerts</h3><div class="grid cols" style="margin-bottom:14px">${patrol.alerts.map((alert) => `<div class="card"><div class="row"><b class="grow">${alert.status === 'open' ? '⚠ Open' : '✓ Resolved'} · ${esc(alert.officer_name)}</b><span class="small muted">${dt(alert.created_at)}</span></div><div>Skipped ${esc(alert.missed_checkpoint_name)} and scanned ${esc(alert.observed_checkpoint_name)}</div>${alert.resolution_note ? `<div class="small muted">Resolution: ${esc(alert.resolution_note)}</div>` : ''}${alert.status === 'open' ? `<button class="btn green sm" style="margin-top:8px" data-resolve-alert="${alert.id}">Resolve alert</button>` : ''}</div>`).join('') || '<div class="card muted">No checkpoint alerts.</div>'}</div>
+      <h3>Recent patrols</h3><div class="grid cols">${patrol.rounds.map((round) => `<div class="card"><div class="row"><b class="grow">${esc(round.officer_name)}</b><span class="pill ${round.status === 'completed' ? 'done' : round.status === 'in_progress' ? 'working' : 'idle'}">${esc(round.status.replace('_', ' '))}</span></div><div class="small muted">Started ${dt(round.started_at)}${round.completed_at ? ` · Ended ${dt(round.completed_at)}` : ''}</div><div class="small">${round.scans.map((scan) => `${scan.sequence}. ${esc(scan.checkpoint_name)}`).join(' → ') || 'No scans'}</div></div>`).join('') || '<div class="card muted">No patrols recorded.</div>'}</div>` : ''}`;
+    $('#patrol-checkpoint-form', root)?.addEventListener('submit', guard(async (event) => { event.preventDefault(); const form = Object.fromEntries(new FormData(event.currentTarget)); await api('POST', '/patrol/checkpoints', { department_id: state.deptId, ...form, sequence: Number(form.sequence) }); toast('Checkpoint added'); await load(); }));
+    $('#patrol-start', root)?.addEventListener('click', guard(async () => { await api('POST', '/patrol/rounds', { department_id: state.deptId }); toast('Patrol started'); await load(); }));
+    $('#patrol-scan-form', root)?.addEventListener('submit', guard(async (event) => { event.preventDefault(); const code = new FormData(event.currentTarget).get('code'); await api('POST', `/patrol/rounds/${active.id}/scan`, { code }); stopCamera(); toast('Checkpoint recorded'); await load(); }));
+    $('#patrol-camera', root)?.addEventListener('click', guard(async () => {
+      if (!window.BarcodeDetector || !navigator.mediaDevices?.getUserMedia) { $('#patrol-scan-status', root).textContent = 'Camera QR scanning is unsupported here; enter the QR payload manually.'; return; }
+      try {
+        const detector = new BarcodeDetector({ formats: ['qr_code'] }); const video = $('#patrol-video', root); cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        video.srcObject = cameraStream; video.style.display = 'block'; await video.play(); scanning = true; $('#patrol-scan-status', root).textContent = 'Point the camera at a checkpoint label.';
+        const detect = async () => { if (!scanning) return; try { const codes = await detector.detect(video); if (codes[0]?.rawValue) { scanning = false; $('#patrol-scan-form [name="code"]', root).value = codes[0].rawValue; $('#patrol-scan-status', root).textContent = 'QR captured. Press Record checkpoint to save.'; stopCamera(); return; } } catch {} requestAnimationFrame(detect); }; requestAnimationFrame(detect);
+      } catch (error) { $('#patrol-scan-status', root).textContent = `Could not start camera: ${error.message}. Enter the code manually.`; }
+    }));
+    root.onclick = guard(async (event) => {
+      const copy = event.target.closest('[data-copy-patrol]'); if (copy) { await navigator.clipboard.writeText(`EMS-PATROL:${copy.dataset.copyPatrol}`); toast('QR payload copied'); return; }
+      const cancel = event.target.closest('[data-cancel-round]'); if (cancel) { const reason = prompt('Reason for cancelling this patrol:'); if (!reason?.trim()) return; await api('POST', `/patrol/rounds/${cancel.dataset.cancelRound}/cancel`, { reason: reason.trim() }); toast('Patrol cancelled'); await load(); return; }
+      const resolve = event.target.closest('[data-resolve-alert]'); if (resolve) { const note = prompt('Resolution note:'); if (!note?.trim()) return; await api('POST', `/patrol/alerts/${resolve.dataset.resolveAlert}/resolve`, { note: note.trim() }); toast('Alert resolved'); await load(); }
+    });
+  }
+  state.onEvent = (event) => { if (event === 'patrol:update') guard(load)(); };
+  await load();
+};
+
 views.visitors = async (root) => {
   if (dept()?.code !== 'SEC') { root.innerHTML = '<div class="card">Visitor management is available in the Security department.</div>'; return; }
   const canOperateGate = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);

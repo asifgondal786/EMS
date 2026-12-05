@@ -38,7 +38,7 @@ per-route permission tests; backups script for `data/ecms.db`; `.env` support; D
 (QR / ID-card login with PIN, big icon UI, Urdu labels); photo proof upload (multer, store in `uploads/`, limit size, serve with auth);
 voice notes in chat (MediaRecorder); supervisor "update on behalf of worker".
 **Phase C - Workforce & Security:** attendance (QR/GPS/supervisor entry), shifts, leave with approval chain, roster by post; Security module:
-visitor entry/exit with host approval, gate pass, patrol checkpoints (QR scan sequence, missed-checkpoint alert), shift handover (must be acknowledged), incident -> auto task, panic broadcast.
+visitor entry/exit with host approval and gate pass; ordered patrol checkpoints with QR scan sequence and missed-checkpoint alerts; shift handover (must be acknowledged), incident -> auto task, panic broadcast.
 **Phase D - Technical + SSR:** ticket SLA timers and escalation; requester live status and rating; preventive-maintenance schedules (auto-create tasks);
 SSR: camera health check (ping/HTTP status of stream URL every N minutes, auto-mark Offline, raise fault), HLS playback with hls.js, PTZ/preset links, snapshot history;
 telephone exchange: extension directory search, call-log import (CSV from PBX / CDR), optional integration with Asterisk/FreePBX AMI or CDR database for live call status, call statistics per extension/day.

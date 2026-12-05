@@ -221,6 +221,32 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('POST', `/api/visitors/${r.data.id}/decision`, { decision: 'rejected' }, 'sec.guard1')).status, 400);
     r = await api('POST', `/api/visitors/${r.data.id}/decision`, { decision: 'rejected', note: 'Host unavailable' }, 'sec.guard1'); assert.equal(r.status, 200); assert.equal(r.data.status, 'rejected');
     ok('Security visitor request, host approval, gate pass, checked-in/out status, rejection and department isolation');
+
+    const checkpoints = [];
+    for (const [sequence, name] of [[1, 'Main gate'], [2, 'Control room'], [3, 'North wing']]) {
+      r = await api('POST', '/api/patrol/checkpoints', { department_id: security.id, name, sequence }, 'sec.head');
+      assert.equal(r.status, 201); assert.match(r.data.code, /^[A-F0-9]{12}$/); checkpoints.push(r.data);
+    }
+    assert.equal((await api('POST', '/api/patrol/checkpoints', { department_id: security.id, name: 'Duplicate', sequence: 1 }, 'sec.head')).status, 409);
+    assert.equal((await api('POST', '/api/patrol/checkpoints', { department_id: security.id, name: 'Forbidden', sequence: 4 }, 'sec.guard1')).status, 403);
+    assert.equal((await api('GET', `/api/patrol?dept=${security.id}`, null, 'tech.elec')).status, 403);
+    r = await api('POST', '/api/patrol/rounds', { department_id: security.id }, 'sec.guard1'); assert.equal(r.status, 201); const roundId = r.data.id;
+    assert.equal((await api('POST', '/api/patrol/rounds', { department_id: security.id }, 'sec.guard1')).status, 409);
+    assert.equal((await api('POST', `/api/patrol/rounds/${roundId}/scan`, { code: 'invalid' }, 'sec.guard1')).status, 400);
+    r = await api('POST', `/api/patrol/rounds/${roundId}/scan`, { code: `EMS-PATROL:${checkpoints[2].code}` }, 'sec.guard1');
+    assert.equal(r.status, 409); assert.equal(r.data.alert.missed_checkpoint, 'Main gate');
+    r = await api('GET', `/api/patrol?dept=${security.id}`, null, 'sec.guard1'); assert.equal(r.data.alerts.length, 1); assert.equal(r.data.rounds[0].next_checkpoint.name, 'Main gate');
+    assert.equal((await api('GET', `/api/patrol?dept=${security.id}`, null, 'sec.head')).data.alerts[0].status, 'open');
+    for (const checkpoint of checkpoints) {
+      r = await api('POST', `/api/patrol/rounds/${roundId}/scan`, { code: `EMS-PATROL:${checkpoint.code}` }, 'sec.guard1');
+      assert.equal(r.status, 201); assert.equal(r.data.completed, checkpoint.sequence === 3);
+    }
+    assert.equal((await api('POST', `/api/patrol/rounds/${roundId}/scan`, { code: `EMS-PATROL:${checkpoints[2].code}` }, 'sec.guard1')).status, 409);
+    const patrolAlert = (await api('GET', `/api/patrol?dept=${security.id}`, null, 'sec.head')).data.alerts[0];
+    assert.equal((await api('POST', `/api/patrol/alerts/${patrolAlert.id}/resolve`, { note: 'Reviewed with the patrol officer' }, 'sec.guard1')).status, 403);
+    assert.equal((await api('POST', `/api/patrol/alerts/${patrolAlert.id}/resolve`, { note: 'Reviewed with the patrol officer' }, 'sec.head')).status, 200);
+    assert.equal((await api('GET', `/api/patrol?dept=${security.id}`, null, 'sec.head')).data.alerts[0].status, 'resolved');
+    ok('Security patrol setup, ordered scans, skipped checkpoint alert, round completion and resolution permissions');
     console.log('\nALL TESTS PASSED');
     sock.close();
   } catch (e) { console.error('\nFAILED:', e.message); process.exitCode = 1; }

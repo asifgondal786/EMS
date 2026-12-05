@@ -158,6 +158,69 @@ CREATE INDEX IF NOT EXISTS idx_visitors_decision_by ON visitors(decision_by);
 CREATE INDEX IF NOT EXISTS idx_visitors_checked_in_by ON visitors(checked_in_by);
 CREATE INDEX IF NOT EXISTS idx_visitors_checked_out_by ON visitors(checked_out_by);
 
+CREATE TABLE IF NOT EXISTS patrol_checkpoints (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  name TEXT NOT NULL,
+  code TEXT NOT NULL,
+  sequence INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  UNIQUE(department_id, code),
+  UNIQUE(department_id, sequence)
+);
+CREATE INDEX IF NOT EXISTS idx_patrol_checkpoints_department ON patrol_checkpoints(department_id, active, sequence);
+
+CREATE TABLE IF NOT EXISTS patrol_rounds (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'in_progress' CHECK (status IN ('in_progress','completed','cancelled')),
+  started_at TEXT NOT NULL,
+  completed_at TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE(id, department_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_patrol_one_active_round ON patrol_rounds(user_id) WHERE status='in_progress';
+CREATE INDEX IF NOT EXISTS idx_patrol_rounds_department ON patrol_rounds(department_id, status, started_at);
+CREATE INDEX IF NOT EXISTS idx_patrol_rounds_user ON patrol_rounds(user_id, status, started_at);
+
+CREATE TABLE IF NOT EXISTS patrol_scans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  round_id INTEGER NOT NULL REFERENCES patrol_rounds(id),
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  checkpoint_id INTEGER NOT NULL REFERENCES patrol_checkpoints(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  sequence INTEGER NOT NULL,
+  scanned_at TEXT NOT NULL,
+  UNIQUE(round_id, checkpoint_id)
+);
+CREATE INDEX IF NOT EXISTS idx_patrol_scans_round ON patrol_scans(round_id, sequence);
+CREATE INDEX IF NOT EXISTS idx_patrol_scans_department ON patrol_scans(department_id, scanned_at);
+CREATE INDEX IF NOT EXISTS idx_patrol_scans_checkpoint ON patrol_scans(checkpoint_id);
+CREATE INDEX IF NOT EXISTS idx_patrol_scans_user ON patrol_scans(user_id, scanned_at);
+
+CREATE TABLE IF NOT EXISTS patrol_alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  round_id INTEGER NOT NULL REFERENCES patrol_rounds(id),
+  missed_checkpoint_id INTEGER NOT NULL REFERENCES patrol_checkpoints(id),
+  observed_checkpoint_id INTEGER NOT NULL REFERENCES patrol_checkpoints(id),
+  reported_by INTEGER NOT NULL REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
+  resolution_note TEXT,
+  resolved_by INTEGER REFERENCES users(id),
+  resolved_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_patrol_alerts_department ON patrol_alerts(department_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_patrol_alerts_round ON patrol_alerts(round_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_patrol_alerts_missed_checkpoint ON patrol_alerts(missed_checkpoint_id);
+CREATE INDEX IF NOT EXISTS idx_patrol_alerts_observed_checkpoint ON patrol_alerts(observed_checkpoint_id);
+CREATE INDEX IF NOT EXISTS idx_patrol_alerts_reported_by ON patrol_alerts(reported_by);
+CREATE INDEX IF NOT EXISTS idx_patrol_alerts_resolved_by ON patrol_alerts(resolved_by);
+
 -- Custom trades / skills per department (tradesman types the department defines itself)
 CREATE TABLE IF NOT EXISTS trades (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
