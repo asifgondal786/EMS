@@ -5,12 +5,12 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null };
+const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, pollTimer: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null };
 let refreshInFlight = null;
 
 const I18N = {
-  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', clockIn: 'Clock in', clockOut: 'Clock out', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
-  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
+  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', clockIn: 'Clock in', clockOut: 'Clock out', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
+  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -310,8 +310,19 @@ async function loadConfig() {
 }
 
 function connectSocket() {
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = null;
   if (state.socket) state.socket.close();
-  if (typeof io !== 'function') { state.socket = null; return; }
+  if (typeof io !== 'function') {
+    state.socket = null;
+    // Vercel Functions do not keep this Express process alive for Socket.IO. Refresh the
+    // current view over the authenticated HTTP API so chat and roster stay synchronized.
+    state.pollTimer = setInterval(() => {
+      if (!state.user || !state.onEvent || !navigator.onLine) return;
+      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update']) state.onEvent(ev, {});
+    }, 10000);
+    return;
+  }
   state.socket = io({ auth: { token: state.token } });
   const socket = state.socket;
   socket.on('connect_error', async (err) => {
@@ -332,7 +343,7 @@ function connectSocket() {
       socket.connect();
     } catch { logout(); }
   });
-  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'presence']) {
+  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'presence']) {
     state.socket.on(ev, (p) => { if (state.onEvent) state.onEvent(ev, p); });
   }
   state.socket.on('notify', (p) => { if (p.user_id === state.user.id) toast(p.text); });
@@ -347,6 +358,7 @@ function navItems() {
   items.push(['#/tasks', '🗂️', t('tasks')]);
   items.push(['#/chat', '💬', t('chat')]);
   items.push(['#/attendance', '🕘', t('attendance')]);
+  items.push(['#/roster', '📅', t('roster')]);
   if (!isField) items.push(['#/eod', '🌙', t('eod')]);
   const d = dept();
   if (d && d.code === 'SSR') items.push(['#/wall', '📹', t('wall')]);
@@ -382,7 +394,7 @@ function layout() {
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
   const sel = $('#deptsel');
-  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|attendance|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
+  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|attendance|roster|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
   refreshOfflineIndicator();
   $('#sync-status').onclick = () => syncOfflineQueue(true);
 }
@@ -547,6 +559,29 @@ views.attendance = async (root) => {
     });
   }
   state.onEvent = (event) => { if (event === 'attendance:update') guard(load)(); };
+  await load();
+};
+
+// ===== Shift roster =====
+views.roster = async (root) => {
+  const canManage = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);
+  let date = localDate();
+  async function load() {
+    const [data, shifts] = await Promise.all([
+      api('GET', `/roster?dept=${state.deptId}&date=${encodeURIComponent(date)}`),
+      api('GET', `/shifts?dept=${state.deptId}`),
+    ]);
+    const rows = data.rows || [];
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('roster')}</h2><input id="roster-date" type="date" value="${esc(date)}"></div>
+      ${canManage ? `<div class="card" style="margin-bottom:14px"><h3>Create shift</h3><form id="shift-form" class="row"><input name="name" placeholder="Shift name" required maxlength="80"><input name="starts_at" type="time" required><input name="ends_at" type="time" required><button class="btn green">Add shift</button></form></div>
+      ${shifts.length ? `<div class="card" style="margin-bottom:14px"><h3>Assign a post</h3><form id="roster-form" class="form-grid"><label>Employee<select name="user_id" required>${state.users.filter((u) => u.role !== 'auditor').map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label><label>Shift<select name="shift_id" required>${shifts.map((s) => `<option value="${s.id}">${esc(s.name)} · ${esc(s.starts_at)}–${esc(s.ends_at)}</option>`).join('')}</select></label><label>Post<input name="post" required maxlength="120" placeholder="e.g. Gate A"></label><label>Note<input name="note" maxlength="500"></label><button class="btn green">Assign</button></form></div>` : '<div class="card muted" style="margin-bottom:14px">Create a shift before assigning posts.</div>'}` : ''}
+      <div class="grid cols">${rows.map((row) => `<div class="card"><div class="row"><b class="grow">${esc(row.full_name)}</b><span class="pill">${row.shift_name ? esc(row.shift_name) : 'Unassigned'}</span></div>${row.shift_name ? `<div>${esc(row.starts_at)}–${esc(row.ends_at)} · <b>${esc(row.post)}</b></div><div class="small muted">${esc(row.note || '')}</div>${canManage && row.id ? `<button class="btn sec sm" data-remove-roster="${row.id}">Remove</button>` : ''}` : '<div class="muted">No post assigned</div>'}</div>`).join('') || '<div class="card muted">No employees found.</div>'}</div>`;
+    $('#roster-date', root).onchange = guard(async (e) => { date = e.target.value || localDate(); await load(); });
+    $('#shift-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/shifts', { ...f, department_id: state.deptId }); toast('Shift created'); await load(); }));
+    $('#roster-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/roster', { ...f, shift_date: date }); toast('Roster assigned'); await load(); }));
+    root.onclick = guard(async (e) => { const btn = e.target.closest('[data-remove-roster]'); if (!btn) return; await api('DELETE', `/roster/${btn.dataset.removeRoster}`); toast('Roster assignment removed'); await load(); });
+  }
+  state.onEvent = (event) => { if (event === 'roster:update') guard(load)(); };
   await load();
 };
 
@@ -732,7 +767,7 @@ views.chat = async (root) => {
     });
   }
   state.onEvent = (ev, p) => {
-    if (ev === 'message:new' && p.channel_id === cur.id && !kindFilter) { msgs.push(p); draw(true); }
+    if (ev === 'message:new' && (!p.channel_id || p.channel_id === cur.id)) guard(() => openChannel(cur))();
     if (ev === 'notice:ack') guard(() => openChannel(cur))();
     if (ev === 'task:update') guard(() => openChannel(cur))();
   };

@@ -39,6 +39,7 @@ app.use('/api', require('./routes/org'));
 app.use('/api', require('./routes/custom'));
 app.use('/api', require('./routes/tasks'));
 app.use('/api', require('./routes/attendance'));
+app.use('/api', require('./routes/workforce'));
 app.use('/api', require('./routes/chat'));
 app.use('/api', require('./routes/reports'));
 app.get('/api/health', async (req, res, next) => {

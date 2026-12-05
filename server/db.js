@@ -84,6 +84,32 @@ CREATE TABLE IF NOT EXISTS attendance (
 );
 CREATE INDEX IF NOT EXISTS idx_attendance_department_date ON attendance(department_id, attendance_date);
 
+CREATE TABLE IF NOT EXISTS shifts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  name TEXT NOT NULL,
+  starts_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  UNIQUE(department_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS shift_roster (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  shift_id INTEGER NOT NULL REFERENCES shifts(id),
+  shift_date TEXT NOT NULL,
+  post TEXT NOT NULL,
+  note TEXT,
+  assigned_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  UNIQUE(user_id, shift_date)
+);
+CREATE INDEX IF NOT EXISTS idx_roster_department_date ON shift_roster(department_id, shift_date);
+
 -- Custom trades / skills per department (tradesman types the department defines itself)
 CREATE TABLE IF NOT EXISTS trades (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

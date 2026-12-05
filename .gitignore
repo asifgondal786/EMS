@@ -3,3 +3,7 @@ data/*.db*
 data/backups/
 .env
 uploads/
+
+.vercel
+.env*
+!.env.example
