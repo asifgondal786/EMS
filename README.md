@@ -56,6 +56,8 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 | Offline field work | Service-worker app shell, IndexedDB queue for task actions, basic chat and voice notes with idempotent replay; private task photo proof (JPEG/PNG/WebP, 2 MB); supervisor task updates are attributed to the acting supervisor |
 | Kiosk / ID-card sign-in | Optional 6–8 digit bcrypt PIN, large keypad, Urdu/English UI and QR scan for `EMS:username` IDs; kiosk sessions expire after 8 hours |
 | Workforce attendance | Daily clock-in/out for employees, supervisor entry with required note, department-scoped views, Pakistan-local work date, and audited actor attribution |
+| Shifts and post roster | Department shifts, daily employee-to-post assignment, overlap-safe unique roster assignment, and roster audit events |
+| Leave approvals | Employee requests, pending cancellation, manager approval/rejection with notes, overlap protection, department scope and audit trail |
 | Login, 7 roles, department-scoped access, audit log | Done |
 | Tasks: assign, timer, start / pause / block (reason required) / progress / review / done, event timeline | Done |
 | Live dashboard (per employee: current task, progress, running timer, idle alert), employee day timeline | Done |
@@ -70,7 +72,7 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
-Shift rosters, leave approval chain and attendance devices; GPS live map for buses, stock ledger and GRN, double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
+Attendance devices / GPS capture and security visitor, patrol, handover and incident workflows; GPS live map for buses, stock ledger and GRN, double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
 
 ## Structure
 

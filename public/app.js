@@ -9,8 +9,8 @@ const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [
 let refreshInFlight = null;
 
 const I18N = {
-  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', clockIn: 'Clock in', clockOut: 'Clock out', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
-  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
+  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', clockIn: 'Clock in', clockOut: 'Clock out', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
+  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -344,7 +344,7 @@ function connectSocket() {
     // current view over the authenticated HTTP API so chat and roster stay synchronized.
     state.pollTimer = setInterval(() => {
       if (!state.user || !state.onEvent || !navigator.onLine) return;
-      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update']) state.onEvent(ev, {});
+      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update']) state.onEvent(ev, {});
     }, 10000);
     return;
   }
@@ -368,7 +368,7 @@ function connectSocket() {
       socket.connect();
     } catch { logout(); }
   });
-  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'presence']) {
+  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'presence']) {
     state.socket.on(ev, (p) => { if (state.onEvent) state.onEvent(ev, p); });
   }
   state.socket.on('notify', (p) => { if (p.user_id === state.user.id) toast(p.text); });
@@ -384,6 +384,7 @@ function navItems() {
   items.push(['#/chat', '💬', t('chat')]);
   items.push(['#/attendance', '🕘', t('attendance')]);
   items.push(['#/roster', '📅', t('roster')]);
+  items.push(['#/leave', '📝', t('leave')]);
   if (!isField) items.push(['#/eod', '🌙', t('eod')]);
   const d = dept();
   if (d && d.code === 'SSR') items.push(['#/wall', '📹', t('wall')]);
@@ -419,7 +420,7 @@ function layout() {
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
   const sel = $('#deptsel');
-  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|attendance|roster|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
+  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|attendance|roster|leave|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
   refreshOfflineIndicator();
   $('#sync-status').onclick = () => syncOfflineQueue(true);
 }
@@ -607,6 +608,34 @@ views.roster = async (root) => {
     root.onclick = guard(async (e) => { const btn = e.target.closest('[data-remove-roster]'); if (!btn) return; await api('DELETE', `/roster/${btn.dataset.removeRoster}`); toast('Roster assignment removed'); await load(); });
   }
   state.onEvent = (event) => { if (event === 'roster:update') guard(load)(); };
+  await load();
+};
+
+// ===== Leave requests =====
+views.leave = async (root) => {
+  const canReview = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);
+  const canApply = state.user.role !== 'auditor' && state.user.department_id === state.deptId;
+  const typeLabels = { annual: 'Annual', sick: 'Sick', personal: 'Personal', unpaid: 'Unpaid', other: 'Other' };
+  async function load() {
+    const data = await api('GET', `/leave?dept=${state.deptId}`);
+    const rows = data.rows || [];
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('leave')}</h2></div>
+      ${canApply ? `<div class="card" style="margin-bottom:14px"><h3>Request leave</h3><form id="leave-form" class="form-grid"><label>Type<select name="leave_type" required>${Object.entries(typeLabels).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label>From<input name="starts_on" type="date" required></label><label>Through<input name="ends_on" type="date" required></label><label class="full">Reason<textarea name="reason" required maxlength="1000" placeholder="Add a short reason for your request"></textarea></label><button class="btn green">Submit request</button></form></div>` : ''}
+      <div class="grid cols">${rows.map((row) => `<div class="card"><div class="row"><b class="grow">${esc(row.full_name)}</b><span class="pill ${esc(row.status)}">${esc(row.status)}</span></div><div><b>${esc(typeLabels[row.leave_type] || row.leave_type)}</b> · ${esc(row.starts_on)} – ${esc(row.ends_on)}</div><div style="white-space:pre-wrap;margin-top:6px">${esc(row.reason)}</div>${row.decision_note ? `<div class="small muted" style="margin-top:6px">${row.status === 'approved' ? 'Reviewer note' : 'Decision reason'}: ${esc(row.decision_note)}</div>` : ''}${row.decided_by_name ? `<div class="small muted">Reviewed by ${esc(row.decided_by_name)}</div>` : ''}${row.status === 'pending' ? `<div class="row end" style="margin-top:10px">${canReview && row.user_id !== state.user.id ? `<button class="btn green sm" data-leave-decision="approved" data-leave-id="${row.id}">Approve</button><button class="btn amber sm" data-leave-decision="rejected" data-leave-id="${row.id}">Reject</button>` : ''}${row.user_id === state.user.id ? `<button class="btn sec sm" data-leave-cancel="${row.id}">Cancel request</button>` : ''}</div>` : ''}</div>`).join('') || '<div class="card muted">No leave requests yet.</div>'}</div>`;
+    $('#leave-form', root)?.addEventListener('submit', guard(async (event) => { event.preventDefault(); const values = Object.fromEntries(new FormData(event.currentTarget)); await api('POST', '/leave', { ...values, department_id: state.deptId }); toast('Leave request submitted'); await load(); }));
+    root.onclick = guard(async (event) => {
+      const decision = event.target.closest('[data-leave-decision]');
+      if (decision) {
+        const note = decision.dataset.leaveDecision === 'rejected' ? prompt('Reason for rejecting this leave request:') : (prompt('Optional reviewer note:') || '');
+        if (decision.dataset.leaveDecision === 'rejected' && !note?.trim()) return;
+        await api('POST', `/leave/${decision.dataset.leaveId}/decision`, { decision: decision.dataset.leaveDecision, note: (note || '').trim() });
+        toast(decision.dataset.leaveDecision === 'approved' ? 'Leave approved' : 'Leave rejected'); await load(); return;
+      }
+      const cancel = event.target.closest('[data-leave-cancel]');
+      if (cancel) { await api('POST', `/leave/${cancel.dataset.leaveCancel}/cancel`); toast('Leave request cancelled'); await load(); }
+    });
+  }
+  state.onEvent = (event) => { if (event === 'leave:update') guard(load)(); };
   await load();
 };
 

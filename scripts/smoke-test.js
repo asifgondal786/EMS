@@ -22,7 +22,7 @@ const ok = (name) => console.log('  PASS', name);
   const server = await start(0);
   base = `http://localhost:${server.address().port}`;
   try {
-    for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123']]) {
+    for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['tech.plumb', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123']]) {
       const r = await api('POST', '/api/auth/login', { username: u, password: p });
       assert.equal(r.status, 200, 'login ' + u); tokens[u] = r.data.token;
     }
@@ -83,6 +83,29 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('POST', '/api/shifts', { department_id: tech.id, name: 'No access', starts_at: '09:00', ends_at: '17:00' }, 'tech.elec')).status, 403);
     assert.equal((await api('GET', '/api/roster?dept=' + tech.id + '&date=2026-12-05', null, 'tech.elec')).data.rows[0].post, 'Gate A');
     ok('shift creation, post assignment, duplicate protection and department scope');
+    r = await api('POST', '/api/leave', { leave_type: 'annual', starts_on: '2026-12-10', ends_on: '2026-12-12', reason: 'Family visit' }, 'tech.elec');
+    assert.equal(r.status, 201); const leaveId = r.data.id;
+    const overlapLeave = await api('POST', '/api/leave', { leave_type: 'sick', starts_on: '2026-12-12', ends_on: '2026-12-13', reason: 'Follow-up' }, 'tech.elec');
+    assert.equal(overlapLeave.status, 409);
+    assert((await api('GET', `/api/leave?dept=${tech.id}`, null, 'tech.elec')).data.rows.every((row) => row.user_id === elec.id));
+    assert((await api('GET', `/api/leave?dept=${tech.id}`, null, 'tech.sup')).data.rows.some((row) => row.id === leaveId));
+    assert.equal((await api('POST', `/api/leave/${leaveId}/decision`, { decision: 'approved' }, 'tech.elec')).status, 403);
+    assert.equal((await api('POST', `/api/leave/${leaveId}/decision`, { decision: 'approved' }, 'tech.sup')).status, 200);
+    r = await api('POST', '/api/leave', { leave_type: 'sick', starts_on: '2026-12-20', ends_on: '2026-12-20', reason: 'Clinic appointment' }, 'tech.plumb');
+    assert.equal(r.status, 201);
+    assert.equal((await api('POST', `/api/leave/${r.data.id}/decision`, { decision: 'rejected' }, 'tech.sup')).status, 400);
+    assert.equal((await api('POST', `/api/leave/${r.data.id}/decision`, { decision: 'rejected', note: 'Insufficient coverage' }, 'tech.sup')).status, 200);
+    r = await api('POST', '/api/leave', { leave_type: 'personal', starts_on: '2026-12-24', ends_on: '2026-12-24', reason: 'Personal matter' }, 'tech.elec');
+    assert.equal(r.status, 201);
+    assert.equal((await api('POST', `/api/leave/${r.data.id}/cancel`, null, 'tech.plumb')).status, 403);
+    assert.equal((await api('POST', `/api/leave/${r.data.id}/cancel`, null, 'tech.elec')).status, 200);
+    const supLeave = await api('POST', '/api/leave', { leave_type: 'other', starts_on: '2026-12-28', ends_on: '2026-12-28', reason: 'Personal matter' }, 'tech.sup');
+    assert.equal(supLeave.status, 201);
+    assert.equal((await api('POST', `/api/leave/${supLeave.data.id}/decision`, { decision: 'approved' }, 'tech.sup')).status, 403);
+    assert.equal((await api('POST', `/api/leave/${supLeave.data.id}/cancel`, null, 'tech.sup')).status, 200);
+    assert.equal((await api('GET', `/api/leave?dept=${tech.id}`, null, 'ssr.op1')).status, 403);
+    assert.equal((await api('POST', '/api/leave', { leave_type: 'other', starts_on: '2026-12-25', ends_on: '2026-12-25', reason: 'x' }, 'auditor')).status, 403);
+    ok('leave requests, overlap protection, department approvals, rejection notes and pending cancellation');
     r = await api('POST', '/api/tasks', { title: 'Replace breaker', department_id: tech.id, assignee_id: elec.id, custom: {} }, 'tech.sup');
     assert.equal(r.status, 400); assert(/Job Card No/.test(r.data.error)); ok('required custom field enforced');
     r = await api('POST', '/api/tasks', { title: 'Replace breaker', department_id: tech.id, assignee_id: elec.id, priority: 'urgent', custom: { job_card_no: 'JC-77', location: 'Block B' } }, 'tech.sup');

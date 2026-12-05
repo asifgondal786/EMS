@@ -16,7 +16,7 @@ pool.on('error', (error) => console.error('Unexpected idle PostgreSQL client err
 const transactionContext = new AsyncLocalStorage();
 const idTables = new Set([
   'departments', 'trades', 'record_types', 'users', 'field_defs', 'records', 'tasks',
-  'task_events', 'channels', 'messages', 'daily_reports', 'attendance', 'shifts', 'shift_roster', 'audit_log',
+  'task_events', 'channels', 'messages', 'daily_reports', 'attendance', 'shifts', 'shift_roster', 'leave_requests', 'audit_log',
 ]);
 
 function prepareSql(sql) {

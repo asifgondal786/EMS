@@ -110,6 +110,25 @@ CREATE TABLE IF NOT EXISTS shift_roster (
 );
 CREATE INDEX IF NOT EXISTS idx_roster_department_date ON shift_roster(department_id, shift_date);
 
+CREATE TABLE IF NOT EXISTS leave_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  leave_type TEXT NOT NULL CHECK (leave_type IN ('annual','sick','personal','unpaid','other')),
+  starts_on TEXT NOT NULL,
+  ends_on TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','cancelled')),
+  decided_by INTEGER REFERENCES users(id),
+  decided_at TEXT,
+  decision_note TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK (ends_on >= starts_on)
+);
+CREATE INDEX IF NOT EXISTS idx_leave_dept_status_created ON leave_requests(department_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_leave_user_dates ON leave_requests(user_id, starts_on, ends_on);
+
 -- Custom trades / skills per department (tradesman types the department defines itself)
 CREATE TABLE IF NOT EXISTS trades (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -88,4 +88,94 @@ r.delete('/roster/:id', auth, async (req, res) => {
   res.json({ ok: true });
 });
 
+const LEAVE_TYPES = new Set(['annual', 'sick', 'personal', 'unpaid', 'other']);
+const LEAVE_STATUSES = new Set(['pending', 'approved', 'rejected', 'cancelled']);
+
+r.get('/leave', auth, async (req, res) => {
+  const deptId = Number(req.query.dept || req.user.department_id);
+  if (!Number.isInteger(deptId) || deptId < 1 || !canAccessDept(req.user, deptId)) return res.status(403).json({ error: 'No access to this department' });
+  const status = String(req.query.status || '');
+  if (status && !LEAVE_STATUSES.has(status)) return res.status(400).json({ error: 'Unknown leave status' });
+  const canViewTeam = canManageDept(req.user, deptId) || req.user.role === 'auditor';
+  const rows = await db.prepare(`SELECT l.*, u.full_name, u.role, d.full_name AS decided_by_name
+    FROM leave_requests l JOIN users u ON u.id=l.user_id LEFT JOIN users d ON d.id=l.decided_by
+    WHERE l.department_id=? ${canViewTeam ? '' : 'AND l.user_id=?'} ${status ? `AND l.status=?` : ''}
+    ORDER BY CASE WHEN l.status='pending' THEN 0 ELSE 1 END, l.created_at DESC LIMIT 200`)
+    .all(...[deptId, ...(!canViewTeam ? [req.user.id] : []), ...(status ? [status] : [])]);
+  res.json({ department_id: deptId, rows });
+});
+
+r.post('/leave', auth, async (req, res) => {
+  const body = req.body || {};
+  const deptId = Number(req.user.department_id || body.department_id);
+  const leaveType = String(body.leave_type || '');
+  const startsOn = String(body.starts_on || ''); const endsOn = String(body.ends_on || '');
+  const reason = String(body.reason || '').trim();
+  if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors cannot request leave' });
+  if (!Number.isInteger(deptId) || deptId < 1 || !canAccessDept(req.user, deptId)) return res.status(400).json({ error: 'Choose a valid department' });
+  if (req.user.department_id !== deptId) return res.status(403).json({ error: 'You can only request leave in your own department' });
+  if (!LEAVE_TYPES.has(leaveType) || !validDate(startsOn) || !validDate(endsOn) || startsOn > endsOn || !reason || reason.length > 1000) {
+    return res.status(400).json({ error: 'Choose a leave type, valid date range, and reason (up to 1,000 characters)' });
+  }
+  if (!(await db.prepare('SELECT id FROM departments WHERE id=? AND active=1').get(deptId))) return res.status(400).json({ error: 'Department is not active' });
+  let created;
+  try {
+    await db.transaction(async () => {
+      // Serialize requests per employee so concurrent submissions cannot overlap.
+      if (db.dialect === 'postgres') await db.prepare('SELECT pg_advisory_xact_lock(?)').get(req.user.id);
+      const overlap = await db.prepare(`SELECT id FROM leave_requests WHERE user_id=? AND status IN ('pending','approved')
+        AND starts_on<=? AND ends_on>=? LIMIT 1`).get(req.user.id, endsOn, startsOn);
+      if (overlap) throw httpErr(409, 'This date range overlaps a pending or approved leave request');
+      const at = now();
+      const info = await db.prepare(`INSERT INTO leave_requests
+        (department_id,user_id,leave_type,starts_on,ends_on,reason,status,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,'pending',?,?)`).run(deptId, req.user.id, leaveType, startsOn, endsOn, reason, at, at);
+      created = await db.prepare(`SELECT l.*, u.full_name FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE l.id=?`).get(info.lastInsertRowid);
+      await audit(req.user.id, 'request', 'leave', created.id, { leave_type: leaveType, starts_on: startsOn, ends_on: endsOn });
+    })();
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    return res.status(conflict(error) ? 409 : 500).json({ error: conflict(error) ? 'This leave request conflicts with an existing request' : 'Could not create leave request' });
+  }
+  emitDept(deptId, 'leave:update', { department_id: deptId });
+  res.status(201).json(created);
+});
+
+r.post('/leave/:id/decision', auth, async (req, res) => {
+  const body = req.body || {};
+  const decision = String(body.decision || ''); const note = String(body.note || '').trim();
+  if (!['approved', 'rejected'].includes(decision) || note.length > 1000 || (decision === 'rejected' && !note)) {
+    return res.status(400).json({ error: 'Choose approve or reject; rejection requires a reason (up to 1,000 characters)' });
+  }
+  const request = await db.prepare('SELECT id, department_id, user_id, status FROM leave_requests WHERE id=?').get(req.params.id);
+  if (!request) return res.status(404).json({ error: 'Leave request not found' });
+  if (!canManageDept(req.user, request.department_id)) return res.status(403).json({ error: 'Only a supervisor, head or owner can decide leave requests' });
+  if (request.user_id === req.user.id) return res.status(403).json({ error: 'You cannot approve or reject your own leave request' });
+  if (request.status !== 'pending') return res.status(409).json({ error: 'This leave request has already been decided or cancelled' });
+  const at = now(); let updated;
+  await db.transaction(async () => {
+    updated = await db.prepare(`UPDATE leave_requests SET status=?,decided_by=?,decided_at=?,decision_note=?,updated_at=?
+      WHERE id=? AND status='pending'`).run(decision, req.user.id, at, note || null, at, request.id);
+    if (updated.changes === 1) await audit(req.user.id, decision === 'approved' ? 'approve' : 'reject', 'leave', request.id, { note: note || null });
+  })();
+  if (updated.changes !== 1) return res.status(409).json({ error: 'This leave request was updated by another reviewer' });
+  emitDept(request.department_id, 'leave:update', { department_id: request.department_id });
+  res.json({ ok: true, status: decision });
+});
+
+r.post('/leave/:id/cancel', auth, async (req, res) => {
+  const request = await db.prepare('SELECT id, department_id, user_id, status FROM leave_requests WHERE id=?').get(req.params.id);
+  if (!request) return res.status(404).json({ error: 'Leave request not found' });
+  if (request.user_id !== req.user.id) return res.status(403).json({ error: 'You can only cancel your own leave request' });
+  if (request.status !== 'pending') return res.status(409).json({ error: 'Only pending leave requests can be cancelled' });
+  const at = now(); let updated;
+  await db.transaction(async () => {
+    updated = await db.prepare(`UPDATE leave_requests SET status='cancelled',updated_at=? WHERE id=? AND status='pending'`).run(at, request.id);
+    if (updated.changes === 1) await audit(req.user.id, 'cancel', 'leave', request.id);
+  })();
+  if (updated.changes !== 1) return res.status(409).json({ error: 'This leave request was updated by another user' });
+  emitDept(request.department_id, 'leave:update', { department_id: request.department_id });
+  res.json({ ok: true });
+});
+
 module.exports = r;
