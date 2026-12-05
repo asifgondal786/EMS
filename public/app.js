@@ -156,12 +156,32 @@ function changePasswordModal() {
   });
 }
 
+function forcedPasswordScreen() {
+  document.body.dir = state.lang === 'ur' ? 'rtl' : 'ltr';
+  $('#app').innerHTML = `<div class="login-wrap"><form class="login-card" id="required-pw">
+    <h1>${t('changePassword')}</h1><p>Your account has a temporary password. Change it to continue.</p>
+    <label>Temporary password</label><input name="current" type="password" autocomplete="current-password" required>
+    <label>New password (12 to 128 characters)</label><input name="next" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+    <label>Confirm new password</label><input name="confirm" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+    <button class="btn grow" type="submit">${t('changePassword')}</button></form></div>`;
+  $('#required-pw').onsubmit = guard(async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    if (form.elements.next.value !== form.elements.confirm.value) return toast('New passwords do not match', true);
+    const result = await api('POST', '/auth/change-password', { current_password: form.elements.current.value, new_password: form.elements.next.value });
+    state.token = result.token;
+    sessionStorage.setItem('ecmsToken', result.token);
+    await boot();
+  });
+}
+
 async function boot() {
   if (!state.token) {
     try { await refreshAccessToken(); } catch { return loginScreen(); }
   }
   try {
     state.user = await api('GET', '/me');
+    if (state.user.must_change_password) return forcedPasswordScreen();
     state.depts = await api('GET', '/departments');
   } catch { return loginScreen(); }
   state.deptId = state.user.department_id || (state.depts[0] && state.depts[0].id);
@@ -614,6 +634,7 @@ views.admin = async (root) => {
   const FT = ['text', 'textarea', 'number', 'date', 'datetime', 'select', 'checkbox', 'phone', 'url'];
   async function load() {
     await loadConfig(); const cfg = state.config; const d = dept();
+    const canResetUsers = state.user.role === 'owner' || (['head', 'supervisor'].includes(state.user.role) && state.user.department_id === state.deptId);
     const fieldForm = (scope, rtId) => `<form class="row addfield" data-scope="${scope}" data-rt="${rtId || ''}" style="margin-top:8px">
       <input name="label" placeholder="Field name" required class="inline"><select name="type" class="inline">${FT.map((x) => `<option>${x}</option>`).join('')}</select>
       <input name="options" placeholder="Options (a, b, c) for select" class="inline"><label class="check" style="margin:0"><input type="checkbox" name="required"> required</label><button class="btn sm" type="submit">Add field</button></form>`;
@@ -629,7 +650,7 @@ views.admin = async (root) => {
         <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" value="📋" class="inline" style="width:60px"><input name="name" placeholder="New register name (e.g. Tradesman Job Card, Garden Log)" required class="inline" style="min-width:300px"><button class="btn sm">Create register</button></form>
         <div class="muted small">After creating a register, add its fields above, then use it from the Registers menu.</div></div>
       <div class="card"><h3 style="margin-top:0">👥 Employees</h3>
-        <div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trade</th></tr>${state.users.map((u) => `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${u.role}</td><td>${esc(u.trade || '')}</td></tr>`).join('')}</table></div>
+        <div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trade</th>${canResetUsers ? '<th>Account</th>' : ''}</tr>${state.users.map((u) => `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${u.role}</td><td>${esc(u.trade || '')}</td>${canResetUsers ? `<td>${u.id === state.user.id ? '<span class="muted">—</span>' : `<button class="btn sec sm" data-reset="${u.id}">Reset password</button>`}</td>` : ''}</tr>`).join('')}</table></div>
         <form class="row" id="uf" style="margin-top:10px"><input name="full_name" placeholder="Full name" maxlength="120" required class="inline"><input name="username" placeholder="Username" maxlength="80" required class="inline"><input name="password" type="password" minlength="12" maxlength="128" placeholder="Password (min 12)" required class="inline">
           <select name="role" class="inline"><option value="field">Field worker</option><option value="staff">Staff</option><option value="supervisor">Supervisor</option>${state.user.role !== 'supervisor' ? '<option value="head">Head</option>' : ''}</select>
           <select name="trade_id" class="inline"><option value="">No trade</option>${cfg.trades.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn sm">Add employee</button></form></div>`;
@@ -642,6 +663,20 @@ views.admin = async (root) => {
       await refreshAll();
     })));
     root.onclick = guard(async (e) => {
+      const reset = e.target.closest('button[data-reset]');
+      if (reset) {
+        const employee = state.users.find((u) => u.id === Number(reset.dataset.reset));
+        if (!employee) return;
+        modal(`Reset password - ${esc(employee.full_name)}`, `<form id="rpf"><p class="muted small">Set a temporary password. The employee must change it before using the system.</p><label>Temporary password (12 to 128 characters)</label><input name="temporary_password" type="password" minlength="12" maxlength="128" required><div class="row end" style="margin-top:14px"><button class="btn" type="submit">Reset password</button></div></form>`, (body, close) => {
+          $('#rpf', body).onsubmit = guard(async (submitEvent) => {
+            submitEvent.preventDefault();
+            await api('POST', `/users/${employee.id}/password-reset`, { temporary_password: submitEvent.target.elements.temporary_password.value });
+            close();
+            toast('Password reset. The employee must change it at next login.');
+          });
+        });
+        return;
+      }
       const a = e.target.closest('a[data-df], a[data-dt], button[data-drt]'); if (!a) return;
       if (a.dataset.df) await api('DELETE', `/fields/${a.dataset.df}`);
       if (a.dataset.dt) await api('DELETE', `/trades/${a.dataset.dt}`);

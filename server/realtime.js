@@ -10,7 +10,7 @@ function init(httpServer) {
   io = new Server(httpServer, { cors: { origin: true } });
   io.use((socket, next) => {
     const user = userFromToken(socket.handshake.auth && socket.handshake.auth.token);
-    if (!user) return next(new Error('unauthorized'));
+    if (!user || user.must_change_password) return next(new Error('unauthorized'));
     socket.data.user = user;
     next();
   });

@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS users (
   trade_id INTEGER REFERENCES trades(id),
   phone TEXT,
   active INTEGER NOT NULL DEFAULT 1,
+  must_change_password INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 
@@ -180,6 +181,11 @@ CREATE TABLE IF NOT EXISTS audit_log (
   created_at TEXT NOT NULL
 );
 `);
+
+// Additive migration for existing SQLite databases created before password reset support.
+if (!db.pragma('table_info(users)').some((column) => column.name === 'must_change_password')) {
+  db.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0');
+}
 
 const now = () => new Date().toISOString();
 const audit = (userId, action, entity, entityId, detail) =>

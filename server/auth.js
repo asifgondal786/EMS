@@ -42,7 +42,7 @@ function rotateRefreshToken(token) {
   const session = db.prepare(`SELECT * FROM auth_sessions WHERE id=? AND revoked_at IS NULL AND expires_at>?`).get(parsed.id, now());
   if (!session || !sameHash(session.refresh_hash, hashToken(parsed.secret))) return null;
 
-  const user = db.prepare('SELECT id, username, full_name, role, department_id, trade_id FROM users WHERE id=? AND active=1').get(session.user_id);
+  const user = db.prepare('SELECT id, username, full_name, role, department_id, trade_id, must_change_password FROM users WHERE id=? AND active=1').get(session.user_id);
   if (!user) return null;
   const refreshSecret = crypto.randomBytes(48).toString('base64url');
   const nextHash = hashToken(refreshSecret);
@@ -90,7 +90,7 @@ function userFromToken(token) {
   try {
     const { id, sid } = jwt.verify(token, SECRET);
     if (!sid) return null;
-    const user = db.prepare('SELECT id, username, full_name, role, department_id, trade_id FROM users WHERE id=? AND active=1').get(id);
+    const user = db.prepare('SELECT id, username, full_name, role, department_id, trade_id, must_change_password FROM users WHERE id=? AND active=1').get(id);
     if (!user) return null;
     const session = db.prepare('SELECT 1 FROM auth_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?').get(sid, id, now());
     return session ? { ...user, session_id: sid } : null;
@@ -101,6 +101,10 @@ function auth(req, res, next) {
   const h = req.headers.authorization || '';
   const user = userFromToken(h.startsWith('Bearer ') ? h.slice(7) : '');
   if (!user) return res.status(401).json({ error: 'Not authenticated' });
+  const route = String(req.originalUrl || '').split('?')[0];
+  if (user.must_change_password && !route.endsWith('/auth/change-password') && !route.endsWith('/me')) {
+    return res.status(403).json({ error: 'Change your temporary password before continuing', code: 'PASSWORD_CHANGE_REQUIRED' });
+  }
   req.user = user;
   next();
 }

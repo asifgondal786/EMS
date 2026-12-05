@@ -25,7 +25,7 @@ Copy `.env.example` to `.env`; the server loads it on startup. `.env` is ignored
 ## Security hardening
 
 - Access tokens expire after 15 minutes. A rotating refresh token is held in an HttpOnly, SameSite cookie for up to 7 days; access tokens stay in tab-scoped session storage.
-- Use the user menu to change a password. New passwords must be 12 to 128 characters; changing a password revokes the user's other sessions.
+- Use the user menu to change a password. New passwords must be 12 to 128 characters; changing a password revokes the user's other sessions. New employee accounts and admin resets require a password change at first sign-in.
 - Login allows up to 10 failed attempts per IP in a 15-minute window. The default limiter uses in-memory storage, so it is per process and should be moved to a shared store before running multiple instances.
 - Production never seeds demo accounts. An empty production database stops at startup so known demo passwords cannot be created accidentally.
 

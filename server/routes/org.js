@@ -24,7 +24,7 @@ r.post('/auth/login', (req, res) => {
   res.json({ token: session.token, user: publicUser(u) });
 });
 
-const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_name, role: u.role, department_id: u.department_id, trade_id: u.trade_id, phone: u.phone });
+const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_name, role: u.role, department_id: u.department_id, trade_id: u.trade_id, phone: u.phone, must_change_password: Boolean(u.must_change_password) });
 
 r.post('/auth/refresh', (req, res) => {
   const session = rotateRefreshToken(readRefreshCookie(req));
@@ -54,7 +54,7 @@ r.post('/auth/change-password', auth, (req, res) => {
 
   let updated; let session;
   db.transaction(() => {
-    db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(next, 10), user.id);
+    db.prepare('UPDATE users SET password_hash=?, must_change_password=0 WHERE id=?').run(bcrypt.hashSync(next, 10), user.id);
     revokeUserSessions(user.id);
     audit(user.id, 'change_password', 'user', user.id);
     updated = db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
@@ -117,13 +117,30 @@ r.post('/users', auth, (req, res) => {
   const role = ROLES.includes(b.role) ? b.role : 'staff';
   if (role === 'owner' && req.user.role !== 'owner') return res.status(403).json({ error: 'Only an owner can create an owner' });
   try {
-    const info = db.prepare('INSERT INTO users (username,password_hash,full_name,role,department_id,trade_id,phone,created_at) VALUES (?,?,?,?,?,?,?,?)')
-      .run(username, bcrypt.hashSync(password, 10), fullName, role, deptId || null, b.trade_id || null, phone || null, now());
+    const info = db.prepare('INSERT INTO users (username,password_hash,full_name,role,department_id,trade_id,phone,must_change_password,created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(username, bcrypt.hashSync(password, 10), fullName, role, deptId || null, b.trade_id || null, phone || null, 1, now());
     audit(req.user.id, 'create', 'user', info.lastInsertRowid, { username, role });
     res.status(201).json({ id: info.lastInsertRowid });
   } catch (e) {
     res.status(400).json({ error: String(e.message).includes('UNIQUE') ? 'Username already exists' : e.message });
   }
+});
+
+r.post('/users/:id/password-reset', auth, (req, res) => {
+  const target = db.prepare('SELECT id, username, department_id FROM users WHERE id=? AND active=1').get(req.params.id);
+  if (!target) return res.status(404).json({ error: 'User not found' });
+  if (!canManageDept(req.user, target.department_id)) return res.status(403).json({ error: 'Not allowed to reset this user password' });
+  const temporaryPassword = String((req.body || {}).temporary_password || '');
+  if (temporaryPassword.length < 12 || temporaryPassword.length > 128) return res.status(400).json({ error: 'Temporary password must be 12 to 128 characters' });
+
+  db.transaction(() => {
+    db.prepare('UPDATE users SET password_hash=?, must_change_password=1 WHERE id=?')
+      .run(bcrypt.hashSync(temporaryPassword, 10), target.id);
+    revokeUserSessions(target.id);
+    audit(req.user.id, 'reset_password', 'user', target.id, { username: target.username });
+  })();
+  res.once('finish', () => setTimeout(() => disconnectUser(target.id), 100));
+  res.json({ ok: true, must_change_password: true });
 });
 
 // ---- Trades (department defines its own tradesman / skill types) ----
