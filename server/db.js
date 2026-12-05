@@ -66,6 +66,24 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id, revoked_at);
 
+CREATE TABLE IF NOT EXISTS attendance (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  attendance_date TEXT NOT NULL,
+  clock_in_at TEXT NOT NULL,
+  clock_in_by INTEGER NOT NULL REFERENCES users(id),
+  clock_in_note TEXT,
+  clock_out_at TEXT,
+  clock_out_by INTEGER REFERENCES users(id),
+  clock_out_note TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(user_id, attendance_date),
+  CHECK (clock_out_at IS NULL OR (clock_out_by IS NOT NULL AND clock_out_at >= clock_in_at))
+);
+CREATE INDEX IF NOT EXISTS idx_attendance_department_date ON attendance(department_id, attendance_date);
+
 -- Custom trades / skills per department (tradesman types the department defines itself)
 CREATE TABLE IF NOT EXISTS trades (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

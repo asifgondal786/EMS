@@ -9,8 +9,8 @@ const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [
 let refreshInFlight = null;
 
 const I18N = {
-  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
-  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
+  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', clockIn: 'Clock in', clockOut: 'Clock out', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
+  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -331,7 +331,7 @@ function connectSocket() {
       socket.connect();
     } catch { logout(); }
   });
-  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'presence']) {
+  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'presence']) {
     state.socket.on(ev, (p) => { if (state.onEvent) state.onEvent(ev, p); });
   }
   state.socket.on('notify', (p) => { if (p.user_id === state.user.id) toast(p.text); });
@@ -345,6 +345,7 @@ function navItems() {
   if (!isField) items.push(['#/live', '📡', t('live')]);
   items.push(['#/tasks', '🗂️', t('tasks')]);
   items.push(['#/chat', '💬', t('chat')]);
+  items.push(['#/attendance', '🕘', t('attendance')]);
   if (!isField) items.push(['#/eod', '🌙', t('eod')]);
   const d = dept();
   if (d && d.code === 'SSR') items.push(['#/wall', '📹', t('wall')]);
@@ -380,7 +381,7 @@ function layout() {
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
   const sel = $('#deptsel');
-  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
+  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|attendance|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
   refreshOfflineIndicator();
   $('#sync-status').onclick = () => syncOfflineQueue(true);
 }
@@ -511,6 +512,40 @@ views.tasks = async (root) => {
     wireQuick($('.board', root), load);
   }
   state.onEvent = (ev) => { if (ev === 'task:update') guard(load)(); };
+  await load();
+};
+
+// ===== Attendance =====
+views.attendance = async (root) => {
+  const canManage = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);
+  const canViewTeam = canManage || state.user.role === 'auditor';
+  async function load() {
+    const data = await api('GET', `/attendance?dept=${state.deptId}`);
+    const own = data.rows.find((row) => row.user_id === state.user.id);
+    const stateText = (row) => row.clock_out_at ? t('finished') : row.clock_in_at ? t('present') : t('notClocked');
+    const actionButton = (row) => {
+      if (!state.user || state.user.role === 'auditor' || row.clock_out_at) return '';
+      const action = row.clock_in_at ? 'out' : 'in';
+      return `<button class="btn ${action === 'in' ? 'green' : 'amber'}" data-attend="${action}" data-user="${row.user_id}">${action === 'in' ? t('clockIn') : t('clockOut')}</button>`;
+    };
+    const details = (row) => `<div class="small muted">${row.clock_in_at ? `${t('clockIn')}: ${dt(row.clock_in_at)} · ${t('recordedBy')} ${esc(row.clock_in_by_name || '')}` : ''}${row.clock_out_at ? `<br>${t('clockOut')}: ${dt(row.clock_out_at)} · ${t('recordedBy')} ${esc(row.clock_out_by_name || '')}` : ''}</div>${row.clock_in_note || row.clock_out_note ? `<div class="small muted">${esc([row.clock_in_note, row.clock_out_note].filter(Boolean).join(' · '))}</div>` : ''}`;
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('attendance')} · ${data.date}</h2></div>
+      ${!canViewTeam ? `<div class="card" style="margin-bottom:14px"><div class="row"><b class="grow">${esc(own?.full_name || state.user.full_name)}</b><span class="pill ${own?.clock_out_at ? 'done' : own?.clock_in_at ? 'working' : 'idle'}">${stateText(own || {})}</span>${own ? actionButton(own) : ''}</div>${own ? details(own) : ''}</div>` : ''}
+      ${canViewTeam ? `<h3>${t('teamAttendance')}</h3><div class="grid cols">${data.rows.map((row) => `<div class="card"><div class="row"><b class="grow">${esc(row.full_name)}</b><span class="pill ${row.clock_out_at ? 'done' : row.clock_in_at ? 'working' : 'idle'}">${stateText(row)}</span></div>${details(row)}<div class="row end" style="margin-top:8px">${canManage ? actionButton(row) : ''}</div></div>`).join('') || '<div class="card muted">No active employees.</div>'}</div>` : ''}`;
+    root.onclick = guard(async (event) => {
+      const button = event.target.closest('[data-attend]'); if (!button) return;
+      const userId = Number(button.dataset.user); const action = button.dataset.attend;
+      let result;
+      if (canManage && userId !== state.user.id) {
+        const note = prompt('Reason for recording attendance on behalf of this employee:');
+        if (!note || !note.trim()) return;
+        result = await api('POST', '/attendance/mark', { user_id: userId, action, note: note.trim() });
+      } else result = await api('POST', '/attendance/clock', { action });
+      toast(action === 'in' ? t('clockIn') + ' saved' : t('clockOut') + ' saved');
+      await load();
+    });
+  }
+  state.onEvent = (event) => { if (event === 'attendance:update') guard(load)(); };
   await load();
 };
 
