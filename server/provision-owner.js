@@ -4,7 +4,7 @@ const bcrypt = require('bcryptjs');
 const { db, now } = require('./db');
 
 async function provision() {
-  if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL to the Supabase transaction-pooler URI first.');
+  if (db.dialect !== 'postgres') throw new Error('Set the Supabase PostgreSQL connection before provisioning the EMS owner.');
   const username = String(process.env.EMS_OWNER_USERNAME || '').trim().toLowerCase();
   const fullName = String(process.env.EMS_OWNER_NAME || '').trim();
   const password = String(process.env.EMS_OWNER_PASSWORD || '');

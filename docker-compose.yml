@@ -6,6 +6,7 @@ services:
       NODE_ENV: ${NODE_ENV:-development}
       PORT: 3000
       DB_FILE: /app/data/ecms.db
+      DB_BACKEND: ${DB_BACKEND:-postgres}
       DATABASE_URL: ${DATABASE_URL:-}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       TZ_OFFSET_MIN: ${TZ_OFFSET_MIN:-300}
@@ -29,6 +30,7 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: ${NODE_ENV:-development}
+      DB_BACKEND: sqlite
       DB_FILE: /app/data/ecms.db
       BACKUP_DIR: /app/data/backups
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}

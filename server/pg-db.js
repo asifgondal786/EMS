@@ -10,7 +10,7 @@ types.setTypeParser(1184, (value) => value); // timestamp with time zone
 types.setTypeParser(1082, (value) => value); // date
 
 const options = poolOptions();
-if (!options) throw new Error('DATABASE_URL must contain the Supabase PostgreSQL connection string.');
+if (!options) throw new Error('Set DATABASE_URL or SUPABASE_URL and SUPABASE_DATABASE_PW for the Supabase PostgreSQL connection.');
 const pool = new Pool(options);
 pool.on('error', (error) => console.error('Unexpected idle PostgreSQL client error', { message: error.message }));
 const transactionContext = new AsyncLocalStorage();
@@ -82,4 +82,4 @@ const audit = async (userId, action, entity, entityId, detail) =>
   db.prepare('INSERT INTO audit_log (user_id, action, entity, entity_id, detail, created_at) VALUES (?,?,?,?,?,?)')
     .run(userId || null, action, entity || null, entityId || null, detail ? JSON.stringify(detail) : null, now());
 
-module.exports = { db, now, audit, pool };
+module.exports = { db, now, audit, pool, dialect: 'postgres' };

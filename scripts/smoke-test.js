@@ -1,5 +1,6 @@
 // End-to-end smoke test: boots the server on a random port with an in-memory DB and exercises the main flows.
 process.env.DB_FILE = ':memory:';
+process.env.DB_BACKEND = 'sqlite';
 const assert = require('assert');
 const { io } = require('socket.io-client');
 const { start } = require('../server');

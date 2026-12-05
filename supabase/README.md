@@ -1,8 +1,8 @@
 # Supabase migration
 
 `schema.sql` defines the initial PostgreSQL schema for a new, empty Supabase project.
-It is the first migration checkpoint; the EMS server still uses SQLite until its
-database calls are converted to the asynchronous PostgreSQL client.
+The EMS server defaults to the asynchronous PostgreSQL adapter. Set `DB_BACKEND=sqlite`
+only for an explicit local SQLite fallback.
 
 ## Connection
 

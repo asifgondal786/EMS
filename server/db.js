@@ -1,7 +1,7 @@
 // SQLite database + schema. Swap for PostgreSQL later by replacing this module
 // (all SQL is kept in the route files and uses plain, portable statements).
 require('./config');
-if (process.env.DATABASE_URL) {
+if (process.env.DB_BACKEND !== 'sqlite' && !(process.env.DB_FILE === ':memory:' && !process.env.DATABASE_URL)) {
   module.exports = require('./pg-db');
 } else {
 const Database = require('better-sqlite3');
@@ -210,5 +210,5 @@ const audit = (userId, action, entity, entityId, detail) =>
   db.prepare('INSERT INTO audit_log (user_id, action, entity, entity_id, detail, created_at) VALUES (?,?,?,?,?,?)')
     .run(userId || null, action, entity || null, entityId || null, detail ? JSON.stringify(detail) : null, now());
 
-module.exports = { db, now, audit, file };
+module.exports = { db, now, audit, file, dialect: 'sqlite' };
 }

@@ -191,7 +191,7 @@ function run() {
 
 module.exports = { run };
 if (require.main === module) {
-  if (process.env.DATABASE_URL) {
+  if (db.dialect === 'postgres') {
     throw new Error('The demo seed script is SQLite-only. Provision a real EMS owner for Supabase.');
   }
   if (process.env.NODE_ENV === 'production') {

@@ -7,9 +7,11 @@ department registers with **custom fields / custom trades / custom registers**, 
 
 ```bash
 npm install
-npm start            # http://localhost:3000  (first run seeds demo data automatically)
+npm start            # http://localhost:3000  (Supabase/Postgres is the default backend)
 npm test             # 35-step end-to-end smoke test (in-memory database)
 ```
+
+For local-only SQLite demo mode, set `DB_BACKEND=sqlite` before `npm start`; this seeds demo data. Supabase mode never creates demo accounts.
 
 Requires Node.js 18+ (tested on Node 22). Windows, Linux and macOS work (`better-sqlite3` ships prebuilt binaries).
 
@@ -35,13 +37,13 @@ The initial Postgres schema is in `supabase/schema.sql`. Put the transaction-poo
 
 ## Docker Compose
 
-The Compose setup is intended for local development by default. Set a unique `JWT_SECRET` in `.env`, then run:
+The Compose setup uses Supabase by default. Set `DATABASE_URL` and a unique `JWT_SECRET` in `.env`, apply the schema, and provision the first owner before running:
 
 ```bash
 docker compose up --build
 ```
 
-Open `http://localhost:3000`. Without `DATABASE_URL`, SQLite data stays in `data/`; its daily backup service is opt-in with `docker compose --profile sqlite-backup up`. Run `npm run backup` for a manual SQLite backup. Supabase projects use Supabase-managed database backups instead of this SQLite-only script.
+Open `http://localhost:3000`. To use SQLite instead, set `DB_BACKEND=sqlite`; its daily backup service is opt-in with `docker compose --profile sqlite-backup up`. Run `npm run backup` for a manual SQLite backup. Supabase projects use Supabase-managed database backups instead of this SQLite-only script.
 
 ## What is implemented
 

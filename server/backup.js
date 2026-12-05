@@ -3,7 +3,7 @@ const path = require('path');
 const { db, file } = require('./db');
 
 async function run() {
-  if (process.env.DATABASE_URL) throw new Error('This backup command is SQLite-only. Use Supabase database backups for Postgres.');
+  if (db.dialect === 'postgres') throw new Error('This backup command is SQLite-only. Use Supabase database backups for Postgres.');
   if (file === ':memory:') throw new Error('Cannot back up an in-memory database');
   const source = path.resolve(file);
   const directory = path.resolve(process.env.BACKUP_DIR || path.join(path.dirname(source), 'backups'));

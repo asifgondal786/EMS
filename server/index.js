@@ -61,7 +61,7 @@ app.use((err, req, res, next) => {
 async function start(port = process.env.PORT || 3000) {
   // Demo data is for local development only; never create known demo credentials in production.
   if (!(await db.prepare('SELECT 1 FROM users LIMIT 1').get())) {
-    if (process.env.DATABASE_URL) {
+    if (db.dialect === 'postgres') {
       throw new Error('Supabase database is empty. Provision the first owner with `npm run provision:owner` before starting EMS.');
     }
     if (process.env.NODE_ENV === 'production') {
