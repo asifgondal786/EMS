@@ -58,6 +58,7 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 | Workforce attendance | Daily clock-in/out for employees, supervisor entry with required note, department-scoped views, Pakistan-local work date, and audited actor attribution |
 | Shifts and post roster | Department shifts, daily employee-to-post assignment, overlap-safe unique roster assignment, and roster audit events |
 | Leave approvals | Employee requests, pending cancellation, manager approval/rejection with notes, overlap protection, department scope and audit trail |
+| Security visitor log | Host approval, rejection reason, gate pass, security check-in/out, department isolation and audit history |
 | Login, 7 roles, department-scoped access, audit log | Done |
 | Tasks: assign, timer, start / pause / block (reason required) / progress / review / done, event timeline | Done |
 | Live dashboard (per employee: current task, progress, running timer, idle alert), employee day timeline | Done |
@@ -72,7 +73,7 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
-Attendance devices / GPS capture and security visitor, patrol, handover and incident workflows; GPS live map for buses, stock ledger and GRN, double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
+Attendance devices / GPS capture and Security patrol, shift handover and incident workflows; GPS live map for buses, stock ledger and GRN, double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
 
 ## Structure
 

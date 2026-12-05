@@ -9,8 +9,8 @@ const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [
 let refreshInFlight = null;
 
 const I18N = {
-  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', clockIn: 'Clock in', clockOut: 'Clock out', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
-  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
+  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', clockIn: 'Clock in', clockOut: 'Clock out', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
+  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -344,7 +344,7 @@ function connectSocket() {
     // current view over the authenticated HTTP API so chat and roster stay synchronized.
     state.pollTimer = setInterval(() => {
       if (!state.user || !state.onEvent || !navigator.onLine) return;
-      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update']) state.onEvent(ev, {});
+      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update']) state.onEvent(ev, {});
     }, 10000);
     return;
   }
@@ -368,7 +368,7 @@ function connectSocket() {
       socket.connect();
     } catch { logout(); }
   });
-  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'presence']) {
+  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'presence']) {
     state.socket.on(ev, (p) => { if (state.onEvent) state.onEvent(ev, p); });
   }
   state.socket.on('notify', (p) => { if (p.user_id === state.user.id) toast(p.text); });
@@ -388,6 +388,7 @@ function navItems() {
   if (!isField) items.push(['#/eod', '🌙', t('eod')]);
   const d = dept();
   if (d && d.code === 'SSR') items.push(['#/wall', '📹', t('wall')]);
+  if (d && d.code === 'SEC') items.push(['#/visitors', '🪪', t('visitors')]);
   const rts = (state.config && state.config.recordTypes) || [];
   return { items, rts };
 }
@@ -420,7 +421,7 @@ function layout() {
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
   const sel = $('#deptsel');
-  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|attendance|roster|leave|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
+  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|attendance|roster|leave|visitors|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
   refreshOfflineIndicator();
   $('#sync-status').onclick = () => syncOfflineQueue(true);
 }
@@ -636,6 +637,39 @@ views.leave = async (root) => {
     });
   }
   state.onEvent = (event) => { if (event === 'leave:update') guard(load)(); };
+  await load();
+};
+
+// ===== Security visitors =====
+views.visitors = async (root) => {
+  if (dept()?.code !== 'SEC') { root.innerHTML = '<div class="card">Visitor management is available in the Security department.</div>'; return; }
+  const canOperateGate = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);
+  async function load() {
+    const [data, approvals] = await Promise.all([
+      api('GET', `/visitors?dept=${state.deptId}`),
+      api('GET', '/visitor-approvals'),
+    ]);
+    const rows = data.rows || [];
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('visitors')}</h2></div>
+      ${approvals.length ? `<h3>Visits awaiting your approval</h3><div class="grid cols" style="margin-bottom:14px">${approvals.map((v) => `<div class="card"><div class="row"><b class="grow">${esc(v.visitor_name)}</b><span class="pill pending">Pending</span></div><div>${esc(v.department_name)} · Host: ${esc(v.host_name)}</div><div>${esc(v.purpose)}</div><div class="small muted">Requested by ${esc(v.created_by_name)} · ${esc(v.created_at)}</div><div class="row end" style="margin-top:8px"><button class="btn green sm" data-visitor-decision="approved" data-visitor-id="${v.id}">Approve</button><button class="btn amber sm" data-visitor-decision="rejected" data-visitor-id="${v.id}">Reject</button></div></div>`).join('')}</div>` : ''}
+      <div class="card" style="margin-bottom:14px"><h3>Request a visitor</h3><form id="visitor-form" class="form-grid"><label>Visitor name *<input name="visitor_name" required maxlength="120"></label><label>Host *<select name="host_user_id" required>${state.users.filter((u) => u.role !== 'auditor' && u.id !== state.user.id).map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label><label>ID / passport<input name="id_number" maxlength="60"></label><label>Phone<input name="phone" type="tel" maxlength="40"></label><label class="full">Purpose *<textarea name="purpose" required maxlength="500"></textarea></label><label>Vehicle number<input name="vehicle_no" maxlength="40"></label><button class="btn green">Request host approval</button></form></div>
+      <h3>Security gate log</h3><div class="grid cols">${rows.map((v) => `<div class="card"><div class="row"><b class="grow">${esc(v.visitor_name)}</b><span class="pill ${esc(v.status)}">${esc(v.status.replace('_', ' '))}</span></div><div>Host: ${esc(v.host_name)} · ${esc(v.purpose)}</div>${v.id_number ? `<div class="small">ID: ${esc(v.id_number)}</div>` : ''}${v.phone ? `<div class="small">Phone: ${esc(v.phone)}</div>` : ''}${v.vehicle_no ? `<div class="small">Vehicle: ${esc(v.vehicle_no)}</div>` : ''}${v.gate_pass ? `<div class="pill" style="margin-top:6px">Gate pass: ${esc(v.gate_pass)}</div>` : ''}${v.decision_note ? `<div class="small muted">Decision note: ${esc(v.decision_note)}</div>` : ''}<div class="small muted">Requested by ${esc(v.created_by_name)}${v.checked_in_by_name ? ` · In: ${esc(v.checked_in_at)} (${esc(v.checked_in_by_name)})` : ''}${v.checked_out_by_name ? ` · Out: ${esc(v.checked_out_at)} (${esc(v.checked_out_by_name)})` : ''}</div>${canOperateGate && v.status === 'approved' ? `<button class="btn green sm" style="margin-top:8px" data-visitor-checkin="${v.id}">Check in</button>` : ''}${canOperateGate && v.status === 'checked_in' ? `<button class="btn amber sm" style="margin-top:8px" data-visitor-checkout="${v.id}">Check out</button>` : ''}</div>`).join('') || '<div class="card muted">No visitor requests yet.</div>'}</div>`;
+    $('#visitor-form', root)?.addEventListener('submit', guard(async (event) => { event.preventDefault(); const form = Object.fromEntries(new FormData(event.currentTarget)); await api('POST', '/visitors', { ...form, department_id: state.deptId }); toast('Visitor request sent to host'); await load(); }));
+    root.onclick = guard(async (event) => {
+      const decision = event.target.closest('[data-visitor-decision]');
+      if (decision) {
+        const note = decision.dataset.visitorDecision === 'rejected' ? prompt('Reason for rejecting this visit:') : '';
+        if (decision.dataset.visitorDecision === 'rejected' && !note?.trim()) return;
+        const result = await api('POST', `/visitors/${decision.dataset.visitorId}/decision`, { decision: decision.dataset.visitorDecision, note: (note || '').trim() });
+        toast(result.status === 'approved' ? `Approved. Gate pass ${result.gate_pass}` : 'Visitor request rejected'); await load(); return;
+      }
+      const checkIn = event.target.closest('[data-visitor-checkin]');
+      if (checkIn) { await api('POST', `/visitors/${checkIn.dataset.visitorCheckin}/check-in`); toast('Visitor checked in'); await load(); return; }
+      const checkOut = event.target.closest('[data-visitor-checkout]');
+      if (checkOut) { await api('POST', `/visitors/${checkOut.dataset.visitorCheckout}/check-out`); toast('Visitor checked out'); await load(); }
+    });
+  }
+  state.onEvent = (event) => { if (event === 'visitor:update') guard(load)(); };
   await load();
 };
 

@@ -129,6 +129,35 @@ CREATE TABLE IF NOT EXISTS leave_requests (
 CREATE INDEX IF NOT EXISTS idx_leave_dept_status_created ON leave_requests(department_id, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_leave_user_dates ON leave_requests(user_id, starts_on, ends_on);
 
+CREATE TABLE IF NOT EXISTS visitors (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  visitor_name TEXT NOT NULL,
+  id_number TEXT,
+  phone TEXT,
+  purpose TEXT NOT NULL,
+  vehicle_no TEXT,
+  host_user_id INTEGER NOT NULL REFERENCES users(id),
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','checked_in','checked_out')),
+  gate_pass TEXT UNIQUE,
+  decision_by INTEGER REFERENCES users(id),
+  decision_at TEXT,
+  decision_note TEXT,
+  checked_in_by INTEGER REFERENCES users(id),
+  checked_in_at TEXT,
+  checked_out_by INTEGER REFERENCES users(id),
+  checked_out_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_visitors_dept_status_created ON visitors(department_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_visitors_host_pending ON visitors(host_user_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_visitors_created_by ON visitors(created_by);
+CREATE INDEX IF NOT EXISTS idx_visitors_decision_by ON visitors(decision_by);
+CREATE INDEX IF NOT EXISTS idx_visitors_checked_in_by ON visitors(checked_in_by);
+CREATE INDEX IF NOT EXISTS idx_visitors_checked_out_by ON visitors(checked_out_by);
+
 -- Custom trades / skills per department (tradesman types the department defines itself)
 CREATE TABLE IF NOT EXISTS trades (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

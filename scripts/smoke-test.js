@@ -22,7 +22,7 @@ const ok = (name) => console.log('  PASS', name);
   const server = await start(0);
   base = `http://localhost:${server.address().port}`;
   try {
-    for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['tech.plumb', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123']]) {
+    for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['tech.plumb', 'ecms123'], ['sec.head', 'ecms123'], ['sec.guard1', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123']]) {
       const r = await api('POST', '/api/auth/login', { username: u, password: p });
       assert.equal(r.status, 200, 'login ' + u); tokens[u] = r.data.token;
     }
@@ -203,6 +203,24 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('POST', '/api/departments', { code: 'OPS', name: 'Duplicate' }, 'owner')).status, 409);
     assert.equal((await api('POST', '/api/departments', { code: 'OTHER', name: 'Other' }, 'tech.head')).status, 403);
     ok('owner can initialize a department and its chat board; duplicate and non-owner creation rejected');
+    const security = depts.find((d) => d.code === 'SEC');
+    const guards = (await api('GET', `/api/users?dept=${security.id}`, null, 'sec.head')).data;
+    const host = guards.find((u) => u.username === 'sec.guard1');
+    r = await api('POST', '/api/visitors', { department_id: security.id, visitor_name: 'Ahmed Khan', id_number: 'ID-7788', purpose: 'Maintenance meeting', host_user_id: host.id }, 'sec.head');
+    assert.equal(r.status, 201); const visitorId = r.data.id; assert.equal(r.data.status, 'pending');
+    assert((await api('GET', '/api/visitor-approvals', null, 'sec.guard1')).data.some((visitor) => visitor.id === visitorId));
+    assert.equal((await api('GET', `/api/visitors?dept=${security.id}`, null, 'tech.elec')).status, 403);
+    assert.equal((await api('POST', `/api/visitors/${visitorId}/check-in`, null, 'sec.head')).status, 409);
+    assert.equal((await api('POST', `/api/visitors/${visitorId}/decision`, { decision: 'approved' }, 'tech.elec')).status, 403);
+    r = await api('POST', `/api/visitors/${visitorId}/decision`, { decision: 'approved' }, 'sec.guard1');
+    assert.equal(r.status, 200); assert.equal(r.data.status, 'approved'); assert.match(r.data.gate_pass, /^[A-F0-9]{8}$/);
+    r = await api('POST', `/api/visitors/${visitorId}/check-in`, null, 'sec.head'); assert.equal(r.status, 200); assert.equal(r.data.status, 'checked_in');
+    assert.equal((await api('POST', `/api/visitors/${visitorId}/check-in`, null, 'sec.head')).status, 409);
+    r = await api('POST', `/api/visitors/${visitorId}/check-out`, null, 'sec.head'); assert.equal(r.status, 200); assert.equal(r.data.status, 'checked_out');
+    r = await api('POST', '/api/visitors', { department_id: security.id, visitor_name: 'Rehan Malik', purpose: 'Document delivery', host_user_id: host.id }, 'sec.head'); assert.equal(r.status, 201);
+    assert.equal((await api('POST', `/api/visitors/${r.data.id}/decision`, { decision: 'rejected' }, 'sec.guard1')).status, 400);
+    r = await api('POST', `/api/visitors/${r.data.id}/decision`, { decision: 'rejected', note: 'Host unavailable' }, 'sec.guard1'); assert.equal(r.status, 200); assert.equal(r.data.status, 'rejected');
+    ok('Security visitor request, host approval, gate pass, checked-in/out status, rejection and department isolation');
     console.log('\nALL TESTS PASSED');
     sock.close();
   } catch (e) { console.error('\nFAILED:', e.message); process.exitCode = 1; }
