@@ -43,6 +43,7 @@ r.post('/channels/:id/messages', auth, (req, res) => {
   const kind = KINDS.includes(b.kind) ? b.kind : 'discussion';
   const body = String(b.body || '').trim();
   if (!body) return res.status(400).json({ error: 'Message is empty' });
+  if (body.length > 4000) return res.status(400).json({ error: 'Message must be 4,000 characters or fewer' });
   const deptId = ch.department_id || req.user.department_id;
   const isMgr = ch.department_id ? canManageDept(req.user, ch.department_id) : ['owner', 'head'].includes(req.user.role);
   if (kind === 'notice' && !isMgr) return res.status(403).json({ error: 'Only a supervisor, head or owner can post notices' });

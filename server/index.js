@@ -22,7 +22,7 @@ app.use(helmet({
     },
   },
 }));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '256kb' }));
 app.use('/api/auth/login', rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
@@ -42,7 +42,15 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Unknown endpoint' }
 
 app.use(express.static(path.join(__dirname, '..', 'public')));
 // eslint-disable-next-line no-unused-vars
-app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: 'Server error' }); });
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request body is too large' });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Request body must be valid JSON' });
+  const status = Number(err.status || err.statusCode);
+  if (status >= 400 && status < 500) return res.status(status).json({ error: err.message || 'Request failed' });
+  console.error('Unhandled server error', { name: err.name || 'Error', path: req.path });
+  return res.status(500).json({ error: 'Server error' });
+});
 
 function start(port = process.env.PORT || 3000) {
   // Demo data is for local development only; never create known demo credentials in production.

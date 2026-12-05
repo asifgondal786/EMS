@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server/index.js",
     "seed": "node server/seed.js",
+    "backup": "node server/backup.js",
     "test": "node scripts/smoke-test.js"
   },
   "engines": {

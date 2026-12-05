@@ -24,13 +24,15 @@ r.post('/fields', auth, (req, res) => {
   if (!canConfigureDept(req.user, dept)) return res.status(403).json({ error: 'Only the department head or owner can add fields' });
   if (!['task', 'record', 'employee'].includes(b.scope)) return res.status(400).json({ error: 'scope must be task, record or employee' });
   if (!FIELD_TYPES.includes(b.type)) return res.status(400).json({ error: 'Unknown field type' });
-  if (!b.label) return res.status(400).json({ error: 'label required' });
+  const label = String(b.label || '').trim();
+  if (!label) return res.status(400).json({ error: 'label required' });
+  if (label.length > 100) return res.status(400).json({ error: 'Field label must be 100 characters or fewer' });
   let rt = null;
   if (b.scope === 'record') {
     rt = db.prepare('SELECT * FROM record_types WHERE id=? AND department_id=?').get(b.record_type_id, dept);
     if (!rt) return res.status(400).json({ error: 'record_type_id invalid for this department' });
   }
-  const key = slugKey(b.key || b.label);
+  const key = slugKey(b.key || label);
   const dup = db.prepare('SELECT id FROM field_defs WHERE department_id=? AND scope=? AND key=? AND IFNULL(record_type_id,0)=?').get(dept, b.scope, key, rt ? rt.id : 0);
   if (dup) return res.status(400).json({ error: 'A field with this key already exists' });
   let options = null;
@@ -41,7 +43,7 @@ r.post('/fields', auth, (req, res) => {
   }
   const sort = db.prepare('SELECT IFNULL(MAX(sort),0)+1 AS n FROM field_defs WHERE department_id=? AND scope=?').get(dept, b.scope).n;
   const info = db.prepare('INSERT INTO field_defs (department_id, scope, record_type_id, key, label, type, options, required, sort) VALUES (?,?,?,?,?,?,?,?,?)')
-    .run(dept, b.scope, rt ? rt.id : null, key, b.label, b.type, options, b.required ? 1 : 0, sort);
+    .run(dept, b.scope, rt ? rt.id : null, key, label, b.type, options, b.required ? 1 : 0, sort);
   audit(req.user.id, 'create', 'field_def', info.lastInsertRowid, { key, scope: b.scope });
   res.status(201).json({ id: info.lastInsertRowid, key });
 });

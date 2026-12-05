@@ -34,5 +34,6 @@ function init(httpServer) {
 const emitDept = (deptId, event, payload) => { if (io && deptId) io.to('dept:' + deptId).emit(event, payload); };
 const emitOrg = (event, payload) => { if (io) io.to('org').emit(event, payload); };
 const isOnline = (userId) => online.has(userId);
+const disconnectUser = (userId) => { if (io) io.in('user:' + userId).disconnectSockets(true); };
 
-module.exports = { init, emitDept, emitOrg, isOnline };
+module.exports = { init, emitDept, emitOrg, isOnline, disconnectUser };

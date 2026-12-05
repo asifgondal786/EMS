@@ -5,11 +5,12 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const state = { token: localStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null };
+const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null };
+let refreshInFlight = null;
 
 const I18N = {
-  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password' },
-  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ' },
+  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password' },
+  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں' },
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -30,8 +31,27 @@ const dt = (iso) => (iso ? new Date(iso).toLocaleString([], { day: '2-digit', mo
 const localDate = () => new Date().toLocaleDateString('en-CA');
 const toIso = (v) => (v ? new Date(v).toISOString() : null);
 
+async function refreshAccessToken() {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const res = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' });
+      if (!res.ok) throw new Error('Session expired');
+      const data = await res.json();
+      state.token = data.token;
+      sessionStorage.setItem('ecmsToken', data.token);
+      return data.token;
+    })().finally(() => { refreshInFlight = null; });
+  }
+  return refreshInFlight;
+}
+
 async function api(method, url, body) {
-  const res = await fetch('/api' + url, { method, headers: { 'Content-Type': 'application/json', ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const request = () => fetch('/api' + url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  let res = await request();
+  if (res.status === 401 && !['/auth/login', '/auth/refresh', '/auth/logout'].includes(url)) {
+    try { await refreshAccessToken(); res = await request(); }
+    catch { logout(); throw new Error('Session expired'); }
+  }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.user) { logout(); throw new Error('Session expired'); }
   if (!res.ok) throw new Error(data.error || 'Request failed');
@@ -106,19 +126,40 @@ function loginScreen() {
     e.preventDefault();
     try {
       const r = await api('POST', '/auth/login', { username: e.target.u.value, password: e.target.p.value });
-      state.token = r.token; localStorage.setItem('ecmsToken', r.token); await boot();
+      state.token = r.token; sessionStorage.setItem('ecmsToken', r.token); await boot();
     } catch (err) { toast(err.message, true); }
   };
 }
 
 function logout() {
-  localStorage.removeItem('ecmsToken'); state.token = null; state.user = null;
+  fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+  sessionStorage.removeItem('ecmsToken'); localStorage.removeItem('ecmsToken'); state.token = null; state.user = null;
   if (state.socket) state.socket.close(); state.socket = null;
   loginScreen();
 }
 
+function changePasswordModal() {
+  modal(t('changePassword'), `<form id="pwf"><label>Current password</label><input name="current" type="password" autocomplete="current-password" required>
+    <label>New password (12 to 128 characters)</label><input name="next" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+    <div class="row end" style="margin-top:14px"><button class="btn" type="submit">${t('changePassword')}</button></div></form>`, (body, close) => {
+    $('#pwf', body).onsubmit = guard(async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const result = await api('POST', '/auth/change-password', { current_password: form.elements['current'].value, new_password: form.elements['next'].value });
+      state.token = result.token;
+      sessionStorage.setItem('ecmsToken', result.token);
+      if (state.socket) state.socket.close();
+      connectSocket();
+      close();
+      toast('Password changed. Other sessions were signed out.');
+    });
+  });
+}
+
 async function boot() {
-  if (!state.token) return loginScreen();
+  if (!state.token) {
+    try { await refreshAccessToken(); } catch { return loginScreen(); }
+  }
   try {
     state.user = await api('GET', '/me');
     state.depts = await api('GET', '/departments');
@@ -138,6 +179,25 @@ async function loadConfig() {
 function connectSocket() {
   if (state.socket) state.socket.close();
   state.socket = io({ auth: { token: state.token } });
+  const socket = state.socket;
+  socket.on('connect_error', async (err) => {
+    if (err.message !== 'unauthorized') return;
+    try {
+      const token = await refreshAccessToken();
+      if (state.socket !== socket) return;
+      socket.auth = { token };
+      socket.connect();
+    } catch { logout(); }
+  });
+  socket.on('disconnect', async (reason) => {
+    if (reason !== 'io server disconnect' || state.socket !== socket) return;
+    try {
+      const token = await refreshAccessToken();
+      if (state.socket !== socket) return;
+      socket.auth = { token };
+      socket.connect();
+    } catch { logout(); }
+  });
   for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'presence']) {
     state.socket.on(ev, (p) => { if (state.onEvent) state.onEvent(ev, p); });
   }
@@ -171,6 +231,7 @@ function layout() {
       ${canConfig() ? `<div class="group">&nbsp;</div><a href="#/admin" data-h="#/admin"><span>⚙️</span>${t('admin')}</a>` : ''}
       <div class="spacer"></div>
       <a id="langbtn"><span>🌐</span>${state.lang === 'en' ? 'اردو' : 'English'}</a>
+      <a id="pwchange"><span>🔑</span>${t('changePassword')}</a>
       <a id="logout"><span>🚪</span>${t('logout')}</a></nav>
     <div class="main"><div class="top">
       <button class="btn sec menu-btn" id="menu">☰</button>
@@ -179,6 +240,7 @@ function layout() {
       <span class="muted small">${esc(state.user.full_name)} · ${esc(state.user.role)}</span></div>
       <div id="view"></div></div></div>`;
   $('#logout').onclick = logout;
+  $('#pwchange').onclick = changePasswordModal;
   $('#langbtn').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); layout(); route(); };
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
@@ -568,7 +630,7 @@ views.admin = async (root) => {
         <div class="muted small">After creating a register, add its fields above, then use it from the Registers menu.</div></div>
       <div class="card"><h3 style="margin-top:0">👥 Employees</h3>
         <div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trade</th></tr>${state.users.map((u) => `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${u.role}</td><td>${esc(u.trade || '')}</td></tr>`).join('')}</table></div>
-        <form class="row" id="uf" style="margin-top:10px"><input name="full_name" placeholder="Full name" required class="inline"><input name="username" placeholder="Username" required class="inline"><input name="password" placeholder="Password (min 6)" required class="inline">
+        <form class="row" id="uf" style="margin-top:10px"><input name="full_name" placeholder="Full name" maxlength="120" required class="inline"><input name="username" placeholder="Username" maxlength="80" required class="inline"><input name="password" type="password" minlength="12" maxlength="128" placeholder="Password (min 12)" required class="inline">
           <select name="role" class="inline"><option value="field">Field worker</option><option value="staff">Staff</option><option value="supervisor">Supervisor</option>${state.user.role !== 'supervisor' ? '<option value="head">Head</option>' : ''}</select>
           <select name="trade_id" class="inline"><option value="">No trade</option>${cfg.trades.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn sm">Add employee</button></form></div>`;
     $('#tf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/trades', { department_id: state.deptId, name: e.target.elements.name.value }); await refreshAll(); });

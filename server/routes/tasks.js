@@ -41,7 +41,10 @@ function push(deptId, taskId) {
 function createTask(user, b, extra = {}) {
   const deptId = Number(b.department_id || user.department_id);
   if (!canAccessDept(user, deptId)) throw httpErr(403, 'No access to this department');
-  if (!b.title || !String(b.title).trim()) throw httpErr(400, 'title required');
+  const title = String(b.title || '').trim();
+  const description = String(b.description || '');
+  if (!title) throw httpErr(400, 'title required');
+  if (title.length > 200 || description.length > 5000) throw httpErr(400, 'Task title or description is too long');
   let assignee = b.assignee_id ? Number(b.assignee_id) : user.id;
   const au = db.prepare('SELECT id, department_id FROM users WHERE id=? AND active=1').get(assignee);
   if (!au || au.department_id !== deptId) throw httpErr(400, 'Assignee must be an active employee of this department');
@@ -52,11 +55,11 @@ function createTask(user, b, extra = {}) {
   const t = now();
   const info = db.prepare(`INSERT INTO tasks (title,description,department_id,assigner_id,assignee_id,trade_id,priority,due_at,est_minutes,custom,source_message_id,created_at,updated_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(String(b.title).trim(), b.description || null, deptId, user.id, assignee, b.trade_id || null, priority, b.due_at || null, b.est_minutes || null,
+    .run(title, description || null, deptId, user.id, assignee, b.trade_id || null, priority, b.due_at || null, b.est_minutes || null,
       JSON.stringify(v.data), extra.source_message_id || null, t, t);
   addEvent(info.lastInsertRowid, user.id, 'created', null, 'not_started', 0, null);
   audit(user.id, 'create', 'task', info.lastInsertRowid, { assignee });
-  emitDept(deptId, 'notify', { user_id: assignee, text: `New task: ${b.title}` });
+  emitDept(deptId, 'notify', { user_id: assignee, text: `New task: ${title}` });
   return push(deptId, info.lastInsertRowid);
 }
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
@@ -122,6 +125,7 @@ r.post('/tasks/:id/action', auth, (req, res) => {
     case 'pause': spent = stopTimer(t); timer = null; status = 'paused'; break;
     case 'block':
       if (!note || !String(note).trim()) return res.status(400).json({ error: 'Tell us why the task is blocked (note required)' });
+      if (String(note).length > 1000) return res.status(400).json({ error: 'Block reason is too long' });
       spent = stopTimer(t); timer = null; status = 'blocked'; blocked = String(note).trim(); break;
     case 'progress':
       if (progress === null) return res.status(400).json({ error: 'progress required' });
@@ -152,11 +156,14 @@ r.put('/tasks/:id', auth, (req, res) => {
   if (!t) return res.status(404).json({ error: 'Not found' });
   if (!canManageDept(req.user, t.department_id)) return res.status(403).json({ error: 'Only a supervisor, head or owner can edit tasks' });
   const b = req.body || {};
+  const title = b.title === undefined ? t.title : String(b.title).trim();
+  const description = b.description === undefined ? (t.description || '') : String(b.description);
+  if (!title || title.length > 200 || description.length > 5000) return res.status(400).json({ error: 'Task title or description is invalid or too long' });
   const v = b.custom !== undefined ? validate(loadDefs({ deptId: t.department_id, scope: 'task' }), b.custom) : { ok: true, data: JSON.parse(t.custom) };
   if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
   const assignee = b.assignee_id ? Number(b.assignee_id) : t.assignee_id;
   db.prepare('UPDATE tasks SET title=?, description=?, assignee_id=?, trade_id=?, priority=?, due_at=?, est_minutes=?, custom=?, updated_at=? WHERE id=?')
-    .run(b.title || t.title, b.description ?? t.description, assignee, b.trade_id ?? t.trade_id,
+    .run(title, description || null, assignee, b.trade_id ?? t.trade_id,
       PRIORITIES.includes(b.priority) ? b.priority : t.priority, b.due_at ?? t.due_at, b.est_minutes ?? t.est_minutes, JSON.stringify(v.data), now(), t.id);
   if (assignee !== t.assignee_id) addEvent(t.id, req.user.id, 'reassigned', t.status, t.status, t.progress, `Reassigned to user ${assignee}`);
   audit(req.user.id, 'update', 'task', t.id);

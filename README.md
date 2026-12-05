@@ -22,6 +22,23 @@ Demo data is created automatically only outside production. Production startup r
 Copy `.env.example` to `.env`; the server loads it on startup. `.env` is ignored by Git. Environment variables: `PORT` (3000), `JWT_SECRET` (**required in production**), `DB_FILE` (data/ecms.db),
 `TZ_OFFSET_MIN` (300 = Pakistan time; defines what a "day" is for reports), `IDLE_MINUTES` (30). The server refuses to start in production when `JWT_SECRET` is missing, shorter than 32 characters, or still set to an example placeholder.
 
+## Security hardening
+
+- Access tokens expire after 15 minutes. A rotating refresh token is held in an HttpOnly, SameSite cookie for up to 7 days; access tokens stay in tab-scoped session storage.
+- Use the user menu to change a password. New passwords must be 12 to 128 characters; changing a password revokes the user's other sessions.
+- Login allows up to 10 failed attempts per IP in a 15-minute window. The default limiter uses in-memory storage, so it is per process and should be moved to a shared store before running multiple instances.
+- Production never seeds demo accounts. An empty production database stops at startup so known demo passwords cannot be created accidentally.
+
+## Docker Compose
+
+The Compose setup is intended for local development by default. Set a unique `JWT_SECRET` in `.env`, then run:
+
+```bash
+docker compose up --build
+```
+
+Open `http://localhost:3000`. SQLite data stays in `data/`; the backup service takes a consistent backup immediately and then once per day, keeping 14 days under `data/backups/`. Run `npm run backup` to take a manual backup. Set `NODE_ENV=production` only with an existing database that has production users provisioned; production demo seeding is disabled.
+
 ## What is implemented
 
 | Area | Status |

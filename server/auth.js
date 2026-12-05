@@ -1,18 +1,99 @@
 const { assertConfig } = require('./config');
 assertConfig();
+
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
-const { db } = require('./db');
+const { db, now } = require('./db');
 
 const SECRET = process.env.JWT_SECRET || 'change-me-in-production';
+const REFRESH_COOKIE = 'ecms_refresh';
+const SESSION_DAYS = 7;
 const MANAGER_ROLES = ['owner', 'head', 'supervisor'];
 const ALL_DEPT_ROLES = ['owner', 'auditor', 'itadmin'];
 
-const sign = (u) => jwt.sign({ id: u.id }, SECRET, { expiresIn: '12h' });
+const hashToken = (value) => crypto.createHash('sha256').update(value).digest('hex');
+const sign = (u, sessionId) => jwt.sign({ id: u.id, sid: sessionId }, SECRET, { expiresIn: '15m' });
+
+function newSession(user) {
+  const id = crypto.randomUUID();
+  const refreshSecret = crypto.randomBytes(48).toString('base64url');
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
+  db.prepare('INSERT INTO auth_sessions (id,user_id,refresh_hash,created_at,expires_at) VALUES (?,?,?,?,?)')
+    .run(id, user.id, hashToken(refreshSecret), now(), expiresAt);
+  return { token: sign(user, id), refreshToken: `${id}.${refreshSecret}` };
+}
+
+function parseRefreshToken(token) {
+  const value = String(token || '');
+  const dot = value.indexOf('.');
+  if (dot < 1 || dot === value.length - 1) return null;
+  return { id: value.slice(0, dot), secret: value.slice(dot + 1) };
+}
+
+function sameHash(a, b) {
+  const left = Buffer.from(String(a || ''), 'hex');
+  const right = Buffer.from(String(b || ''), 'hex');
+  return left.length === right.length && left.length === 32 && crypto.timingSafeEqual(left, right);
+}
+
+function rotateRefreshToken(token) {
+  const parsed = parseRefreshToken(token);
+  if (!parsed) return null;
+  const session = db.prepare(`SELECT * FROM auth_sessions WHERE id=? AND revoked_at IS NULL AND expires_at>?`).get(parsed.id, now());
+  if (!session || !sameHash(session.refresh_hash, hashToken(parsed.secret))) return null;
+
+  const user = db.prepare('SELECT id, username, full_name, role, department_id, trade_id FROM users WHERE id=? AND active=1').get(session.user_id);
+  if (!user) return null;
+  const refreshSecret = crypto.randomBytes(48).toString('base64url');
+  const nextHash = hashToken(refreshSecret);
+  const changed = db.prepare(`UPDATE auth_sessions SET refresh_hash=?,last_used_at=?
+    WHERE id=? AND refresh_hash=? AND revoked_at IS NULL`).run(nextHash, now(), session.id, session.refresh_hash);
+  if (changed.changes !== 1) return null;
+  return { token: sign(user, session.id), refreshToken: `${session.id}.${refreshSecret}`, user };
+}
+
+function revokeRefreshToken(token) {
+  const parsed = parseRefreshToken(token);
+  if (!parsed) return;
+  const session = db.prepare('SELECT refresh_hash FROM auth_sessions WHERE id=? AND revoked_at IS NULL').get(parsed.id);
+  if (session && sameHash(session.refresh_hash, hashToken(parsed.secret))) {
+    db.prepare('UPDATE auth_sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL').run(now(), parsed.id);
+  }
+}
+
+function revokeUserSessions(userId) {
+  db.prepare('UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').run(now(), userId);
+}
+
+function readRefreshCookie(req) {
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const item = part.trim();
+    const equal = item.indexOf('=');
+    if (equal < 0 || item.slice(0, equal) !== REFRESH_COOKIE) continue;
+    try { return decodeURIComponent(item.slice(equal + 1)); } catch { return null; }
+  }
+  return null;
+}
+
+function setRefreshCookie(res, token) {
+  const maxAge = SESSION_DAYS * 24 * 60 * 60;
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${REFRESH_COOKIE}=${encodeURIComponent(token)}; Path=/api/auth; Max-Age=${maxAge}; HttpOnly; SameSite=Strict${secure}`);
+}
+
+function clearRefreshCookie(res) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${REFRESH_COOKIE}=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Strict${secure}`);
+}
 
 function userFromToken(token) {
   try {
-    const { id } = jwt.verify(token, SECRET);
-    return db.prepare('SELECT id, username, full_name, role, department_id, trade_id FROM users WHERE id=? AND active=1').get(id);
+    const { id, sid } = jwt.verify(token, SECRET);
+    if (!sid) return null;
+    const user = db.prepare('SELECT id, username, full_name, role, department_id, trade_id FROM users WHERE id=? AND active=1').get(id);
+    if (!user) return null;
+    const session = db.prepare('SELECT 1 FROM auth_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?').get(sid, id, now());
+    return session ? { ...user, session_id: sid } : null;
   } catch { return null; }
 }
 
@@ -27,11 +108,13 @@ function auth(req, res, next) {
 const isManager = (u) => MANAGER_ROLES.includes(u.role);
 const seesAllDepts = (u) => ALL_DEPT_ROLES.includes(u.role);
 const canAccessDept = (u, deptId) => seesAllDepts(u) || u.department_id === Number(deptId);
-// Who may change data in a department: owner anywhere, head / supervisor in their own department
 const canManageDept = (u, deptId) => u.role === 'owner' || (['head', 'supervisor'].includes(u.role) && u.department_id === Number(deptId));
 const canConfigureDept = (u, deptId) => u.role === 'owner' || u.role === 'itadmin' || (u.role === 'head' && u.department_id === Number(deptId));
 
 const requireRole = (...roles) => (req, res, next) =>
   roles.includes(req.user.role) ? next() : res.status(403).json({ error: 'Not allowed for your role' });
 
-module.exports = { sign, auth, userFromToken, isManager, seesAllDepts, canAccessDept, canManageDept, canConfigureDept, requireRole };
+module.exports = {
+  sign, auth, userFromToken, isManager, seesAllDepts, canAccessDept, canManageDept, canConfigureDept, requireRole,
+  newSession, rotateRefreshToken, revokeRefreshToken, revokeUserSessions, readRefreshCookie, setRefreshCookie, clearRefreshCookie,
+};
