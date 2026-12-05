@@ -26,7 +26,7 @@ Copy `.env.example` to `.env`; the server loads it on startup. `.env` is ignored
 
 ## Supabase PostgreSQL
 
-The initial Postgres schema is in `supabase/schema.sql`. Put the transaction-pooler URI from Supabase Dashboard → Connect in the server-only `DATABASE_URL` setting in `.env`; never expose it to browser code or commit it. Run `npm run db:migrate:supabase` once on the confirmed-empty project. Then set `EMS_OWNER_USERNAME`, `EMS_OWNER_NAME`, and a 12+ character `EMS_OWNER_PASSWORD` in `.env` and run `npm run provision:owner`. EMS refuses to create demo users on Supabase.
+The initial Postgres schema is in `supabase/schema.sql`. Set the transaction-pooler URI in server-only `DATABASE_URL`, or enter its host, port, database, and user in the `SUPABASE_URI_*` fields with `SUPABASE_DATABASE_PW` in `.env`. Download the Supabase root certificate from Database Settings → SSL Configuration and save it as `supabase/prod-ca-2021.crt` (or set `PGSSL_CA_FILE`); EMS verifies TLS certificates and hostnames. Never expose connection credentials to browser code or commit them. Run `npm run db:migrate:supabase` once on the confirmed-empty project. Then set `EMS_OWNER_USERNAME`, `EMS_OWNER_NAME`, and a 12+ character `EMS_OWNER_PASSWORD` in `.env` and run `npm run provision:owner`. EMS refuses to create demo users on Supabase.
 
 ## Security hardening
 

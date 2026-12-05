@@ -10,7 +10,7 @@ types.setTypeParser(1184, (value) => value); // timestamp with time zone
 types.setTypeParser(1082, (value) => value); // date
 
 const options = poolOptions();
-if (!options) throw new Error('Set DATABASE_URL or SUPABASE_URL and SUPABASE_DATABASE_PW for the Supabase PostgreSQL connection.');
+if (!options) throw new Error('Set DATABASE_URL or the Supabase PostgreSQL connection fields in .env.');
 const pool = new Pool(options);
 pool.on('error', (error) => console.error('Unexpected idle PostgreSQL client error', { message: error.message }));
 const transactionContext = new AsyncLocalStorage();

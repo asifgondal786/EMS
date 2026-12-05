@@ -6,11 +6,15 @@ only for an explicit local SQLite fallback.
 
 ## Connection
 
-Use the PostgreSQL connection string from the Supabase dashboard (Settings →
-Database → Connection string). Prefer the transaction pooler for hosted Node
-servers that need IPv4 connectivity. Store it in a server-only `DATABASE_URL`
-environment variable. Never put a database password, service-role key, or secret
-key in browser code or commit it to Git.
+Use the PostgreSQL connection string or the host, port, database, and user fields
+from Supabase Dashboard → Connect. Prefer the transaction pooler for hosted Node
+servers that need IPv4 connectivity. Store these in server-only `.env` fields.
+Never put a database password, service-role key, or secret key in browser code or
+commit it to Git.
+
+Download the Supabase CA certificate from Database Settings → SSL Configuration
+and save it as `supabase/prod-ca-2021.crt`, or set `PGSSL_CA_FILE` to its location.
+The driver requires certificate and hostname verification.
 
 ## Apply schema
 

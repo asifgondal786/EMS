@@ -7,7 +7,7 @@ const { poolOptions } = require('./pg-config');
 
 async function migrate() {
   const options = poolOptions(1);
-  if (!options) throw new Error('Set DATABASE_URL or both SUPABASE_URL and SUPABASE_DATABASE_PW.');
+  if (!options) throw new Error('Set DATABASE_URL or the Supabase PostgreSQL connection fields in .env.');
   const pool = new Pool(options);
   try {
     const existing = await pool.query("SELECT COUNT(*)::int AS count FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'");
