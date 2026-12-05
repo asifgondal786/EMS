@@ -45,6 +45,10 @@ docker compose up --build
 
 Open `http://localhost:3000`. To use SQLite instead, set `DB_BACKEND=sqlite`; its daily backup service is opt-in with `docker compose --profile sqlite-backup up`. Run `npm run backup` for a manual SQLite backup. Supabase projects use Supabase-managed database backups instead of this SQLite-only script.
 
+## Vercel
+
+The root `index.js` exports the Express app for Vercel. Import this repository with the project root set to the repository root; Vercel serves files under `public/` and sends dynamic requests to Express. Configure server-only `JWT_SECRET` (unique, at least 32 characters), `DB_BACKEND=postgres`, and either `DATABASE_URL` or the `SUPABASE_URI_HOST`, `SUPABASE_URI_PORT`, `SUPABASE_URI_DATABASE`, `SUPABASE_URI_USER`, and `SUPABASE_DATABASE_PW` fields. The bundled Supabase CA certificate is used for TLS verification. Do not set `DB_BACKEND=sqlite` on Vercel.
+
 ## What is implemented
 
 | Area | Status |

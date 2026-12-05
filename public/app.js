@@ -311,6 +311,7 @@ async function loadConfig() {
 
 function connectSocket() {
   if (state.socket) state.socket.close();
+  if (typeof io !== 'function') { state.socket = null; return; }
   state.socket = io({ auth: { token: state.token } });
   const socket = state.socket;
   socket.on('connect_error', async (err) => {
