@@ -1,0 +1,104 @@
+// End-to-end smoke test: boots the server on a random port with an in-memory DB and exercises the main flows.
+process.env.DB_FILE = ':memory:';
+const assert = require('assert');
+const { io } = require('socket.io-client');
+const { start } = require('../server');
+
+let base; const tokens = {};
+async function api(method, url, body, who) {
+  const res = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...(who ? { Authorization: 'Bearer ' + tokens[who] } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+const ok = (name) => console.log('  PASS', name);
+
+(async () => {
+  const server = await start(0);
+  base = `http://localhost:${server.address().port}`;
+  try {
+    for (const [u, p] of [['owner', 'owner123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123']]) {
+      const r = await api('POST', '/api/auth/login', { username: u, password: p });
+      assert.equal(r.status, 200, 'login ' + u); tokens[u] = r.data.token;
+    }
+    assert.equal((await api('POST', '/api/auth/login', { username: 'owner', password: 'bad' })).status, 401); ok('login + wrong password rejected');
+
+    const depts = (await api('GET', '/api/departments', null, 'owner')).data;
+    assert.equal(depts.length, 8); assert(depts.find((d) => d.code === 'SSR')); ok('8 departments incl. SSR');
+    assert.equal((await api('GET', '/api/departments', null, 'tech.elec')).data.length, 1); ok('staff sees only own department');
+
+    const tech = depts.find((d) => d.code === 'TECH'); const ssr = depts.find((d) => d.code === 'SSR');
+    const cfg = (await api('GET', `/api/departments/${tech.id}/config`, null, 'tech.sup')).data;
+    assert(cfg.taskFields.length >= 3 && cfg.trades.length >= 5); ok('department config (custom task fields + trades)');
+
+    // realtime
+    const events = [];
+    const sock = io(base, { auth: { token: tokens['tech.sup'] }, transports: ['websocket'] });
+    await new Promise((res, rej) => { sock.on('connect', res); sock.on('connect_error', rej); });
+    sock.on('task:update', (t) => events.push(t));
+
+    // custom field on tasks (head adds), then a task uses it
+    let r = await api('POST', '/api/fields', { department_id: tech.id, scope: 'task', label: 'Job Card No', type: 'text', required: true }, 'tech.head');
+    assert.equal(r.status, 201); ok('head adds custom task field');
+    assert.equal((await api('POST', '/api/fields', { department_id: tech.id, scope: 'task', label: 'X', type: 'text' }, 'tech.elec')).status, 403); ok('field worker cannot add fields');
+    const users = (await api('GET', `/api/users?dept=${tech.id}`, null, 'tech.sup')).data;
+    const elec = users.find((u) => u.username === 'tech.elec');
+    r = await api('POST', '/api/tasks', { title: 'Replace breaker', department_id: tech.id, assignee_id: elec.id, custom: {} }, 'tech.sup');
+    assert.equal(r.status, 400); assert(/Job Card No/.test(r.data.error)); ok('required custom field enforced');
+    r = await api('POST', '/api/tasks', { title: 'Replace breaker', department_id: tech.id, assignee_id: elec.id, priority: 'urgent', custom: { job_card_no: 'JC-77', location: 'Block B' } }, 'tech.sup');
+    assert.equal(r.status, 201); const taskId = r.data.id; assert.equal(r.data.custom.job_card_no, 'JC-77'); ok('task created with custom fields');
+    await new Promise((x) => setTimeout(x, 200)); assert(events.length >= 1); ok('socket task:update received');
+
+    // task lifecycle
+    assert.equal((await api('POST', `/api/tasks/${taskId}/action`, { action: 'start' }, 'ssr.op1')).status, 403); ok('other department cannot act on task');
+    r = await api('POST', `/api/tasks/${taskId}/action`, { action: 'start' }, 'tech.elec'); assert.equal(r.data.status, 'in_progress'); ok('start');
+    r = await api('POST', `/api/tasks/${taskId}/action`, { action: 'progress', progress: 55 }, 'tech.elec'); assert.equal(r.data.progress, 55); ok('progress 55%');
+    assert.equal((await api('POST', `/api/tasks/${taskId}/action`, { action: 'block' }, 'tech.elec')).status, 400); ok('block requires reason');
+    r = await api('POST', `/api/tasks/${taskId}/action`, { action: 'block', note: 'Need breaker from store' }, 'tech.elec'); assert.equal(r.data.status, 'blocked'); ok('blocked with reason');
+    r = await api('POST', `/api/tasks/${taskId}/action`, { action: 'start' }, 'tech.elec'); assert.equal(r.data.status, 'in_progress');
+    r = await api('POST', `/api/tasks/${taskId}/action`, { action: 'done' }, 'tech.elec'); assert.equal(r.data.status, 'review'); ok('worker "done" goes to review');
+    r = await api('POST', `/api/tasks/${taskId}/action`, { action: 'done' }, 'tech.sup'); assert.equal(r.data.status, 'done'); ok('supervisor closes task');
+    r = await api('GET', `/api/tasks/${taskId}`, null, 'tech.sup'); assert(r.data.events.length >= 6); ok('event timeline recorded (' + r.data.events.length + ' events)');
+
+    // live board
+    r = await api('GET', `/api/live?dept=${tech.id}`, null, 'tech.sup'); assert(r.data.people.length >= 3); ok('live board');
+    r = await api('GET', `/api/users/${elec.id}/timeline`, null, 'tech.sup'); assert(r.data.events.length >= 1); ok('employee timeline');
+
+    // chat
+    const chans = (await api('GET', '/api/channels', null, 'tech.sup')).data;
+    const board = chans.find((c) => c.department_id === tech.id);
+    assert.equal(chans.some((c) => c.department_id === ssr.id), false); ok('channels scoped to department');
+    r = await api('POST', `/api/channels/${board.id}/messages`, { kind: 'notice', body: 'Wear safety gear on site' }, 'tech.sup'); assert.equal(r.status, 201); const noticeId = r.data.id;
+    assert.equal((await api('POST', `/api/channels/${board.id}/messages`, { kind: 'notice', body: 'x' }, 'tech.elec')).status, 403); ok('workers cannot post notices');
+    r = await api('POST', `/api/messages/${noticeId}/ack`, null, 'tech.elec'); assert.equal(r.data.acks, 1); ok('notice acknowledged');
+    r = await api('POST', `/api/channels/${board.id}/messages`, { kind: 'query', body: 'Where is the ladder?' }, 'tech.elec'); const q = r.data;
+    r = await api('POST', `/api/messages/${q.id}/to-task`, { assignee_id: elec.id, custom: {} }, 'tech.sup');
+    assert.equal(r.status, 201); assert.equal(r.data.source_message_id, q.id); ok('chat message converted to task');
+    r = await api('POST', `/api/channels/${board.id}/messages`, { kind: 'task', body: 'Inspect generator room', assignee_id: elec.id }, 'tech.sup');
+    assert.equal(r.status, 201); assert(r.data.id || true); ok('task assigned directly from chat');
+
+    // records / SSR
+    const rts = (await api('GET', `/api/record-types?dept=${ssr.id}`, null, 'ssr.op1')).data;
+    const cam = rts.find((x) => x.code === 'camera'); assert(cam && cam.fields.length >= 5); ok('SSR record types: ' + rts.map((x) => x.code).join(', '));
+    r = await api('POST', '/api/records', { record_type_id: cam.id, data: { camera_name: 'Roof', stream_type: 'snapshot', status: 'Online' } }, 'ssr.op1'); assert.equal(r.status, 201); ok('camera record added');
+    r = await api('POST', '/api/records', { record_type_id: cam.id, data: { stream_type: 'snapshot' } }, 'ssr.op1'); assert.equal(r.status, 400); ok('record validation (required name)');
+    r = await api('POST', '/api/records', { record_type_id: cam.id, data: { camera_name: 'x', stream_type: 'bogus' } }, 'ssr.op1'); assert.equal(r.status, 400); ok('select option validation');
+    assert.equal((await api('GET', `/api/records?record_type=${cam.id}`, null, 'tech.elec')).status, 403); ok('records protected across departments');
+
+    // custom record type created by a department head (the "own functionality" feature)
+    r = await api('POST', '/api/record-types', { department_id: tech.id, name: 'Tradesman Job Card', icon: '🧰' }, 'tech.head'); assert.equal(r.status, 201); const rtId = r.data.id;
+    for (const f of [['Tradesman Name', 'text', true], ['Trade', 'select', false, 'Welder,Painter,Mason'], ['Hours', 'number']])
+      assert.equal((await api('POST', '/api/fields', { department_id: tech.id, scope: 'record', record_type_id: rtId, label: f[0], type: f[1], required: !!f[2], options: f[3] }, 'tech.head')).status, 201);
+    r = await api('POST', '/api/records', { record_type_id: rtId, data: { tradesman_name: 'Ali', trade: 'Welder', hours: '6.5' } }, 'tech.sup'); assert.equal(r.status, 201); assert.equal(r.data.data.hours, 6.5); ok('department-defined record type + fields + record');
+    r = await api('POST', '/api/trades', { department_id: tech.id, name: 'Welder' }, 'tech.head'); assert.equal(r.status, 201); ok('department adds its own trade');
+
+    // end of day
+    r = await api('GET', `/api/eod?dept=${tech.id}`, null, 'tech.head'); assert(r.data.totals.planned >= 4); assert(r.data.tomorrow.plan.length >= 1);
+    ok(`EOD report: planned ${r.data.totals.planned}, done ${r.data.totals.done}, worked ${r.data.totals.worked_seconds}s, plan ${r.data.tomorrow.plan.length}`);
+    r = await api('POST', '/api/eod/close', { dept: tech.id }, 'tech.head'); assert.equal(r.status, 200); assert(r.data.carried >= 1); ok('day closed, carried ' + r.data.carried);
+    assert.equal((await api('POST', '/api/eod/close', { dept: tech.id }, 'tech.head')).status, 400); ok('cannot close twice');
+    r = await api('GET', '/api/eod/summary', null, 'owner'); assert.equal(r.data.length, 8); ok('owner org summary');
+    console.log('\nALL TESTS PASSED');
+    sock.close();
+  } catch (e) { console.error('\nFAILED:', e.message); process.exitCode = 1; }
+  server.close(); setTimeout(() => process.exit(process.exitCode || 0), 100);
+})();

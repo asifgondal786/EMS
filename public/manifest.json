@@ -1,0 +1,9 @@
+{
+  "name": "ECMS",
+  "short_name": "ECMS",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6f9",
+  "theme_color": "#1F3A5F",
+  "icons": []
+}

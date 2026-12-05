@@ -1,0 +1,595 @@
+/* ECMS web client - plain JavaScript, no build step. Views are in the "views" object below. */
+'use strict';
+
+// ---------------------------------------------------------------- helpers
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const state = { token: localStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null };
+
+const I18N = {
+  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password' },
+  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ' },
+};
+const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
+
+const STATUS = { not_started: 'Not started', in_progress: 'In progress', paused: 'Paused', blocked: 'Blocked', review: 'Waiting review', done: 'Done' };
+const STATE_LABEL = { working: 'Working', break: 'On break', blocked: 'Blocked', review: 'In review', assigned: 'Assigned', idle: 'Idle' };
+const isMgr = (u = state.user) => ['owner', 'head', 'supervisor'].includes(u.role);
+const canConfig = () => ['owner', 'head', 'itadmin'].includes(state.user.role);
+const allDepts = () => ['owner', 'auditor', 'itadmin'].includes(state.user.role);
+const dept = () => state.depts.find((d) => d.id === state.deptId);
+
+function dur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m ${String(s).padStart(2, '0')}s`;
+}
+const hhmm = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const dt = (iso) => (iso ? new Date(iso).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+const localDate = () => new Date().toLocaleDateString('en-CA');
+const toIso = (v) => (v ? new Date(v).toISOString() : null);
+
+async function api(method, url, body) {
+  const res = await fetch('/api' + url, { method, headers: { 'Content-Type': 'application/json', ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && state.user) { logout(); throw new Error('Session expired'); }
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+function toast(msg, err) {
+  const el = document.createElement('div'); el.className = 'toast' + (err ? ' err' : ''); el.textContent = msg;
+  $('#toasts').appendChild(el); setTimeout(() => el.remove(), 4500);
+}
+const guard = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
+
+function modal(title, html, onMount) {
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal"><h2><span>${title}</span><button class="x" aria-label="Close">&times;</button></h2><div class="mbody">${html}</div></div>`;
+  const close = () => bg.remove();
+  bg.addEventListener('mousedown', (e) => { if (e.target === bg) close(); });
+  $('.x', bg).onclick = close;
+  document.body.appendChild(bg);
+  if (onMount) onMount($('.mbody', bg), close);
+  return close;
+}
+
+// ---------------------------------------------------------------- custom field rendering (used everywhere)
+function fieldInput(f, value) {
+  const id = 'cf_' + f.key; const req = f.required ? ' <b style="color:#d33c3c">*</b>' : '';
+  const v = value === undefined || value === null ? '' : value;
+  let input;
+  switch (f.type) {
+    case 'textarea': input = `<textarea name="${id}">${esc(v)}</textarea>`; break;
+    case 'number': input = `<input type="number" step="any" name="${id}" value="${esc(v)}">`; break;
+    case 'date': input = `<input type="date" name="${id}" value="${esc(String(v).slice(0, 10))}">`; break;
+    case 'datetime': input = `<input type="datetime-local" name="${id}" value="${esc(v ? new Date(v).toLocaleString('sv').replace(' ', 'T').slice(0, 16) : '')}">`; break;
+    case 'select': input = `<select name="${id}"><option value=""></option>${(f.options || []).map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`; break;
+    case 'checkbox': return `<div class="check"><input type="checkbox" name="${id}" ${v ? 'checked' : ''}><span>${esc(f.label)}</span></div>`;
+    case 'phone': input = `<input type="tel" name="${id}" value="${esc(v)}">`; break;
+    case 'url': input = `<input type="url" name="${id}" value="${esc(v)}" placeholder="https://...">`; break;
+    default: input = `<input type="text" name="${id}" value="${esc(v)}">`;
+  }
+  return `<div class="${f.type === 'textarea' ? 'full' : ''}"><label>${esc(f.label)}${req}</label>${input}</div>`;
+}
+function readFields(root, defs) {
+  const out = {};
+  for (const f of defs) {
+    const el = $(`[name="cf_${f.key}"]`, root); if (!el) continue;
+    if (f.type === 'checkbox') out[f.key] = el.checked;
+    else if (f.type === 'datetime') out[f.key] = el.value ? new Date(el.value).toISOString() : '';
+    else out[f.key] = el.value;
+  }
+  return out;
+}
+const showValue = (f, v) => {
+  if (v === undefined || v === null || v === '') return '';
+  if (f.type === 'checkbox') return v ? 'Yes' : 'No';
+  if (f.type === 'datetime') return dt(v);
+  if (f.type === 'url') return `<a href="${esc(v)}" target="_blank" rel="noopener">link</a>`;
+  return esc(v);
+};
+
+// ---------------------------------------------------------------- auth + boot
+function loginScreen() {
+  document.body.dir = state.lang === 'ur' ? 'rtl' : 'ltr';
+  $('#app').innerHTML = `<div class="login-wrap"><form class="login-card" id="lf">
+    <h1>ECMS</h1><p>Enterprise Command &amp; Management System</p>
+    <label>${t('username')}</label><input name="u" autocomplete="username" autofocus required>
+    <label>${t('password')}</label><input name="p" type="password" autocomplete="current-password" required>
+    <div class="row" style="margin-top:16px"><button class="btn grow" type="submit">${t('login')}</button>
+    <button class="btn sec" type="button" id="lang">${state.lang === 'en' ? 'اردو' : 'English'}</button></div>
+    <div class="demo"><b>Demo logins</b> (password <code>ecms123</code>, owner <code>owner123</code>):<br>
+    owner · tech.head · tech.sup · tech.elec · adm.sup · adm.garden · ssr.head · ssr.op1 · sec.head · acc.head</div></form></div>`;
+  $('#lang').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); loginScreen(); };
+  $('#lf').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api('POST', '/auth/login', { username: e.target.u.value, password: e.target.p.value });
+      state.token = r.token; localStorage.setItem('ecmsToken', r.token); await boot();
+    } catch (err) { toast(err.message, true); }
+  };
+}
+
+function logout() {
+  localStorage.removeItem('ecmsToken'); state.token = null; state.user = null;
+  if (state.socket) state.socket.close(); state.socket = null;
+  loginScreen();
+}
+
+async function boot() {
+  if (!state.token) return loginScreen();
+  try {
+    state.user = await api('GET', '/me');
+    state.depts = await api('GET', '/departments');
+  } catch { return loginScreen(); }
+  state.deptId = state.user.department_id || (state.depts[0] && state.depts[0].id);
+  await loadConfig();
+  connectSocket();
+  layout();
+  route();
+}
+
+async function loadConfig() {
+  state.config = state.deptId ? await api('GET', `/departments/${state.deptId}/config`) : null;
+  state.users = state.deptId ? await api('GET', `/users?dept=${state.deptId}`) : [];
+}
+
+function connectSocket() {
+  if (state.socket) state.socket.close();
+  state.socket = io({ auth: { token: state.token } });
+  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'presence']) {
+    state.socket.on(ev, (p) => { if (state.onEvent) state.onEvent(ev, p); });
+  }
+  state.socket.on('notify', (p) => { if (p.user_id === state.user.id) toast(p.text); });
+}
+
+// ---------------------------------------------------------------- layout + router
+function navItems() {
+  const items = [];
+  const isField = state.user.role === 'field';
+  items.push(['#/my', '✅', t('my')]);
+  if (!isField) items.push(['#/live', '📡', t('live')]);
+  items.push(['#/tasks', '🗂️', t('tasks')]);
+  items.push(['#/chat', '💬', t('chat')]);
+  if (!isField) items.push(['#/eod', '🌙', t('eod')]);
+  const d = dept();
+  if (d && d.code === 'SSR') items.push(['#/wall', '📹', t('wall')]);
+  const rts = (state.config && state.config.recordTypes) || [];
+  return { items, rts };
+}
+
+function layout() {
+  document.body.dir = state.lang === 'ur' ? 'rtl' : 'ltr';
+  const { items, rts } = navItems();
+  const d = dept();
+  $('#app').innerHTML = `<div class="shell">
+    <nav class="side" id="side"><div class="brand">ECMS</div>
+      ${items.map(([h, i, l]) => `<a href="${h}" data-h="${h}"><span>${i}</span>${esc(l)}</a>`).join('')}
+      ${rts.length ? `<div class="group">${t('registers')}</div>` : ''}
+      ${rts.map((r) => `<a href="#/rec/${r.id}" data-h="#/rec/${r.id}"><span>${esc(r.icon || '📋')}</span>${esc(r.name)}</a>`).join('')}
+      ${canConfig() ? `<div class="group">&nbsp;</div><a href="#/admin" data-h="#/admin"><span>⚙️</span>${t('admin')}</a>` : ''}
+      <div class="spacer"></div>
+      <a id="langbtn"><span>🌐</span>${state.lang === 'en' ? 'اردو' : 'English'}</a>
+      <a id="logout"><span>🚪</span>${t('logout')}</a></nav>
+    <div class="main"><div class="top">
+      <button class="btn sec menu-btn" id="menu">☰</button>
+      <div class="title">${d ? esc(d.icon || '') + ' ' + esc(d.name) : 'ECMS'}</div>
+      ${allDepts() ? `<select id="deptsel">${state.depts.map((x) => `<option value="${x.id}" ${x.id === state.deptId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+      <span class="muted small">${esc(state.user.full_name)} · ${esc(state.user.role)}</span></div>
+      <div id="view"></div></div></div>`;
+  $('#logout').onclick = logout;
+  $('#langbtn').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); layout(); route(); };
+  $('#menu').onclick = () => $('#side').classList.toggle('open');
+  $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
+  const sel = $('#deptsel');
+  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
+}
+
+function route() {
+  if (!state.user) return;
+  if (state.cleanup) { state.cleanup(); state.cleanup = null; }
+  state.onEvent = null;
+  const h = location.hash || (state.user.role === 'field' ? '#/my' : '#/live');
+  $$('#side a[data-h]').forEach((a) => a.classList.toggle('active', a.dataset.h === h || (h.startsWith('#/rec') && a.dataset.h === h)));
+  const [, name, arg] = h.split('/');
+  const view = views[name] || views.live;
+  Promise.resolve(view($('#view'), arg)).catch((e) => { $('#view').innerHTML = `<div class="card">⚠️ ${esc(e.message)}</div>`; });
+}
+window.addEventListener('hashchange', route);
+
+// ---------------------------------------------------------------- views
+const views = {};
+
+// ===== Live dashboard =====
+views.live = async (root) => {
+  let people = []; let threshold = 30; let base = Date.now();
+  async function load() {
+    const r = await api('GET', `/live?dept=${state.deptId}`);
+    people = r.people; threshold = r.idle_threshold_minutes; base = Date.now(); draw();
+  }
+  function draw() {
+    const c = (s) => people.filter((p) => p.state === s).length;
+    root.innerHTML = `<div class="tiles">
+      <div class="tile"><b>${people.length}</b><span>Employees</span></div>
+      <div class="tile"><b style="color:var(--green)">${c('working')}</b><span>Working now</span></div>
+      <div class="tile"><b style="color:var(--amber)">${c('break')}</b><span>On break</span></div>
+      <div class="tile"><b style="color:var(--red)">${c('blocked')}</b><span>Blocked</span></div>
+      <div class="tile"><b>${c('idle') + c('assigned')}</b><span>Not started / idle</span></div>
+      <div class="tile"><b style="color:var(--red)">${people.reduce((a, p) => a + p.overdue, 0)}</b><span>Overdue tasks</span></div></div>
+      <div class="muted small" style="margin-bottom:8px">Live view. A working employee with no update for ${threshold} min is flagged.</div>
+      <div class="grid cols">${people.map((p) => `<div class="card person clickable ${p.state}" data-id="${p.id}">
+        <div class="row"><span class="name grow"><span class="dot ${p.online ? 'on' : ''}"></span>${esc(p.full_name)}</span><span class="pill ${p.state}">${STATE_LABEL[p.state]}</span></div>
+        <div class="muted small">${esc(p.trade || p.role)} · ${p.open_tasks} open${p.overdue ? ` · <b style="color:var(--red)">${p.overdue} overdue</b>` : ''}</div>
+        ${p.current ? `<div style="margin-top:8px"><b>${esc(p.current.title)}</b>
+          <div class="bar"><i style="width:${p.current.progress}%"></i></div>
+          <div class="row small muted"><span class="grow">${p.current.progress}% done</span>${p.current.status === 'in_progress' ? `<span class="tick" data-s="${p.current.seconds}">${dur(p.current.seconds)}</span>` : `<span>${dur(p.current.seconds)}</span>`}${p.current.est_minutes ? `<span>/ est ${p.current.est_minutes}m</span>` : ''}</div>
+          ${p.current.blocked_reason ? `<div class="small">⛔ ${esc(p.current.blocked_reason)}</div>` : ''}</div>` : '<div class="muted" style="margin-top:8px">No open task</div>'}
+        <div class="small muted" style="margin-top:6px">Last update: ${p.last_update_minutes === null ? 'never' : p.last_update_minutes + ' min ago'}</div>
+        ${p.alert ? `<div class="alert">⚠ ${esc(p.alert)}</div>` : ''}</div>`).join('') || '<div class="card">No employees in this department yet.</div>'}</div>`;
+    $$('.person', root).forEach((el) => (el.onclick = () => timeline(Number(el.dataset.id))));
+  }
+  const timer = setInterval(() => $$('.tick', root).forEach((el) => { el.textContent = dur(Number(el.dataset.s) + (Date.now() - base) / 1000); }), 1000);
+  const poll = setInterval(() => guard(load)(), 60000);
+  let deb; state.onEvent = (ev, p) => { if (ev === 'live:update' || ev === 'presence') { clearTimeout(deb); deb = setTimeout(() => guard(load)(), 400); } };
+  state.cleanup = () => { clearInterval(timer); clearInterval(poll); };
+  await load();
+};
+
+async function timeline(userId, date) {
+  const r = await api('GET', `/users/${userId}/timeline?date=${date || localDate()}`);
+  modal(`🕒 ${esc(r.user.full_name)} - ${r.date}`, `<ul class="tl">${r.events.map((e) => `<li><span class="time">${hhmm(e.created_at)}</span> <b>${esc(e.type)}</b> · ${esc(e.title)}${e.to_status ? ` → <span class="pill ${e.to_status}">${STATUS[e.to_status]}</span>` : ''} ${e.progress !== null ? `<span class="muted small">(${e.progress}%)</span>` : ''}${e.note ? `<div class="muted small">${esc(e.note)}</div>` : ''}</li>`).join('') || '<li class="muted">No activity recorded for this day.</li>'}</ul>`);
+}
+
+// ===== Tasks (kanban + my day) =====
+function taskCard(tk, big) {
+  const overdue = tk.due_at && tk.status !== 'done' && Date.parse(tk.due_at) < Date.now();
+  return `<div class="tcard" data-id="${tk.id}">
+    <div class="t">${esc(tk.title)}</div>
+    <div class="row small"><span class="pill ${tk.priority}">${tk.priority}</span>${big ? `<span class="pill ${tk.status}">${STATUS[tk.status]}</span>` : ''}<span class="muted grow">${esc(tk.assignee_name || '')}</span></div>
+    ${tk.trade_name ? `<div class="small muted">🔧 ${esc(tk.trade_name)}</div>` : ''}
+    ${tk.due_at ? `<div class="small ${overdue ? '' : 'muted'}" ${overdue ? 'style="color:var(--red);font-weight:600"' : ''}>Due ${dt(tk.due_at)}${overdue ? ' (overdue)' : ''}</div>` : ''}
+    <div class="bar"><i style="width:${tk.progress}%"></i></div>
+    ${tk.blocked_reason && tk.status === 'blocked' ? `<div class="small">⛔ ${esc(tk.blocked_reason)}</div>` : ''}
+    ${big ? quickButtons(tk) : ''}</div>`;
+}
+function quickButtons(tk) {
+  const b = [];
+  if (['not_started', 'paused', 'blocked'].includes(tk.status)) b.push(`<button class="btn green big grow" data-act="start" data-id="${tk.id}">▶ Start</button>`);
+  if (tk.status === 'in_progress') {
+    b.push(`<button class="btn amber big" data-act="pause" data-id="${tk.id}">⏸ Pause</button>`);
+    b.push(`<button class="btn green big grow" data-act="done" data-id="${tk.id}">✔ Finished</button>`);
+  }
+  if (['in_progress', 'paused', 'not_started'].includes(tk.status)) b.push(`<button class="btn red big" data-act="block" data-id="${tk.id}">⛔</button>`);
+  return b.length ? `<div class="row" style="margin-top:8px">${b.join('')}</div>` : '';
+}
+async function doAction(id, action, extra = {}) {
+  await api('POST', `/tasks/${id}/action`, { action, ...extra });
+}
+function wireQuick(root, reload) {
+  root.onclick = guard(async (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (btn) {
+      e.stopPropagation();
+      const act = btn.dataset.act; const id = btn.dataset.id;
+      if (act === 'block') { const note = prompt('Why is this blocked? (required)'); if (!note) return; await doAction(id, 'block', { note }); }
+      else await doAction(id, act);
+      return reload();
+    }
+    const card = e.target.closest('.tcard');
+    if (card) taskModal(Number(card.dataset.id), reload);
+  });
+}
+
+views.my = async (root) => {
+  async function load() {
+    const list = await api('GET', '/tasks?assignee=me&open=1');
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('my')}</h2><button class="btn" id="nt">+ ${t('newTask')}</button></div>
+      <div class="grid cols" id="mine">${list.map((x) => taskCard(x, true)).join('') || '<div class="card">🎉 No open tasks. Enjoy!</div>'}</div>`;
+    $('#nt').onclick = () => newTaskModal(load, true);
+    wireQuick($('#mine'), load);
+  }
+  state.onEvent = (ev) => { if (ev === 'task:update') guard(load)(); };
+  await load();
+};
+
+views.tasks = async (root) => {
+  const cols = ['not_started', 'in_progress', 'paused', 'blocked', 'review', 'done'];
+  let list = []; let f = { assignee: '', priority: '' };
+  async function load() { list = await api('GET', `/tasks?dept=${state.deptId}`); draw(); }
+  function draw() {
+    const shown = list.filter((x) => (!f.assignee || String(x.assignee_id) === f.assignee) && (!f.priority || x.priority === f.priority));
+    root.innerHTML = `<div class="row" style="margin-bottom:12px">
+      <select id="fa" class="inline"><option value="">All employees</option>${state.users.map((u) => `<option value="${u.id}" ${String(u.id) === f.assignee ? 'selected' : ''}>${esc(u.full_name)}</option>`).join('')}</select>
+      <select id="fp" class="inline"><option value="">Any priority</option>${['urgent', 'high', 'normal', 'low'].map((p) => `<option ${p === f.priority ? 'selected' : ''}>${p}</option>`).join('')}</select>
+      <span class="grow"></span><button class="btn" id="nt">+ ${t('newTask')}</button></div>
+      <div class="board">${cols.map((c) => { const items = shown.filter((x) => x.status === c); return `<div class="col"><h4><span>${STATUS[c]}</span><span>${items.length}</span></h4>${items.map((x) => taskCard(x)).join('')}</div>`; }).join('')}</div>`;
+    $('#fa').onchange = (e) => { f.assignee = e.target.value; draw(); };
+    $('#fp').onchange = (e) => { f.priority = e.target.value; draw(); };
+    $('#nt').onclick = () => newTaskModal(load, false);
+    wireQuick($('.board', root), load);
+  }
+  state.onEvent = (ev) => { if (ev === 'task:update') guard(load)(); };
+  await load();
+};
+
+function newTaskModal(reload, selfOnly) {
+  const cfg = state.config; const mgr = isMgr() && !selfOnly;
+  const users = mgr ? state.users.filter((u) => u.role !== 'auditor') : state.users.filter((u) => u.id === state.user.id);
+  const dtLocal = (h) => new Date(Date.now() + h * 3600000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  modal('New task', `<form id="ntf"><div class="form-grid">
+    <div class="full"><label>Title *</label><input name="title" required></div>
+    <div class="full"><label>Description</label><textarea name="description"></textarea></div>
+    <div><label>Assign to</label><select name="assignee_id">${users.map((u) => `<option value="${u.id}" ${u.id === state.user.id && !mgr ? 'selected' : ''}>${esc(u.full_name)}${u.trade ? ' (' + esc(u.trade) + ')' : ''}</option>`).join('')}</select></div>
+    <div><label>Trade / skill needed</label><select name="trade_id"><option value=""></option>${cfg.trades.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>
+    <div><label>Priority</label><select name="priority"><option>normal</option><option>urgent</option><option>high</option><option>low</option></select></div>
+    <div><label>Due</label><input type="datetime-local" name="due_at" value="${dtLocal(8)}"></div>
+    <div><label>Estimated minutes</label><input type="number" name="est_minutes" min="1"></div>
+    ${cfg.taskFields.length ? `<div class="full"><h3>${esc(dept().name)} fields</h3></div>` : ''}
+    ${cfg.taskFields.map((f) => fieldInput(f)).join('')}
+    </div><div class="row end" style="margin-top:14px"><button class="btn" type="submit">Create task</button></div></form>`, (body, close) => {
+    $('#ntf', body).onsubmit = guard(async (e) => {
+      e.preventDefault(); const fd = new FormData(e.target);
+      await api('POST', '/tasks', { department_id: state.deptId, title: fd.get('title'), description: fd.get('description'), assignee_id: Number(fd.get('assignee_id')),
+        trade_id: fd.get('trade_id') ? Number(fd.get('trade_id')) : null, priority: fd.get('priority'), due_at: toIso(fd.get('due_at')), est_minutes: fd.get('est_minutes') ? Number(fd.get('est_minutes')) : null,
+        custom: readFields(e.target, cfg.taskFields) });
+      close(); toast('Task created'); reload();
+    });
+  });
+}
+
+async function taskModal(id, reload) {
+  const tk = await api('GET', `/tasks/${id}`);
+  const mgr = isMgr() && (state.user.role === 'owner' || state.user.department_id === tk.department_id);
+  const mine = tk.assignee_id === state.user.id;
+  const defs = state.config.taskFields;
+  const can = (mgr || mine) && state.user.role !== 'auditor';
+  const show = (x) => `<li><span class="time">${dt(x.created_at)}</span> <b>${esc(x.type)}</b> ${x.to_status ? `→ <span class="pill ${x.to_status}">${STATUS[x.to_status]}</span>` : ''} ${esc(x.user_name || '')}${x.note ? `<div class="muted small">${esc(x.note)}</div>` : ''}</li>`;
+  modal(esc(tk.title), `
+    <div class="row"><span class="pill ${tk.status}">${STATUS[tk.status]}</span><span class="pill ${tk.priority}">${tk.priority}</span>${tk.trade_name ? `<span class="muted small">🔧 ${esc(tk.trade_name)}</span>` : ''}<span class="grow"></span><span class="muted small">Assigned to <b>${esc(tk.assignee_name)}</b> by ${esc(tk.assigner_name || '-')}</span></div>
+    ${tk.description ? `<p>${esc(tk.description)}</p>` : ''}
+    <div class="bar"><i style="width:${tk.progress}%"></i></div>
+    <div class="row small muted"><span>${tk.progress}% complete</span><span>Time spent: <b id="tspent" data-s="${tk.live_seconds}">${dur(tk.live_seconds)}</b></span>${tk.est_minutes ? `<span>Estimate: ${tk.est_minutes}m</span>` : ''}${tk.due_at ? `<span>Due: ${dt(tk.due_at)}</span>` : ''}</div>
+    ${tk.blocked_reason && tk.status === 'blocked' ? `<div class="alert">⛔ ${esc(tk.blocked_reason)}</div>` : ''}
+    ${defs.length ? `<h3>Details</h3><div class="small">${defs.map((f) => `<div><span class="muted">${esc(f.label)}:</span> ${showValue(f, tk.custom[f.key]) || '-'}</div>`).join('')}</div>` : ''}
+    ${can && tk.status !== 'done' ? `<h3>Update</h3><div class="row" id="acts">
+      ${['not_started', 'paused', 'blocked'].includes(tk.status) ? '<button class="btn green" data-a="start">▶ Start</button>' : ''}
+      ${tk.status === 'in_progress' ? '<button class="btn amber" data-a="pause">⏸ Pause</button>' : ''}
+      ${tk.status !== 'review' ? '<button class="btn red" data-a="block">⛔ Blocked</button>' : ''}
+      <button class="btn" data-a="done">${mgr ? '✔ Mark done' : '✔ Send for review'}</button></div>
+      <div class="row" style="margin-top:10px"><input type="range" id="pr" min="0" max="100" step="5" value="${tk.progress}" class="grow"><b id="prv">${tk.progress}%</b><button class="btn sec sm" id="prs">Save progress</button></div>` : ''}
+    ${mgr && tk.status === 'done' ? '<div class="row" style="margin-top:10px"><button class="btn sec" data-a="reopen">Reopen</button></div>' : ''}
+    ${mgr && tk.status === 'review' ? '<div class="row" style="margin-top:10px"><button class="btn green" data-a="done">✔ Approve &amp; close</button><button class="btn sec" data-a="reopen">Send back</button></div>' : ''}
+    <h3>History</h3><ul class="tl">${tk.events.slice().reverse().map(show).join('')}</ul>`, (body, close) => {
+    const tick = tk.status === 'in_progress' ? setInterval(() => { const el = $('#tspent', body); if (!el || !document.body.contains(el)) return clearInterval(tick); el.textContent = dur(Number(el.dataset.s) + (Date.now() - t0) / 1000); }, 1000) : null; const t0 = Date.now();
+    body.onclick = guard(async (e) => {
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      const a = b.dataset.a; let extra = {};
+      if (a === 'block') { const note = prompt('Why is this blocked? (required)'); if (!note) return; extra = { note }; }
+      await doAction(id, a, extra); if (tick) clearInterval(tick); close(); reload();
+    });
+    const pr = $('#pr', body); if (pr) { pr.oninput = () => ($('#prv', body).textContent = pr.value + '%'); $('#prs', body).onclick = guard(async () => { await doAction(id, 'progress', { progress: Number(pr.value) }); if (tick) clearInterval(tick); close(); reload(); }); }
+  });
+}
+
+// ===== Chat boards =====
+views.chat = async (root) => {
+  const channels = await api('GET', '/channels');
+  let cur = (channels.find((c) => c.department_id === state.deptId) || channels[0]);
+  let msgs = []; let kindFilter = '';
+  const KIND_ICON = { discussion: '💬', task: '📌', query: '❓', notice: '📢', status: '📍', suggestion: '💡' };
+  async function openChannel(ch) {
+    cur = ch; msgs = await api('GET', `/channels/${ch.id}/messages${kindFilter ? '?kind=' + kindFilter : ''}`); draw(true);
+  }
+  const mgrHere = () => (cur.department_id ? (state.user.role === 'owner' || (isMgr() && state.user.department_id === cur.department_id)) : ['owner', 'head'].includes(state.user.role));
+  function msgHtml(m) {
+    const mine = m.user_id === state.user.id;
+    return `<div class="msg k-${m.kind} ${mine ? 'mine' : ''}" data-id="${m.id}">
+      <div><span class="who">${esc(m.user_name)}</span><span class="when">${KIND_ICON[m.kind]} ${m.kind} · ${dt(m.created_at)}</span></div>
+      <div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>
+      ${m.task_id ? `<div class="small" style="margin-top:4px">📌 Task #${m.task_id}: <span class="pill ${m.task_status}">${STATUS[m.task_status] || ''}</span> ${m.task_progress ?? 0}%</div>` : ''}
+      ${m.kind === 'notice' ? `<div class="row small" style="margin-top:4px"><span class="muted">👁 ${m.acks || 0} seen</span>${m.acked ? '<span class="muted">✓ You acknowledged</span>' : `<button class="btn sm" data-ack="${m.id}">Got it ✓</button>`}${m.user_id === state.user.id || mgrHere() ? `<button class="btn sec sm" data-who="${m.id}">Who?</button>` : ''}</div>` : ''}
+      ${!m.task_id && ['query', 'discussion', 'suggestion', 'status'].includes(m.kind) && isMgr() ? `<div class="row end"><button class="btn sec sm" data-totask="${m.id}">→ Make task</button></div>` : ''}</div>`;
+  }
+  function draw(scroll) {
+    const taskOk = cur.department_id ? mgrHere() : false;
+    root.innerHTML = `<div class="chat">
+      <div class="card chlist">${channels.map((c) => `<a data-c="${c.id}" class="${c.id === cur.id ? 'active' : ''}"># ${esc(c.name)}<div class="small muted">${esc(c.department_name || 'Whole organization')}</div></a>`).join('')}</div>
+      <div class="chatbox"><div class="row" style="padding:8px 12px;border-bottom:1px solid var(--line)"><b class="grow"># ${esc(cur.name)}</b>
+        <select id="kf" class="inline"><option value="">All messages</option>${['notice', 'task', 'query', 'suggestion', 'status', 'discussion'].map((k) => `<option value="${k}" ${k === kindFilter ? 'selected' : ''}>${KIND_ICON[k]} ${k}</option>`).join('')}</select></div>
+        <div class="msgs" id="msgs">${msgs.map(msgHtml).join('') || '<div class="muted" style="margin:auto">No messages yet.</div>'}</div>
+        ${state.user.role === 'auditor' ? '<div class="composer muted">Read-only (auditor)</div>' : `<form class="composer" id="cf">
+          <div class="row"><select name="kind" class="inline"><option value="discussion">💬 Discussion</option><option value="query">❓ Query</option><option value="status">📍 Status update</option><option value="suggestion">💡 Suggestion</option>${mgrHere() ? '<option value="notice">📢 Notice</option>' : ''}${taskOk ? '<option value="task">📌 Assign task</option>' : ''}</select>
+          <select name="assignee_id" class="inline" id="asg" style="display:none">${state.users.filter((u) => u.department_id === cur.department_id).map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></div>
+          <div class="row"><textarea name="body" dir="auto" class="grow" style="min-height:44px" placeholder="Type a message..." required></textarea><button class="btn" type="submit">Send</button></div></form>`}</div></div>`;
+    $$('[data-c]', root).forEach((a) => (a.onclick = guard(() => openChannel(channels.find((c) => c.id === Number(a.dataset.c))))));
+    $('#kf', root).onchange = guard((e) => { kindFilter = e.target.value; return openChannel(cur); });
+    const form = $('#cf', root);
+    if (form) {
+      form.elements.kind.onchange = () => ($('#asg', root).style.display = form.elements.kind.value === 'task' ? '' : 'none');
+      form.onsubmit = guard(async (e) => {
+        e.preventDefault();
+        const payload = { kind: form.elements.kind.value, body: form.elements.body.value };
+        if (payload.kind === 'task') payload.assignee_id = Number(form.elements.assignee_id.value);
+        await api('POST', `/channels/${cur.id}/messages`, payload); form.elements.body.value = '';
+      });
+    }
+    const box = $('#msgs', root); if (scroll) box.scrollTop = box.scrollHeight;
+    box.onclick = guard(async (e) => {
+      const ack = e.target.closest('[data-ack]'); const who = e.target.closest('[data-who]'); const tt = e.target.closest('[data-totask]');
+      if (ack) { await api('POST', `/messages/${ack.dataset.ack}/ack`); return openChannel(cur); }
+      if (who) { const r = await api('GET', `/messages/${who.dataset.who}/acks`); modal('Notice acknowledgements', `<h3>✓ Seen (${r.seen.length})</h3>${r.seen.map((u) => esc(u.full_name)).join(', ') || '-'}<h3>⏳ Pending (${r.pending.length})</h3>${r.pending.map((u) => esc(u.full_name)).join(', ') || '-'}`); }
+      if (tt) {
+        const dep = cur.department_id || state.deptId;
+        const emps = state.users.filter((u) => u.department_id === dep && u.role !== 'auditor');
+        modal('Make this a task', `<label>Assign to</label><select id="who">${emps.map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select><label>Priority</label><select id="pri"><option>normal</option><option>urgent</option><option>high</option><option>low</option></select><div class="row end" style="margin-top:14px"><button class="btn" id="go">Create task</button></div>`, (b, close) => {
+          $('#go', b).onclick = guard(async () => { await api('POST', `/messages/${tt.dataset.totask}/to-task`, { assignee_id: Number($('#who', b).value), priority: $('#pri', b).value }); close(); toast('Task created'); openChannel(cur); });
+        });
+      }
+    });
+  }
+  state.onEvent = (ev, p) => {
+    if (ev === 'message:new' && p.channel_id === cur.id && !kindFilter) { msgs.push(p); draw(true); }
+    if (ev === 'notice:ack') guard(() => openChannel(cur))();
+    if (ev === 'task:update') guard(() => openChannel(cur))();
+  };
+  await openChannel(cur);
+};
+
+// ===== End-of-Day =====
+views.eod = async (root) => {
+  let date = localDate();
+  async function load() {
+    const r = await api('GET', `/eod?dept=${state.deptId}&date=${date}`);
+    const T = r.totals;
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">End-of-Day review ${r.closed ? '<span class="pill done">Closed</span>' : '<span class="pill paused">Open</span>'}</h2>
+      <input type="date" id="dt" value="${date}" class="inline"><button class="btn sec" id="print-eod">🖨 Print</button>
+      ${isMgr() && !r.closed ? '<button class="btn red" id="close">Close day &amp; carry forward</button>' : ''}</div>
+      <div class="tiles">
+        <div class="tile"><b>${T.planned}</b><span>Tasks in play</span></div>
+        <div class="tile"><b style="color:var(--green)">${T.done}</b><span>Completed</span></div>
+        <div class="tile"><b>${T.completion_rate}%</b><span>Completion rate</span></div>
+        <div class="tile"><b>${T.in_progress + T.paused + T.not_started}</b><span>Pending</span></div>
+        <div class="tile"><b style="color:var(--red)">${T.blocked}</b><span>Blocked</span></div>
+        <div class="tile"><b style="color:var(--purple)">${T.review}</b><span>Waiting review</span></div>
+        <div class="tile"><b>${dur(T.worked_seconds)}</b><span>Time worked</span></div></div>
+      <h3>By employee</h3><div class="tablewrap"><table><tr><th>Employee</th><th>Assigned</th><th>Done</th><th>Open</th><th>Blocked</th><th>Overdue</th><th>Avg progress</th><th>Time worked</th></tr>
+      ${r.per_employee.map((p) => `<tr><td>${esc(p.name)}</td><td>${p.assigned}</td><td>${p.done}</td><td>${p.open}</td><td>${p.blocked}</td><td>${p.overdue}</td><td>${p.avg_progress}%</td><td>${dur(p.worked_seconds)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No data for this day.</td></tr>'}</table></div>
+      ${r.blockers.length ? `<h3>⛔ Blockers needing a decision</h3><div class="tablewrap"><table><tr><th>Task</th><th>Who</th><th>Reason</th></tr>${r.blockers.map((b) => `<tr><td>${esc(b.title)}</td><td>${esc(b.assignee)}</td><td>${esc(b.reason)}</td></tr>`).join('')}</table></div>` : ''}
+      ${r.overdue.length ? `<h3>⏰ Overdue</h3><div class="tablewrap"><table><tr><th>Task</th><th>Who</th><th>Was due</th></tr>${r.overdue.map((b) => `<tr><td>${esc(b.title)}</td><td>${esc(b.assignee)}</td><td>${dt(b.due_at)}</td></tr>`).join('')}</table></div>` : ''}
+      <h3>🗓 Suggested plan for ${r.tomorrow.date}</h3>
+      ${r.tomorrow.suggestions.map((s) => `<div class="card small" style="margin-bottom:6px">${s.type === 'reassign' ? `🔀 Move <b>${esc(s.title)}</b> from ${esc(s.from)} to ${esc(s.to)}. ` : s.type === 'capacity' ? '🟢 ' : '⚠ '}${esc(s.why)}</div>`).join('')}
+      <div class="tablewrap"><table><tr><th>#</th><th>Task</th><th>Owner</th><th>Status</th><th>Why it is ranked here</th></tr>
+      ${r.tomorrow.plan.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.title)}</td><td>${esc(p.assignee)}</td><td><span class="pill ${p.status}">${STATUS[p.status]}</span> ${p.progress}%</td><td class="small muted">${esc(p.reasons.join(', '))}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing pending. 🎉</td></tr>'}</table></div>`;
+    $('#dt', root).onchange = (e) => { date = e.target.value; guard(load)(); };
+    $('#print-eod', root).onclick = () => window.print();
+    const c = $('#close', root);
+    if (c) c.onclick = guard(async () => {
+      if (!confirm('Close this day? Running timers are paused and every unfinished task is carried forward.')) return;
+      const res = await api('POST', '/eod/close', { dept: state.deptId, date }); toast(`Day closed. ${res.carried} task(s) carried forward.`); load();
+    });
+  }
+  await load();
+};
+
+// ===== Registers (department record types, including custom ones) =====
+function lowStock(rt, d) { const q = Object.keys(d).find((k) => /^qty/.test(k)); return q !== undefined && d.min_qty !== undefined && d.min_qty !== '' && Number(d[q]) <= Number(d.min_qty); }
+function expiryClass(f, v) {
+  if (f.type !== 'date' || !/expiry|due_date|next_service/.test(f.key) || !v) return '';
+  const days = (Date.parse(v) - Date.now()) / 86400000;
+  return days < 0 ? 'expired' : days <= 30 ? 'warn' : '';
+}
+function renderRegister(root, rt, opts = {}) {
+  let rows = []; let q = '';
+  async function load() { rows = await api('GET', `/records?record_type=${rt.id}&q=${encodeURIComponent(q)}`); draw(); }
+  function draw() {
+    const canEdit = state.user.role !== 'auditor';
+    root.innerHTML = `<div class="row" style="margin-bottom:10px">${opts.noTitle ? '' : `<h2 class="grow" style="margin:0">${esc(rt.icon || '')} ${esc(rt.name)}</h2>`}${opts.noTitle ? '<span class="grow"></span>' : ''}
+      <input id="q" class="inline" placeholder="Search..." value="${esc(q)}" style="min-width:160px">${canEdit ? '<button class="btn" id="add">+ Add</button>' : ''}</div>
+      <div class="tablewrap"><table><tr>${rt.fields.map((f) => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr>
+      ${rows.map((r) => `<tr class="${lowStock(rt, r.data) ? 'low' : ''}">${rt.fields.map((f) => `<td class="${expiryClass(f, r.data[f.key])}">${showValue(f, r.data[f.key])}</td>`).join('')}<td style="white-space:nowrap">${canEdit && (state.user.role !== 'field') ? `<button class="btn sec sm" data-e="${r.id}">Edit</button>` : ''}${isMgr() ? ` <button class="btn sec sm" data-d="${r.id}">✕</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="${rt.fields.length + 1}" class="muted">No records yet.</td></tr>`}</table></div>
+      <div class="muted small" style="margin-top:6px">Orange row = stock at or below minimum. Red date = expired, amber = within 30 days.</div>`;
+    let tm; $('#q', root).oninput = (e) => { q = e.target.value; clearTimeout(tm); tm = setTimeout(() => guard(load)(), 250); };
+    const add = $('#add', root); if (add) add.onclick = () => edit();
+    $$('[data-e]', root).forEach((b) => (b.onclick = () => edit(rows.find((r) => r.id === Number(b.dataset.e)))));
+    $$('[data-d]', root).forEach((b) => (b.onclick = guard(async () => { if (confirm('Delete this record?')) { await api('DELETE', `/records/${b.dataset.d}`); load(); } })));
+  }
+  function edit(rec) {
+    modal(`${rec ? 'Edit' : 'Add'} - ${esc(rt.name)}`, `<form id="rf"><div class="form-grid">${rt.fields.map((f) => fieldInput(f, rec && rec.data[f.key])).join('')}</div><div class="row end" style="margin-top:14px"><button class="btn" type="submit">Save</button></div></form>`, (body, close) => {
+      $('#rf', body).onsubmit = guard(async (e) => {
+        e.preventDefault(); const data = readFields(e.target, rt.fields);
+        if (rec) await api('PUT', `/records/${rec.id}`, { data }); else await api('POST', '/records', { record_type_id: rt.id, data });
+        close(); toast('Saved'); load();
+      });
+    });
+  }
+  state.onEvent = (ev, p) => { if (ev === 'record:change' && p.record_type_id === rt.id) guard(load)(); };
+  return load();
+}
+views.rec = async (root, id) => {
+  const rt = state.config.recordTypes.find((r) => r.id === Number(id));
+  if (!rt) { root.innerHTML = '<div class="card">Register not found.</div>'; return; }
+  await renderRegister(root, rt);
+};
+
+// ===== SSR: camera wall + exchange =====
+views.wall = async (root) => {
+  const rts = state.config.recordTypes; const byCode = (c) => rts.find((r) => r.code === c);
+  const tabs = [['wall', '📹 Camera Wall'], ['extension', '☎️ Extensions'], ['call_log', '📞 Call Log'], ['camera', '🗃 Camera Register'], ['ssr_issue', '🛠 Faults']];
+  let tab = 'wall'; let cols = 3; let refresh = null;
+  async function draw() {
+    if (refresh) clearInterval(refresh);
+    root.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="tab"></div>`;
+    $$('[data-t]', root).forEach((b) => (b.onclick = () => { tab = b.dataset.t; draw(); }));
+    const box = $('#tab', root);
+    if (tab !== 'wall') { const rt = byCode(tab); return rt ? renderRegister(box, rt, { noTitle: true }) : (box.innerHTML = '<div class="card">Register missing.</div>'); }
+    const cams = (await api('GET', `/records?record_type=${byCode('camera').id}`)).filter((c) => c.data.camera_name);
+    const online = cams.filter((c) => c.data.status === 'Online').length;
+    box.innerHTML = `<div class="row" style="margin-bottom:10px"><span class="pill Online">${online} online</span><span class="pill Offline">${cams.length - online} not online</span><span class="grow"></span>
+      <label style="margin:0">Columns</label><select id="cols" class="inline">${[1, 2, 3, 4].map((n) => `<option ${n === cols ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="wall" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cams.map((c) => tile(c.data)).join('') || '<div class="card">No cameras registered yet. Add them in Camera Register.</div>'}</div>
+      <div class="muted small" style="margin-top:10px">Snapshot cameras refresh every 5 seconds. Browsers cannot play RTSP directly: run a gateway (for example go2rtc or MediaMTX) and register its HLS / MJPEG / snapshot URL instead.</div>`;
+    $('#cols', box).onchange = (e) => { cols = Number(e.target.value); draw(); };
+    refresh = setInterval(() => $$('img[data-snap]', box).forEach((img) => { img.src = img.dataset.snap + (img.dataset.snap.includes('?') ? '&' : '?') + '_=' + Date.now(); }), 5000);
+  }
+  function tile(c) {
+    const url = c.stream_url || '';
+    let inner;
+    if (c.status === 'Offline' || c.status === 'Maintenance') inner = `<div class="ph">${c.status === 'Offline' ? '⚫ Camera offline' : '🛠 Under maintenance'}</div>`;
+    else if (!url) inner = '<div class="ph">No stream URL set</div>';
+    else if (c.stream_type === 'rtsp') inner = `<div class="ph">RTSP stream.<br>Needs a gateway to show in the browser.<br><code>${esc(url)}</code></div>`;
+    else if (c.stream_type === 'hls') inner = `<video src="${esc(url)}" autoplay muted playsinline controls></video>`;
+    else if (c.stream_type === 'mjpeg') inner = `<img src="${esc(url)}" alt="${esc(c.camera_name)}">`;
+    else inner = `<img data-snap="${esc(url)}" src="${esc(url)}" alt="${esc(c.camera_name)}">`;
+    return `<div class="cam">${inner}<div class="label"><span><b>${esc(c.camera_name)}</b> <span class="muted">${esc(c.location || '')}</span></span><span class="pill ${esc(c.status || '')}">${esc(c.status || '')}</span></div></div>`;
+  }
+  state.cleanup = () => refresh && clearInterval(refresh);
+  await draw();
+};
+
+// ===== Setup: custom fields, record types, trades, employees =====
+views.admin = async (root) => {
+  const FT = ['text', 'textarea', 'number', 'date', 'datetime', 'select', 'checkbox', 'phone', 'url'];
+  async function load() {
+    await loadConfig(); const cfg = state.config; const d = dept();
+    const fieldForm = (scope, rtId) => `<form class="row addfield" data-scope="${scope}" data-rt="${rtId || ''}" style="margin-top:8px">
+      <input name="label" placeholder="Field name" required class="inline"><select name="type" class="inline">${FT.map((x) => `<option>${x}</option>`).join('')}</select>
+      <input name="options" placeholder="Options (a, b, c) for select" class="inline"><label class="check" style="margin:0"><input type="checkbox" name="required"> required</label><button class="btn sm" type="submit">Add field</button></form>`;
+    const fieldList = (defs) => defs.map((f) => `<span class="pill normal" style="margin:2px">${esc(f.label)} · ${f.type}${f.required ? '*' : ''} <a data-df="${f.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join(' ') || '<span class="muted small">none yet</span>';
+    root.innerHTML = `<h2>Setup: ${esc(d.name)}</h2>
+      <div class="muted small" style="margin-bottom:12px">Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.</div>
+      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 Trades / tradesman types</h3>
+        <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || '<span class="muted">none</span>'}</div>
+        <form class="row" id="tf" style="margin-top:8px"><input name="name" placeholder="New trade (e.g. Welder, Painter, Mason)" required class="inline" style="min-width:260px"><button class="btn sm">Add trade</button></form></div>
+      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🗂 Extra fields on every task</h3><div>${fieldList(cfg.taskFields)}</div>${fieldForm('task')}</div>
+      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">📋 Registers (your own functionalities)</h3>
+        ${cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b><button class="btn sec sm" data-drt="${rt.id}">Remove register</button></div><div>${fieldList(rt.fields)}</div>${fieldForm('record', rt.id)}</div>`).join('')}
+        <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" value="📋" class="inline" style="width:60px"><input name="name" placeholder="New register name (e.g. Tradesman Job Card, Garden Log)" required class="inline" style="min-width:300px"><button class="btn sm">Create register</button></form>
+        <div class="muted small">After creating a register, add its fields above, then use it from the Registers menu.</div></div>
+      <div class="card"><h3 style="margin-top:0">👥 Employees</h3>
+        <div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trade</th></tr>${state.users.map((u) => `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${u.role}</td><td>${esc(u.trade || '')}</td></tr>`).join('')}</table></div>
+        <form class="row" id="uf" style="margin-top:10px"><input name="full_name" placeholder="Full name" required class="inline"><input name="username" placeholder="Username" required class="inline"><input name="password" placeholder="Password (min 6)" required class="inline">
+          <select name="role" class="inline"><option value="field">Field worker</option><option value="staff">Staff</option><option value="supervisor">Supervisor</option>${state.user.role !== 'supervisor' ? '<option value="head">Head</option>' : ''}</select>
+          <select name="trade_id" class="inline"><option value="">No trade</option>${cfg.trades.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn sm">Add employee</button></form></div>`;
+    $('#tf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/trades', { department_id: state.deptId, name: e.target.elements.name.value }); await refreshAll(); });
+    $('#rtf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/record-types', { department_id: state.deptId, name: e.target.elements.name.value, icon: e.target.elements.icon.value }); await refreshAll(); });
+    $('#uf', root).onsubmit = guard(async (e) => { e.preventDefault(); const f = e.target; await api('POST', '/users', { department_id: state.deptId, full_name: f.elements.full_name.value, username: f.elements.username.value, password: f.elements.password.value, role: f.elements.role.value, trade_id: f.elements.trade_id.value || null }); await refreshAll(); toast('Employee added'); });
+    $$('.addfield', root).forEach((f) => (f.onsubmit = guard(async (e) => {
+      e.preventDefault();
+      await api('POST', '/fields', { department_id: state.deptId, scope: f.dataset.scope, record_type_id: f.dataset.rt ? Number(f.dataset.rt) : undefined, label: f.elements.label.value, type: f.elements.type.value, options: f.elements.options.value, required: f.elements.required.checked });
+      await refreshAll();
+    })));
+    root.onclick = guard(async (e) => {
+      const a = e.target.closest('a[data-df], a[data-dt], button[data-drt]'); if (!a) return;
+      if (a.dataset.df) await api('DELETE', `/fields/${a.dataset.df}`);
+      if (a.dataset.dt) await api('DELETE', `/trades/${a.dataset.dt}`);
+      if (a.dataset.drt) { if (!confirm('Remove this register? Existing records are hidden but kept.')) return; await api('DELETE', `/record-types/${a.dataset.drt}`); }
+      await refreshAll();
+    });
+  }
+  async function refreshAll() { await load(); layout(); $('#view') && (root = $('#view')); await load(); }
+  await load();
+};
+
+// ---------------------------------------------------------------- start
+boot();

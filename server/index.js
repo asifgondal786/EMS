@@ -1,0 +1,65 @@
+require('./config').assertConfig();
+const express = require('express');
+const helmet = require('helmet');
+const { rateLimit } = require('express-rate-limit');
+const http = require('http');
+const path = require('path');
+const { db } = require('./db');
+const realtime = require('./realtime');
+
+const app = express();
+app.disable('x-powered-by');
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:', 'https:', 'http:'],
+      connectSrc: ["'self'", 'ws:', 'wss:'],
+      mediaSrc: ["'self'", 'https:', 'http:', 'blob:'],
+      upgradeInsecureRequests: null,
+    },
+  },
+}));
+app.use(express.json({ limit: '1mb' }));
+app.use('/api/auth/login', rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  handler: (_req, res) => res.status(429).json({ error: 'Too many failed login attempts. Try again in 15 minutes.' }),
+}));
+
+app.use('/api', require('./routes/org'));
+app.use('/api', require('./routes/custom'));
+app.use('/api', require('./routes/tasks'));
+app.use('/api', require('./routes/chat'));
+app.use('/api', require('./routes/reports'));
+app.get('/api/health', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
+app.use('/api', (req, res) => res.status(404).json({ error: 'Unknown endpoint' }));
+
+app.use(express.static(path.join(__dirname, '..', 'public')));
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: 'Server error' }); });
+
+function start(port = process.env.PORT || 3000) {
+  // Demo data is for local development only; never create known demo credentials in production.
+  if (!db.prepare('SELECT 1 FROM users LIMIT 1').get()) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Production database is empty. Provision production users explicitly; demo seeding is disabled.');
+    }
+    console.log('Empty database detected, seeding demo data...');
+    require('./seed').run();
+  }
+  const server = http.createServer(app);
+  realtime.init(server);
+  return new Promise((resolve) => server.listen(port, () => {
+    console.log(`ECMS running on http://localhost:${server.address().port}`);
+    resolve(server);
+  }));
+}
+
+if (require.main === module) start();
+module.exports = { app, start };

@@ -1,0 +1,178 @@
+// SQLite database + schema. Swap for PostgreSQL later by replacing this module
+// (all SQL is kept in the route files and uses plain, portable statements).
+require('./config');
+const Database = require('better-sqlite3');
+const path = require('path');
+const fs = require('fs');
+
+const file = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'ecms.db');
+if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+
+const db = new Database(file);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS departments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  name_ur TEXT,
+  icon TEXT,
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('owner','head','supervisor','staff','field','auditor','itadmin')),
+  department_id INTEGER REFERENCES departments(id),
+  trade_id INTEGER REFERENCES trades(id),
+  phone TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+
+-- Custom trades / skills per department (tradesman types the department defines itself)
+CREATE TABLE IF NOT EXISTS trades (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  name TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  UNIQUE (department_id, name)
+);
+
+-- Department-defined record types (a mini no-code module): e.g. "Visitor Entry", "Camera"
+CREATE TABLE IF NOT EXISTS record_types (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  icon TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  UNIQUE (department_id, code)
+);
+
+-- Custom field definitions. scope='task' -> extra fields on tasks of that department,
+-- scope='record' -> fields of a record type, scope='employee' -> extra fields on employees.
+CREATE TABLE IF NOT EXISTS field_defs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  scope TEXT NOT NULL CHECK (scope IN ('task','record','employee')),
+  record_type_id INTEGER REFERENCES record_types(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  label TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('text','textarea','number','date','datetime','select','checkbox','phone','url')),
+  options TEXT,                      -- JSON array for select
+  required INTEGER NOT NULL DEFAULT 0,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS records (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  record_type_id INTEGER NOT NULL REFERENCES record_types(id) ON DELETE CASCADE,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  data TEXT NOT NULL,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  description TEXT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  assigner_id INTEGER REFERENCES users(id),
+  assignee_id INTEGER REFERENCES users(id),
+  trade_id INTEGER REFERENCES trades(id),
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('urgent','high','normal','low')),
+  status TEXT NOT NULL DEFAULT 'not_started'
+    CHECK (status IN ('not_started','in_progress','paused','blocked','review','done')),
+  progress INTEGER NOT NULL DEFAULT 0,
+  due_at TEXT,
+  est_minutes INTEGER,
+  spent_seconds INTEGER NOT NULL DEFAULT 0,
+  timer_started_at TEXT,
+  blocked_reason TEXT,
+  custom TEXT NOT NULL DEFAULT '{}',
+  carried_from TEXT,
+  source_message_id INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_dept ON tasks(department_id, status);
+CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id, status);
+
+-- Every status / progress change is an event. Dashboard, timeline, EOD report are views over it.
+CREATE TABLE IF NOT EXISTS task_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id),
+  type TEXT NOT NULL,
+  from_status TEXT,
+  to_status TEXT,
+  progress INTEGER,
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_task ON task_events(task_id);
+CREATE INDEX IF NOT EXISTS idx_events_time ON task_events(created_at);
+
+CREATE TABLE IF NOT EXISTS channels (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER REFERENCES departments(id),   -- NULL = organization wide
+  name TEXT NOT NULL,
+  UNIQUE (department_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  channel_id INTEGER NOT NULL REFERENCES channels(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL DEFAULT 'discussion'
+    CHECK (kind IN ('discussion','task','query','notice','status','suggestion')),
+  body TEXT NOT NULL,
+  task_id INTEGER REFERENCES tasks(id),
+  reply_to INTEGER REFERENCES messages(id),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_msg_channel ON messages(channel_id, id);
+
+CREATE TABLE IF NOT EXISTS notice_acks (
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  acked_at TEXT NOT NULL,
+  PRIMARY KEY (message_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS daily_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  report_date TEXT NOT NULL,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  data TEXT NOT NULL,
+  closed_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  UNIQUE (report_date, department_id)
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  action TEXT NOT NULL,
+  entity TEXT,
+  entity_id INTEGER,
+  detail TEXT,
+  created_at TEXT NOT NULL
+);
+`);
+
+const now = () => new Date().toISOString();
+const audit = (userId, action, entity, entityId, detail) =>
+  db.prepare('INSERT INTO audit_log (user_id, action, entity, entity_id, detail, created_at) VALUES (?,?,?,?,?,?)')
+    .run(userId || null, action, entity || null, entityId || null, detail ? JSON.stringify(detail) : null, now());
+
+module.exports = { db, now, audit };
