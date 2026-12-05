@@ -1,20 +1,20 @@
 // Task engine: assign, start/pause/block/progress/review/done, event timeline, live board.
-const express = require('express');
+const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { auth, isManager, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { loadDefs, validate } = require('../custom');
 const { emitDept, isOnline } = require('../realtime');
 const { todayLocal, dayRange } = require('../time');
 
-const r = express.Router();
+const r = asyncRouter();
 const PRIORITIES = ['urgent', 'high', 'normal', 'low'];
 const IDLE_MINUTES = Number(process.env.IDLE_MINUTES || 30);
 
 const parseTask = (t) => t && ({ ...t, custom: JSON.parse(t.custom || '{}') });
 const secondsSince = (iso) => Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
 
-function taskQuery(where, args) {
-  return db.prepare(`
+async function taskQuery(where, args) {
+  return (await db.prepare(`
     SELECT t.*, a.full_name AS assignee_name, s.full_name AS assigner_name, tr.name AS trade_name
     FROM tasks t
     LEFT JOIN users a ON a.id = t.assignee_id
@@ -22,23 +22,23 @@ function taskQuery(where, args) {
     LEFT JOIN trades tr ON tr.id = t.trade_id
     WHERE ${where} ORDER BY
       CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.due_at IS NULL, t.due_at, t.id DESC
-  `).all(...args).map(parseTask);
+  `).all(...args)).map(parseTask);
 }
 
-function addEvent(taskId, userId, type, fromStatus, toStatus, progress, note) {
-  db.prepare('INSERT INTO task_events (task_id,user_id,type,from_status,to_status,progress,note,created_at) VALUES (?,?,?,?,?,?,?,?)')
+async function addEvent(taskId, userId, type, fromStatus, toStatus, progress, note) {
+  await db.prepare('INSERT INTO task_events (task_id,user_id,type,from_status,to_status,progress,note,created_at) VALUES (?,?,?,?,?,?,?,?)')
     .run(taskId, userId, type, fromStatus, toStatus, progress, note || null, now());
 }
 
-function push(deptId, taskId) {
-  const [t] = taskQuery('t.id=?', [taskId]);
+async function push(deptId, taskId) {
+  const [t] = await taskQuery('t.id=?', [taskId]);
   emitDept(deptId, 'task:update', t);
   emitDept(deptId, 'live:update', { department_id: deptId });
   return t;
 }
 
 // ---------- create ----------
-function createTask(user, b, extra = {}) {
+async function createTask(user, b, extra = {}) {
   const deptId = Number(b.department_id || user.department_id);
   if (!canAccessDept(user, deptId)) throw httpErr(403, 'No access to this department');
   const title = String(b.title || '').trim();
@@ -46,25 +46,25 @@ function createTask(user, b, extra = {}) {
   if (!title) throw httpErr(400, 'title required');
   if (title.length > 200 || description.length > 5000) throw httpErr(400, 'Task title or description is too long');
   let assignee = b.assignee_id ? Number(b.assignee_id) : user.id;
-  const au = db.prepare('SELECT id, department_id FROM users WHERE id=? AND active=1').get(assignee);
+  const au = await db.prepare('SELECT id, department_id FROM users WHERE id=? AND active=1').get(assignee);
   if (!au || au.department_id !== deptId) throw httpErr(400, 'Assignee must be an active employee of this department');
   if (assignee !== user.id && !canManageDept(user, deptId)) throw httpErr(403, 'Only a supervisor, head or owner can assign work to others');
-  const v = validate(loadDefs({ deptId, scope: 'task' }), b.custom, { relax: !!extra.relax });
+  const v = validate(await loadDefs({ deptId, scope: 'task' }), b.custom, { relax: !!extra.relax });
   if (!v.ok) throw httpErr(400, v.errors.join('; '));
   const priority = PRIORITIES.includes(b.priority) ? b.priority : 'normal';
   const t = now();
-  const info = db.prepare(`INSERT INTO tasks (title,description,department_id,assigner_id,assignee_id,trade_id,priority,due_at,est_minutes,custom,source_message_id,created_at,updated_at)
+  const info = await db.prepare(`INSERT INTO tasks (title,description,department_id,assigner_id,assignee_id,trade_id,priority,due_at,est_minutes,custom,source_message_id,created_at,updated_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(title, description || null, deptId, user.id, assignee, b.trade_id || null, priority, b.due_at || null, b.est_minutes || null,
       JSON.stringify(v.data), extra.source_message_id || null, t, t);
-  addEvent(info.lastInsertRowid, user.id, 'created', null, 'not_started', 0, null);
-  audit(user.id, 'create', 'task', info.lastInsertRowid, { assignee });
+  await addEvent(info.lastInsertRowid, user.id, 'created', null, 'not_started', 0, null);
+  await audit(user.id, 'create', 'task', info.lastInsertRowid, { assignee });
   emitDept(deptId, 'notify', { user_id: assignee, text: `New task: ${title}` });
-  return push(deptId, info.lastInsertRowid);
+  return await push(deptId, info.lastInsertRowid);
 }
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
 
-r.get('/tasks', auth, (req, res) => {
+r.get('/tasks', auth, async (req, res) => {
   const where = ['1=1']; const args = [];
   const dept = req.query.dept ? Number(req.query.dept) : null;
   if (!seesAllDepts(req.user)) { where.push('t.department_id=?'); args.push(req.user.department_id); }
@@ -74,19 +74,19 @@ r.get('/tasks', auth, (req, res) => {
   if (req.query.open === '1') where.push("t.status != 'done'");
   // Field workers only see their own tasks.
   if (req.user.role === 'field') { where.push('t.assignee_id=?'); args.push(req.user.id); }
-  res.json(taskQuery(where.join(' AND '), args));
+  res.json(await taskQuery(where.join(' AND '), args));
 });
 
-r.post('/tasks', auth, (req, res) => {
-  try { res.status(201).json(createTask(req.user, req.body || {})); }
+r.post('/tasks', auth, async (req, res) => {
+  try { res.status(201).json(await createTask(req.user, req.body || {})); }
   catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
-r.get('/tasks/:id', auth, (req, res) => {
-  const [t] = taskQuery('t.id=?', [req.params.id]);
+r.get('/tasks/:id', auth, async (req, res) => {
+  const [t] = await taskQuery('t.id=?', [req.params.id]);
   if (!t) return res.status(404).json({ error: 'Not found' });
   if (!canAccessDept(req.user, t.department_id)) return res.status(403).json({ error: 'No access' });
-  const events = db.prepare(`SELECT e.*, u.full_name AS user_name FROM task_events e LEFT JOIN users u ON u.id=e.user_id WHERE e.task_id=? ORDER BY e.id`).all(t.id);
+  const events = await db.prepare(`SELECT e.*, u.full_name AS user_name FROM task_events e LEFT JOIN users u ON u.id=e.user_id WHERE e.task_id=? ORDER BY e.id`).all(t.id);
   res.json({ ...t, live_seconds: liveSeconds(t), events });
 });
 
@@ -97,8 +97,8 @@ function stopTimer(t) {
   return t.timer_started_at ? t.spent_seconds + secondsSince(t.timer_started_at) : t.spent_seconds;
 }
 
-r.post('/tasks/:id/action', auth, (req, res) => {
-  const t = db.prepare('SELECT * FROM tasks WHERE id=?').get(req.params.id);
+r.post('/tasks/:id/action', auth, async (req, res) => {
+  const t = await db.prepare('SELECT * FROM tasks WHERE id=?').get(req.params.id);
   if (!t) return res.status(404).json({ error: 'Not found' });
   const u = req.user;
   const manager = canManageDept(u, t.department_id);
@@ -114,11 +114,11 @@ r.post('/tasks/:id/action', auth, (req, res) => {
   switch (action) {
     case 'start': {
       // One active task per person: pause whatever else is running.
-      const running = db.prepare("SELECT * FROM tasks WHERE assignee_id=? AND status='in_progress' AND id!=?").all(t.assignee_id, t.id);
+      const running = await db.prepare("SELECT * FROM tasks WHERE assignee_id=? AND status='in_progress' AND id!=?").all(t.assignee_id, t.id);
       for (const o of running) {
-        db.prepare("UPDATE tasks SET status='paused', spent_seconds=?, timer_started_at=NULL, updated_at=? WHERE id=?").run(stopTimer(o), ts, o.id);
-        addEvent(o.id, u.id, 'pause', 'in_progress', 'paused', o.progress, 'Auto-paused: another task started');
-        push(o.department_id, o.id);
+        await db.prepare("UPDATE tasks SET status='paused', spent_seconds=?, timer_started_at=NULL, updated_at=? WHERE id=?").run(stopTimer(o), ts, o.id);
+        await addEvent(o.id, u.id, 'pause', 'in_progress', 'paused', o.progress, 'Auto-paused: another task started');
+        await push(o.department_id, o.id);
       }
       status = 'in_progress'; timer = ts; blocked = null; break;
     }
@@ -144,41 +144,41 @@ r.post('/tasks/:id/action', auth, (req, res) => {
     default: return res.status(400).json({ error: 'Unknown action' });
   }
 
-  db.prepare(`UPDATE tasks SET status=?, progress=?, spent_seconds=?, timer_started_at=?, blocked_reason=?, completed_at=?, updated_at=? WHERE id=?`)
+  await db.prepare(`UPDATE tasks SET status=?, progress=?, spent_seconds=?, timer_started_at=?, blocked_reason=?, completed_at=?, updated_at=? WHERE id=?`)
     .run(status, prog, spent, timer, blocked, completed, ts, t.id);
-  addEvent(t.id, u.id, action, t.status, status, prog, note);
-  audit(u.id, action, 'task', t.id);
-  res.json(push(t.department_id, t.id));
+  await addEvent(t.id, u.id, action, t.status, status, prog, note);
+  await audit(u.id, action, 'task', t.id);
+  res.json(await push(t.department_id, t.id));
 });
 
-r.put('/tasks/:id', auth, (req, res) => {
-  const t = db.prepare('SELECT * FROM tasks WHERE id=?').get(req.params.id);
+r.put('/tasks/:id', auth, async (req, res) => {
+  const t = await db.prepare('SELECT * FROM tasks WHERE id=?').get(req.params.id);
   if (!t) return res.status(404).json({ error: 'Not found' });
   if (!canManageDept(req.user, t.department_id)) return res.status(403).json({ error: 'Only a supervisor, head or owner can edit tasks' });
   const b = req.body || {};
   const title = b.title === undefined ? t.title : String(b.title).trim();
   const description = b.description === undefined ? (t.description || '') : String(b.description);
   if (!title || title.length > 200 || description.length > 5000) return res.status(400).json({ error: 'Task title or description is invalid or too long' });
-  const v = b.custom !== undefined ? validate(loadDefs({ deptId: t.department_id, scope: 'task' }), b.custom) : { ok: true, data: JSON.parse(t.custom) };
+  const v = b.custom !== undefined ? validate(await loadDefs({ deptId: t.department_id, scope: 'task' }), b.custom) : { ok: true, data: JSON.parse(t.custom) };
   if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
   const assignee = b.assignee_id ? Number(b.assignee_id) : t.assignee_id;
-  db.prepare('UPDATE tasks SET title=?, description=?, assignee_id=?, trade_id=?, priority=?, due_at=?, est_minutes=?, custom=?, updated_at=? WHERE id=?')
+  await db.prepare('UPDATE tasks SET title=?, description=?, assignee_id=?, trade_id=?, priority=?, due_at=?, est_minutes=?, custom=?, updated_at=? WHERE id=?')
     .run(title, description || null, assignee, b.trade_id ?? t.trade_id,
       PRIORITIES.includes(b.priority) ? b.priority : t.priority, b.due_at ?? t.due_at, b.est_minutes ?? t.est_minutes, JSON.stringify(v.data), now(), t.id);
-  if (assignee !== t.assignee_id) addEvent(t.id, req.user.id, 'reassigned', t.status, t.status, t.progress, `Reassigned to user ${assignee}`);
-  audit(req.user.id, 'update', 'task', t.id);
-  res.json(push(t.department_id, t.id));
+  if (assignee !== t.assignee_id) await addEvent(t.id, req.user.id, 'reassigned', t.status, t.status, t.progress, `Reassigned to user ${assignee}`);
+  await audit(req.user.id, 'update', 'task', t.id);
+  res.json(await push(t.department_id, t.id));
 });
 
 // ---------- live board ----------
-r.get('/live', auth, (req, res) => {
+r.get('/live', auth, async (req, res) => {
   const dept = Number(req.query.dept || req.user.department_id);
   if (!canAccessDept(req.user, dept)) return res.status(403).json({ error: 'No access' });
-  const people = db.prepare("SELECT u.id, u.full_name, u.role, tr.name AS trade FROM users u LEFT JOIN trades tr ON tr.id=u.trade_id WHERE u.department_id=? AND u.active=1 AND u.role IN ('supervisor','staff','field') ORDER BY u.full_name").all(dept);
-  const out = people.map((p) => {
-    const open = db.prepare("SELECT t.*, tr.name AS trade_name FROM tasks t LEFT JOIN trades tr ON tr.id=t.trade_id WHERE t.assignee_id=? AND t.status!='done' ORDER BY (t.status='in_progress') DESC, t.updated_at DESC").all(p.id);
+  const people = await db.prepare("SELECT u.id, u.full_name, u.role, tr.name AS trade FROM users u LEFT JOIN trades tr ON tr.id=u.trade_id WHERE u.department_id=? AND u.active=1 AND u.role IN ('supervisor','staff','field') ORDER BY u.full_name").all(dept);
+  const out = await Promise.all(people.map(async (p) => {
+    const open = await db.prepare("SELECT t.*, tr.name AS trade_name FROM tasks t LEFT JOIN trades tr ON tr.id=t.trade_id WHERE t.assignee_id=? AND t.status!='done' ORDER BY (t.status='in_progress') DESC, t.updated_at DESC").all(p.id);
     const current = open.find((t) => t.status === 'in_progress') || open.find((t) => ['paused', 'blocked'].includes(t.status)) || open[0] || null;
-    const last = db.prepare('SELECT created_at FROM task_events WHERE user_id=? ORDER BY id DESC LIMIT 1').get(p.id);
+    const last = await db.prepare('SELECT created_at FROM task_events WHERE user_id=? ORDER BY id DESC LIMIT 1').get(p.id);
     const idleMin = last ? Math.round(secondsSince(last.created_at) / 60) : null;
     let state = 'idle';
     if (current) state = { in_progress: 'working', paused: 'break', blocked: 'blocked', review: 'review', not_started: 'assigned' }[current.status];
@@ -189,18 +189,18 @@ r.get('/live', auth, (req, res) => {
       last_update_minutes: idleMin,
       alert: state === 'working' && idleMin !== null && idleMin >= IDLE_MINUTES ? `No update for ${idleMin} min` : (state === 'blocked' ? 'Blocked' : null),
     };
-  });
+  }));
   res.json({ idle_threshold_minutes: IDLE_MINUTES, people: out });
 });
 
 // Minute-by-minute timeline of one employee for a day.
-r.get('/users/:id/timeline', auth, (req, res) => {
-  const u = db.prepare('SELECT id, full_name, department_id FROM users WHERE id=?').get(req.params.id);
+r.get('/users/:id/timeline', auth, async (req, res) => {
+  const u = await db.prepare('SELECT id, full_name, department_id FROM users WHERE id=?').get(req.params.id);
   if (!u) return res.status(404).json({ error: 'Not found' });
   if (!canAccessDept(req.user, u.department_id) || (req.user.role === 'field' && req.user.id !== u.id)) return res.status(403).json({ error: 'No access' });
   const date = String(req.query.date || todayLocal());
   const [from, to] = dayRange(date);
-  const events = db.prepare(`SELECT e.*, t.title FROM task_events e JOIN tasks t ON t.id=e.task_id
+  const events = await db.prepare(`SELECT e.*, t.title FROM task_events e JOIN tasks t ON t.id=e.task_id
     WHERE e.user_id=? AND e.created_at>=? AND e.created_at<? ORDER BY e.id`).all(u.id, from, to);
   res.json({ user: u, date, events });
 });

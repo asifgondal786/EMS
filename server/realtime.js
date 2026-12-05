@@ -8,15 +8,17 @@ const online = new Map(); // userId -> number of open sockets
 
 function init(httpServer) {
   io = new Server(httpServer, { cors: { origin: true } });
-  io.use((socket, next) => {
-    const user = userFromToken(socket.handshake.auth && socket.handshake.auth.token);
-    if (!user || user.must_change_password) return next(new Error('unauthorized'));
-    socket.data.user = user;
-    next();
+  io.use(async (socket, next) => {
+    try {
+      const user = await userFromToken(socket.handshake.auth && socket.handshake.auth.token);
+      if (!user || user.must_change_password) return next(new Error('unauthorized'));
+      socket.data.user = user;
+      next();
+    } catch (error) { next(error); }
   });
-  io.on('connection', (socket) => {
+  io.on('connection', async (socket) => {
     const u = socket.data.user;
-    if (seesAllDepts(u)) db.prepare('SELECT id FROM departments').all().forEach((d) => socket.join('dept:' + d.id));
+    if (seesAllDepts(u)) (await db.prepare('SELECT id FROM departments').all()).forEach((d) => socket.join('dept:' + d.id));
     else if (u.department_id) socket.join('dept:' + u.department_id);
     socket.join('user:' + u.id);
     socket.join('org');

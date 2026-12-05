@@ -1,10 +1,10 @@
 // Validation helper for custom fields (used by tasks, records and employees).
 const { db } = require('./db');
 
-function loadDefs({ deptId, scope, recordTypeId }) {
+async function loadDefs({ deptId, scope, recordTypeId }) {
   const rows = recordTypeId
-    ? db.prepare("SELECT * FROM field_defs WHERE scope='record' AND record_type_id=? ORDER BY sort, id").all(recordTypeId)
-    : db.prepare('SELECT * FROM field_defs WHERE scope=? AND department_id=? ORDER BY sort, id').all(scope, deptId);
+    ? await db.prepare("SELECT * FROM field_defs WHERE scope='record' AND record_type_id=? ORDER BY sort, id").all(recordTypeId)
+    : await db.prepare('SELECT * FROM field_defs WHERE scope=? AND department_id=? ORDER BY sort, id').all(scope, deptId);
   return rows.map((r) => ({ ...r, options: r.options ? JSON.parse(r.options) : null }));
 }
 

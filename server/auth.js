@@ -14,11 +14,11 @@ const ALL_DEPT_ROLES = ['owner', 'auditor', 'itadmin'];
 const hashToken = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const sign = (u, sessionId) => jwt.sign({ id: u.id, sid: sessionId }, SECRET, { expiresIn: '15m' });
 
-function newSession(user) {
+async function newSession(user) {
   const id = crypto.randomUUID();
   const refreshSecret = crypto.randomBytes(48).toString('base64url');
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
-  db.prepare('INSERT INTO auth_sessions (id,user_id,refresh_hash,created_at,expires_at) VALUES (?,?,?,?,?)')
+  await db.prepare('INSERT INTO auth_sessions (id,user_id,refresh_hash,created_at,expires_at) VALUES (?,?,?,?,?)')
     .run(id, user.id, hashToken(refreshSecret), now(), expiresAt);
   return { token: sign(user, id), refreshToken: `${id}.${refreshSecret}` };
 }
@@ -36,33 +36,33 @@ function sameHash(a, b) {
   return left.length === right.length && left.length === 32 && crypto.timingSafeEqual(left, right);
 }
 
-function rotateRefreshToken(token) {
+async function rotateRefreshToken(token) {
   const parsed = parseRefreshToken(token);
   if (!parsed) return null;
-  const session = db.prepare(`SELECT * FROM auth_sessions WHERE id=? AND revoked_at IS NULL AND expires_at>?`).get(parsed.id, now());
+  const session = await db.prepare(`SELECT * FROM auth_sessions WHERE id=? AND revoked_at IS NULL AND expires_at>?`).get(parsed.id, now());
   if (!session || !sameHash(session.refresh_hash, hashToken(parsed.secret))) return null;
 
-  const user = db.prepare('SELECT id, username, full_name, role, department_id, trade_id, must_change_password FROM users WHERE id=? AND active=1').get(session.user_id);
+  const user = await db.prepare('SELECT id, username, full_name, role, department_id, trade_id, must_change_password FROM users WHERE id=? AND active=1').get(session.user_id);
   if (!user) return null;
   const refreshSecret = crypto.randomBytes(48).toString('base64url');
   const nextHash = hashToken(refreshSecret);
-  const changed = db.prepare(`UPDATE auth_sessions SET refresh_hash=?,last_used_at=?
+  const changed = await db.prepare(`UPDATE auth_sessions SET refresh_hash=?,last_used_at=?
     WHERE id=? AND refresh_hash=? AND revoked_at IS NULL`).run(nextHash, now(), session.id, session.refresh_hash);
   if (changed.changes !== 1) return null;
   return { token: sign(user, session.id), refreshToken: `${session.id}.${refreshSecret}`, user };
 }
 
-function revokeRefreshToken(token) {
+async function revokeRefreshToken(token) {
   const parsed = parseRefreshToken(token);
   if (!parsed) return;
-  const session = db.prepare('SELECT refresh_hash FROM auth_sessions WHERE id=? AND revoked_at IS NULL').get(parsed.id);
+  const session = await db.prepare('SELECT refresh_hash FROM auth_sessions WHERE id=? AND revoked_at IS NULL').get(parsed.id);
   if (session && sameHash(session.refresh_hash, hashToken(parsed.secret))) {
-    db.prepare('UPDATE auth_sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL').run(now(), parsed.id);
+    await db.prepare('UPDATE auth_sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL').run(now(), parsed.id);
   }
 }
 
-function revokeUserSessions(userId) {
-  db.prepare('UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').run(now(), userId);
+async function revokeUserSessions(userId) {
+  await db.prepare('UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').run(now(), userId);
 }
 
 function readRefreshCookie(req) {
@@ -86,27 +86,31 @@ function clearRefreshCookie(res) {
   res.setHeader('Set-Cookie', `${REFRESH_COOKIE}=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Strict${secure}`);
 }
 
-function userFromToken(token) {
+async function userFromToken(token) {
   try {
     const { id, sid } = jwt.verify(token, SECRET);
     if (!sid) return null;
-    const user = db.prepare('SELECT id, username, full_name, role, department_id, trade_id, must_change_password FROM users WHERE id=? AND active=1').get(id);
+    const user = await db.prepare('SELECT id, username, full_name, role, department_id, trade_id, must_change_password FROM users WHERE id=? AND active=1').get(id);
     if (!user) return null;
-    const session = db.prepare('SELECT 1 FROM auth_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?').get(sid, id, now());
+    const session = await db.prepare('SELECT 1 FROM auth_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?').get(sid, id, now());
     return session ? { ...user, session_id: sid } : null;
   } catch { return null; }
 }
 
-function auth(req, res, next) {
+async function auth(req, res, next) {
   const h = req.headers.authorization || '';
-  const user = userFromToken(h.startsWith('Bearer ') ? h.slice(7) : '');
-  if (!user) return res.status(401).json({ error: 'Not authenticated' });
-  const route = String(req.originalUrl || '').split('?')[0];
-  if (user.must_change_password && !route.endsWith('/auth/change-password') && !route.endsWith('/me')) {
-    return res.status(403).json({ error: 'Change your temporary password before continuing', code: 'PASSWORD_CHANGE_REQUIRED' });
+  try {
+    const user = await userFromToken(h.startsWith('Bearer ') ? h.slice(7) : '');
+    if (!user) return res.status(401).json({ error: 'Not authenticated' });
+    const route = String(req.originalUrl || '').split('?')[0];
+    if (user.must_change_password && !route.endsWith('/auth/change-password') && !route.endsWith('/me')) {
+      return res.status(403).json({ error: 'Change your temporary password before continuing', code: 'PASSWORD_CHANGE_REQUIRED' });
+    }
+    req.user = user;
+    next();
+  } catch (error) {
+    next(error);
   }
-  req.user = user;
-  next();
 }
 
 const isManager = (u) => MANAGER_ROLES.includes(u.role);

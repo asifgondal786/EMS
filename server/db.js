@@ -1,6 +1,9 @@
 // SQLite database + schema. Swap for PostgreSQL later by replacing this module
 // (all SQL is kept in the route files and uses plain, portable statements).
 require('./config');
+if (process.env.DATABASE_URL) {
+  module.exports = require('./pg-db');
+} else {
 const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
@@ -11,6 +14,21 @@ if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
 const db = new Database(file);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
+
+// The SQLite branch remains available for local fallback, but exposes async transactions
+// so the same route code can run against either database adapter.
+db.transaction = (callback) => async (...args) => {
+  if (db.inTransaction) return callback(...args);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = await callback(...args);
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+};
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS departments (
@@ -193,3 +211,4 @@ const audit = (userId, action, entity, entityId, detail) =>
     .run(userId || null, action, entity || null, entityId || null, detail ? JSON.stringify(detail) : null, now());
 
 module.exports = { db, now, audit, file };
+}

@@ -7,6 +7,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY server ./server
+COPY supabase ./supabase
 COPY public ./public
 RUN mkdir -p /app/data/backups && chown -R node:node /app/data
 

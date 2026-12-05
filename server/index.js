@@ -37,7 +37,13 @@ app.use('/api', require('./routes/custom'));
 app.use('/api', require('./routes/tasks'));
 app.use('/api', require('./routes/chat'));
 app.use('/api', require('./routes/reports'));
-app.get('/api/health', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
+app.get('/api/health', async (req, res, next) => {
+  try {
+    if (db.health) await db.health();
+    else await db.prepare('SELECT 1').get();
+    res.json({ ok: true, time: new Date().toISOString() });
+  } catch (error) { next(error); }
+});
 app.use('/api', (req, res) => res.status(404).json({ error: 'Unknown endpoint' }));
 
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -52,14 +58,17 @@ app.use((err, req, res, next) => {
   return res.status(500).json({ error: 'Server error' });
 });
 
-function start(port = process.env.PORT || 3000) {
+async function start(port = process.env.PORT || 3000) {
   // Demo data is for local development only; never create known demo credentials in production.
-  if (!db.prepare('SELECT 1 FROM users LIMIT 1').get()) {
+  if (!(await db.prepare('SELECT 1 FROM users LIMIT 1').get())) {
+    if (process.env.DATABASE_URL) {
+      throw new Error('Supabase database is empty. Provision the first owner with `npm run provision:owner` before starting EMS.');
+    }
     if (process.env.NODE_ENV === 'production') {
       throw new Error('Production database is empty. Provision production users explicitly; demo seeding is disabled.');
     }
     console.log('Empty database detected, seeding demo data...');
-    require('./seed').run();
+    await require('./seed').run();
   }
   const server = http.createServer(app);
   realtime.init(server);

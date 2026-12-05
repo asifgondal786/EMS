@@ -22,6 +22,10 @@ Demo data is created automatically only outside production. Production startup r
 Copy `.env.example` to `.env`; the server loads it on startup. `.env` is ignored by Git. Environment variables: `PORT` (3000), `JWT_SECRET` (**required in production**), `DB_FILE` (data/ecms.db),
 `TZ_OFFSET_MIN` (300 = Pakistan time; defines what a "day" is for reports), `IDLE_MINUTES` (30). The server refuses to start in production when `JWT_SECRET` is missing, shorter than 32 characters, or still set to an example placeholder.
 
+## Supabase PostgreSQL
+
+The initial Postgres schema is in `supabase/schema.sql`. Put the transaction-pooler URI from Supabase Dashboard → Connect in the server-only `DATABASE_URL` setting in `.env`; never expose it to browser code or commit it. Run `npm run db:migrate:supabase` once on the confirmed-empty project. Then set `EMS_OWNER_USERNAME`, `EMS_OWNER_NAME`, and a 12+ character `EMS_OWNER_PASSWORD` in `.env` and run `npm run provision:owner`. EMS refuses to create demo users on Supabase.
+
 ## Security hardening
 
 - Access tokens expire after 15 minutes. A rotating refresh token is held in an HttpOnly, SameSite cookie for up to 7 days; access tokens stay in tab-scoped session storage.
@@ -37,7 +41,7 @@ The Compose setup is intended for local development by default. Set a unique `JW
 docker compose up --build
 ```
 
-Open `http://localhost:3000`. SQLite data stays in `data/`; the backup service takes a consistent backup immediately and then once per day, keeping 14 days under `data/backups/`. Run `npm run backup` to take a manual backup. Set `NODE_ENV=production` only with an existing database that has production users provisioned; production demo seeding is disabled.
+Open `http://localhost:3000`. Without `DATABASE_URL`, SQLite data stays in `data/`; its daily backup service is opt-in with `docker compose --profile sqlite-backup up`. Run `npm run backup` for a manual SQLite backup. Supabase projects use Supabase-managed database backups instead of this SQLite-only script.
 
 ## What is implemented
 

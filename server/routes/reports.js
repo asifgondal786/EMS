@@ -1,11 +1,11 @@
 // End-of-Day review + planning engine.
-const express = require('express');
+const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { dayRange, todayLocal, addDays } = require('../time');
 const { emitDept } = require('../realtime');
 
-const r = express.Router();
+const r = asyncRouter();
 const PRIO = { urgent: 4, high: 3, normal: 2, low: 1 };
 const OVERLOAD = 6;
 
@@ -24,10 +24,10 @@ function workedSeconds(events, startMs, endMs) {
   return Math.round(total / 1000);
 }
 
-function buildReport(deptId, date) {
+async function buildReport(deptId, date) {
   const [from, to] = dayRange(date);
   const startMs = Date.parse(from); const endMs = Date.parse(to);
-  const tasks = db.prepare(`
+  const tasks = await db.prepare(`
     SELECT t.*, u.full_name AS assignee_name FROM tasks t LEFT JOIN users u ON u.id=t.assignee_id
     WHERE t.department_id=? AND t.created_at<? AND (
       t.status!='done' OR (t.completed_at>=? AND t.completed_at<?)
@@ -48,7 +48,7 @@ function buildReport(deptId, date) {
     if (t.status === 'done') p.done++; else p.open++;
     if (t.status === 'blocked') { p.blocked++; blockers.push({ id: t.id, title: t.title, assignee: t.assignee_name, reason: t.blocked_reason }); }
     if (t.status !== 'done' && t.due_at && Date.parse(t.due_at) < endMs) { p.overdue++; overdue.push({ id: t.id, title: t.title, assignee: t.assignee_name, due_at: t.due_at }); }
-    const events = db.prepare('SELECT to_status, created_at FROM task_events WHERE task_id=? ORDER BY id').all(t.id);
+    const events = await db.prepare('SELECT to_status, created_at FROM task_events WHERE task_id=? ORDER BY id').all(t.id);
     const w = workedSeconds(events, startMs, endMs);
     p.worked_seconds += w; worked += w;
   }
@@ -76,7 +76,7 @@ function buildReport(deptId, date) {
 
   const load = {};
   open.forEach((t) => { load[t.assignee_id] = (load[t.assignee_id] || 0) + 1; });
-  const team = db.prepare("SELECT id, full_name FROM users WHERE department_id=? AND active=1 AND role IN ('supervisor','staff','field')").all(deptId)
+  const team = (await db.prepare("SELECT id, full_name FROM users WHERE department_id=? AND active=1 AND role IN ('supervisor','staff','field')").all(deptId))
     .map((u) => ({ ...u, open: load[u.id] || 0 })).sort((a, b) => a.open - b.open);
   const suggestions = [];
   for (const heavy of team.filter((u) => u.open > OVERLOAD)) {
@@ -96,56 +96,57 @@ function buildReport(deptId, date) {
   };
 }
 
-r.get('/eod', auth, (req, res) => {
+r.get('/eod', auth, async (req, res) => {
   const dept = Number(req.query.dept || req.user.department_id);
   if (!canAccessDept(req.user, dept)) return res.status(403).json({ error: 'No access' });
   const date = String(req.query.date || todayLocal());
-  const closed = db.prepare('SELECT * FROM daily_reports WHERE report_date=? AND department_id=?').get(date, dept);
+  const closed = await db.prepare('SELECT * FROM daily_reports WHERE report_date=? AND department_id=?').get(date, dept);
   if (closed) return res.json({ ...JSON.parse(closed.data), closed: true, closed_at: closed.created_at });
-  res.json({ ...buildReport(dept, date), closed: false });
+  res.json({ ...await buildReport(dept, date), closed: false });
 });
 
 // Close the day: freeze the report, pause running timers, mark unfinished tasks as carried forward.
-r.post('/eod/close', auth, (req, res) => {
+r.post('/eod/close', auth, async (req, res) => {
   const dept = Number(req.body.dept || req.user.department_id);
   if (!canManageDept(req.user, dept)) return res.status(403).json({ error: 'Only a supervisor, head or owner can close the day' });
   const date = String(req.body.date || todayLocal());
-  if (db.prepare('SELECT 1 FROM daily_reports WHERE report_date=? AND department_id=?').get(date, dept)) return res.status(400).json({ error: 'This day is already closed' });
-  const report = buildReport(dept, date);
+  if (await db.prepare('SELECT 1 FROM daily_reports WHERE report_date=? AND department_id=?').get(date, dept)) return res.status(400).json({ error: 'This day is already closed' });
+  const report = await buildReport(dept, date);
   const ts = now();
-  const open = db.prepare("SELECT * FROM tasks WHERE department_id=? AND status!='done'").all(dept);
-  const tx = db.transaction(() => {
+  const open = await db.prepare("SELECT * FROM tasks WHERE department_id=? AND status!='done'").all(dept);
+  const tx = db.transaction(async () => {
     for (const t of open) {
       let spent = t.spent_seconds;
       if (t.timer_started_at) spent += Math.round((Date.now() - Date.parse(t.timer_started_at)) / 1000);
       const status = t.status === 'in_progress' ? 'paused' : t.status;
-      db.prepare('UPDATE tasks SET status=?, spent_seconds=?, timer_started_at=NULL, carried_from=?, updated_at=? WHERE id=?').run(status, spent, date, ts, t.id);
-      db.prepare('INSERT INTO task_events (task_id,user_id,type,from_status,to_status,progress,note,created_at) VALUES (?,?,?,?,?,?,?,?)')
+      await db.prepare('UPDATE tasks SET status=?, spent_seconds=?, timer_started_at=NULL, carried_from=?, updated_at=? WHERE id=?').run(status, spent, date, ts, t.id);
+      await db.prepare('INSERT INTO task_events (task_id,user_id,type,from_status,to_status,progress,note,created_at) VALUES (?,?,?,?,?,?,?,?)')
         .run(t.id, req.user.id, 'carry', t.status, status, t.progress, `Carried forward from ${date}`, ts);
     }
-    db.prepare('INSERT INTO daily_reports (report_date, department_id, data, closed_by, created_at) VALUES (?,?,?,?,?)')
+    await db.prepare('INSERT INTO daily_reports (report_date, department_id, data, closed_by, created_at) VALUES (?,?,?,?,?)')
       .run(date, dept, JSON.stringify({ ...report, carried: open.length }), req.user.id, ts);
   });
-  tx();
-  audit(req.user.id, 'close_day', 'department', dept, { date, carried: open.length });
+  await tx();
+  await audit(req.user.id, 'close_day', 'department', dept, { date, carried: open.length });
   emitDept(dept, 'live:update', { department_id: dept });
   res.json({ ...report, closed: true, carried: open.length });
 });
 
-r.get('/eod/history', auth, (req, res) => {
+r.get('/eod/history', auth, async (req, res) => {
   const dept = Number(req.query.dept || req.user.department_id);
   if (!canAccessDept(req.user, dept)) return res.status(403).json({ error: 'No access' });
-  res.json(db.prepare('SELECT report_date, created_at FROM daily_reports WHERE department_id=? ORDER BY report_date DESC LIMIT 60').all(dept));
+  res.json(await db.prepare('SELECT report_date, created_at FROM daily_reports WHERE department_id=? ORDER BY report_date DESC LIMIT 60').all(dept));
 });
 
 // Owner view: one line per department for a date.
-r.get('/eod/summary', auth, (req, res) => {
+r.get('/eod/summary', auth, async (req, res) => {
   if (!seesAllDepts(req.user)) return res.status(403).json({ error: 'Not allowed' });
   const date = String(req.query.date || todayLocal());
-  res.json(db.prepare('SELECT id, name FROM departments WHERE active=1 ORDER BY id').all().map((d) => {
-    const rep = buildReport(d.id, date);
+  const departments = await db.prepare('SELECT id, name FROM departments WHERE active=1 ORDER BY id').all();
+  res.json(await Promise.all(departments.map(async (d) => {
+    const rep = await buildReport(d.id, date);
     return { department_id: d.id, name: d.name, ...rep.totals, blockers: rep.blockers.length, overdue: rep.overdue.length };
-  }));
+  })));
 });
 
 module.exports = r;
