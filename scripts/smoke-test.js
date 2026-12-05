@@ -174,6 +174,12 @@ const ok = (name) => console.log('  PASS', name);
     r = await api('POST', '/api/eod/close', { dept: tech.id }, 'tech.head'); assert.equal(r.status, 200); assert(r.data.carried >= 1); ok('day closed, carried ' + r.data.carried);
     assert.equal((await api('POST', '/api/eod/close', { dept: tech.id }, 'tech.head')).status, 400); ok('cannot close twice');
     r = await api('GET', '/api/eod/summary', null, 'owner'); assert.equal(r.data.length, 8); ok('owner org summary');
+    r = await api('POST', '/api/departments', { code: 'OPS', name: 'Operations', name_ur: 'آپریشنز' }, 'owner');
+    assert.equal(r.status, 201); assert.equal(r.data.code, 'OPS');
+    assert.equal((await api('GET', '/api/channels', null, 'owner')).data.some((channel) => channel.department_id === r.data.id), true);
+    assert.equal((await api('POST', '/api/departments', { code: 'OPS', name: 'Duplicate' }, 'owner')).status, 409);
+    assert.equal((await api('POST', '/api/departments', { code: 'OTHER', name: 'Other' }, 'tech.head')).status, 403);
+    ok('owner can initialize a department and its chat board; duplicate and non-owner creation rejected');
     console.log('\nALL TESTS PASSED');
     sock.close();
   } catch (e) { console.error('\nFAILED:', e.message); process.exitCode = 1; }

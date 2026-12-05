@@ -91,6 +91,33 @@ r.get('/departments', auth, async (req, res) => {
   res.json(seesAllDepts(req.user) ? rows : rows.filter((d) => d.id === req.user.department_id));
 });
 
+// Let the provisioned owner create the first real department without demo seeding.
+r.post('/departments', auth, async (req, res) => {
+  if (req.user.role !== 'owner') return res.status(403).json({ error: 'Only the owner can create a department' });
+  const body = req.body || {};
+  const code = String(body.code || '').trim().toUpperCase();
+  const name = String(body.name || '').trim();
+  const nameUr = String(body.name_ur || '').trim();
+  const icon = String(body.icon || '').trim();
+  if (!/^[A-Z0-9_-]{2,12}$/.test(code) || !name || name.length > 120 || nameUr.length > 120 || icon.length > 16) {
+    return res.status(400).json({ error: 'Enter a department code (2–12 letters/numbers), name, and optional Urdu name or icon' });
+  }
+  try {
+    let department;
+    await db.transaction(async () => {
+      const created = await db.prepare('INSERT INTO departments (code,name,name_ur,icon,active) VALUES (?,?,?,?,1)')
+        .run(code, name, nameUr || null, icon || null);
+      await db.prepare('INSERT INTO channels (department_id,name) VALUES (?,?)').run(created.lastInsertRowid, `${code.toLowerCase()}-board`);
+      department = await db.prepare('SELECT * FROM departments WHERE id=?').get(created.lastInsertRowid);
+      await audit(req.user.id, 'create', 'department', created.lastInsertRowid, { code, name });
+    })();
+    return res.status(201).json(department);
+  } catch (error) {
+    const duplicate = error.code === '23505' || String(error.code || '').startsWith('SQLITE_CONSTRAINT');
+    return res.status(duplicate ? 409 : 500).json({ error: duplicate ? 'A department with this code already exists' : 'Could not create department' });
+  }
+});
+
 // Everything the UI needs to build menus and forms for one department in a single call.
 r.get('/departments/:id/config', auth, async (req, res) => {
   const id = Number(req.params.id);

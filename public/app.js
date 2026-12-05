@@ -296,12 +296,37 @@ async function boot() {
     state.depts = await api('GET', '/departments');
   } catch { return loginScreen(); }
   state.deptId = state.user.department_id || (state.depts[0] && state.depts[0].id);
+  if (!state.deptId) { emptyOrganizationScreen(); return; }
   await loadConfig();
   connectSocket();
   layout();
   route();
   refreshOfflineIndicator();
   if (navigator.onLine) syncOfflineQueue();
+}
+
+function emptyOrganizationScreen() {
+  document.body.dir = state.lang === 'ur' ? 'rtl' : 'ltr';
+  const ownerForm = state.user?.role === 'owner'
+    ? `<p class="muted">Your Supabase workspace is connected. Add the first department to start setting up EMS.</p>
+       <form id="first-dept-form"><label>Department name *</label><input name="name" required maxlength="120" placeholder="e.g. Technical">
+       <label>Short code * (2–12 letters/numbers)</label><input name="code" required maxlength="12" pattern="[A-Za-z0-9_-]{2,12}" placeholder="e.g. TECH">
+       <label>Urdu name</label><input name="name_ur" maxlength="120"><label>Icon (optional)</label><input name="icon" maxlength="16" placeholder="🔧">
+       <button class="btn grow" style="margin-top:14px">Create department</button></form>`
+    : '<p class="muted">No department has been set up yet. Ask your EMS owner to create the first department.</p>';
+  $('#app').innerHTML = `<div class="login-wrap"><section class="login-card"><h1>Set up EMS</h1>${ownerForm}<button id="empty-logout" class="btn sec" style="margin-top:12px">${t('logout')}</button></section></div>`;
+  $('#empty-logout').onclick = logout;
+  const form = $('#first-dept-form');
+  if (form) form.onsubmit = guard(async (event) => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(form));
+    await api('POST', '/departments', values);
+    state.depts = await api('GET', '/departments');
+    state.deptId = state.depts[0]?.id || null;
+    if (!state.deptId) throw new Error('Department was created but is not available to this account');
+    await loadConfig(); connectSocket(); layout(); route();
+    toast('Department created');
+  });
 }
 
 async function loadConfig() {
