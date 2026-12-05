@@ -1,6 +1,7 @@
 // Department chat boards (WhatsApp-style) with typed messages, notice acknowledgement and message -> task.
 const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
+const { idempotent } = require('../idempotency');
 const { auth, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { emitDept, emitOrg } = require('../realtime');
 const { createTask } = require('./tasks');
@@ -32,7 +33,7 @@ r.get('/channels/:id/messages', auth, async (req, res) => {
   res.json(await Promise.all(rows.map(async (m) => ({ ...await hydrate(m), acked: mine.has(m.id) }))));
 });
 
-r.post('/channels/:id/messages', auth, async (req, res) => {
+r.post('/channels/:id/messages', auth, idempotent(async (req, res) => {
   const ch = await db.prepare('SELECT * FROM channels WHERE id=?').get(req.params.id);
   if (!canSeeChannel(req.user, ch)) return res.status(403).json({ error: 'No access' });
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
@@ -58,7 +59,7 @@ r.post('/channels/:id/messages', auth, async (req, res) => {
   const msg = await hydrate(await db.prepare(`${selectMsg} WHERE m.id=?`).get(info.lastInsertRowid));
   if (ch.department_id) emitDept(ch.department_id, 'message:new', msg); else emitOrg('message:new', msg);
   res.status(201).json(msg);
-});
+}));
 
 r.post('/messages/:id/ack', auth, async (req, res) => {
   const m = await db.prepare('SELECT m.*, c.department_id AS dept FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.id=?').get(req.params.id);

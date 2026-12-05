@@ -189,6 +189,14 @@ CREATE TABLE IF NOT EXISTS daily_reports (
   UNIQUE (report_date, department_id)
 );
 
+CREATE TABLE IF NOT EXISTS mutation_receipts (
+  id TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  response TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER,

@@ -1,6 +1,7 @@
 // Task engine: assign, start/pause/block/progress/review/done, event timeline, live board.
 const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
+const { idempotent } = require('../idempotency');
 const { auth, isManager, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { loadDefs, validate } = require('../custom');
 const { emitDept, isOnline } = require('../realtime');
@@ -97,7 +98,7 @@ function stopTimer(t) {
   return t.timer_started_at ? t.spent_seconds + secondsSince(t.timer_started_at) : t.spent_seconds;
 }
 
-r.post('/tasks/:id/action', auth, async (req, res) => {
+r.post('/tasks/:id/action', auth, idempotent(async (req, res) => {
   const t = await db.prepare('SELECT * FROM tasks WHERE id=?').get(req.params.id);
   if (!t) return res.status(404).json({ error: 'Not found' });
   const u = req.user;
@@ -149,7 +150,7 @@ r.post('/tasks/:id/action', auth, async (req, res) => {
   await addEvent(t.id, u.id, action, t.status, status, prog, note);
   await audit(u.id, action, 'task', t.id);
   res.json(await push(t.department_id, t.id));
-});
+}));
 
 r.put('/tasks/:id', auth, async (req, res) => {
   const t = await db.prepare('SELECT * FROM tasks WHERE id=?').get(req.params.id);

@@ -148,3 +148,8 @@ body[dir="rtl"] .tl li { padding: 4px 14px 10px 0; }
   #view { padding: 12px; }
 }
 @media print { .side, .top, .btn, #toasts { display: none !important; } .shell { display: block; } }
+
+.sync-status { border: 1px solid var(--line); border-radius: 999px; background: #edf7f0; color: #176c3f; padding: 5px 10px; font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.sync-status.offline { background: #fff2df; color: #8d5b00; border-color: #f0d39c; }
+.sync-status.pending { background: #eaf1fb; color: var(--navy); border-color: #bfd1e8; }
+@media (max-width: 650px) { .sync-status { max-width: 125px; overflow: hidden; text-overflow: ellipsis; } }

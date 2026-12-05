@@ -45,17 +45,71 @@ async function refreshAccessToken() {
   return refreshInFlight;
 }
 
-async function api(method, url, body) {
-  const request = () => fetch('/api' + url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  let res = await request();
+async function api(method, url, body, options = {}) {
+  const queueable = options.queueable === true;
+  const idempotencyKey = options.idempotencyKey || (queueable ? newMutationId() : null);
+  const enqueue = async () => {
+    if (!queueable || options.replay || !state.user) return null;
+    await window.ecmsOffline.add({ idempotencyKey, userId: Number(state.user.id), method, url, body: body || {}, createdAt: new Date().toISOString(), status: 'pending' });
+    await refreshOfflineIndicator();
+    toast(state.lang === 'ur' ? 'آف لائن: اپ ڈیٹ محفوظ ہے، کنکشن بحال ہونے پر بھیج دی جائے گی۔' : 'Offline: update saved and will sync when connected.');
+    return { queued: true, idempotencyKey };
+  };
+  if (queueable && !options.replay && !navigator.onLine && state.user) { const queued = await enqueue(); if (queued) return queued; }
+  const request = () => fetch('/api' + url, {
+    method, credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}), ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let res;
+  try { res = await request(); }
+  catch (error) { const queued = await enqueue(); if (queued) return queued; throw error; }
   if (res.status === 401 && !['/auth/login', '/auth/refresh', '/auth/logout'].includes(url)) {
     try { await refreshAccessToken(); res = await request(); }
-    catch { logout(); throw new Error('Session expired'); }
+    catch { logout(); const error = new Error('Session expired'); error.status = 401; throw error; }
   }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && state.user) { logout(); throw new Error('Session expired'); }
-  if (!res.ok) throw new Error(data.error || 'Request failed');
+  if (res.status === 401 && state.user) { logout(); const error = new Error('Session expired'); error.status = 401; throw error; }
+  if (!res.ok) { const error = new Error(data.error || 'Request failed'); error.status = res.status; throw error; }
   return data;
+}
+function newMutationId() {
+  if (globalThis.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const bytes = new Uint8Array(24); crypto.getRandomValues(bytes);
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+let offlineSyncInFlight = false;
+async function refreshOfflineIndicator() {
+  const el = $('#sync-status');
+  if (!el || !state.user) return;
+  let count = 0;
+  try { count = (await window.ecmsOffline.list(state.user.id)).length; } catch {}
+  const offline = !navigator.onLine;
+  el.classList.toggle('offline', offline); el.classList.toggle('pending', count > 0);
+  el.textContent = state.lang === 'ur'
+    ? (offline ? 'آف لائن · ' + count + ' زیرِ التوا' : count ? count + ' زیرِ التوا' : 'آن لائن')
+    : (offline ? 'Offline · ' + count + ' queued' : count ? 'Sync ' + count + ' pending' : 'Online');
+  el.title = state.lang === 'ur' ? 'زیرِ التوا اپ ڈیٹس کی ہم وقت سازی کے لیے دبائیں' : 'Click to sync queued updates';
+}
+async function syncOfflineQueue(retryBlocked = false) {
+  if (offlineSyncInFlight || !navigator.onLine || !state.user || !state.token) return;
+  offlineSyncInFlight = true; let synced = 0;
+  try {
+    for (const item of await window.ecmsOffline.list(state.user.id)) {
+      if (item.status === 'blocked' && !retryBlocked) continue;
+      try {
+        await api(item.method, item.url, item.body, { queueable: true, idempotencyKey: item.idempotencyKey, replay: true });
+        await window.ecmsOffline.remove(item.idempotencyKey); synced++;
+      } catch (error) {
+        if (error.status && error.status >= 400 && error.status < 500 && error.status !== 401) {
+          await window.ecmsOffline.update(item.idempotencyKey, { status: 'blocked', error: error.message });
+          toast('A queued update needs attention: ' + error.message, true); continue;
+        }
+        break;
+      }
+    }
+  } finally { offlineSyncInFlight = false; await refreshOfflineIndicator(); }
+  if (synced && state.user && location.hash) route();
 }
 function toast(msg, err) {
   const el = document.createElement('div'); el.className = 'toast' + (err ? ' err' : ''); el.textContent = msg;
@@ -189,6 +243,8 @@ async function boot() {
   connectSocket();
   layout();
   route();
+  refreshOfflineIndicator();
+  if (navigator.onLine) syncOfflineQueue();
 }
 
 async function loadConfig() {
@@ -257,7 +313,7 @@ function layout() {
       <button class="btn sec menu-btn" id="menu">☰</button>
       <div class="title">${d ? esc(d.icon || '') + ' ' + esc(d.name) : 'ECMS'}</div>
       ${allDepts() ? `<select id="deptsel">${state.depts.map((x) => `<option value="${x.id}" ${x.id === state.deptId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
-      <span class="muted small">${esc(state.user.full_name)} · ${esc(state.user.role)}</span></div>
+      <span class="muted small">${esc(state.user.full_name)} · ${esc(state.user.role)}</span><button id="sync-status" class="sync-status" type="button" aria-live="polite"></button></div>
       <div id="view"></div></div></div>`;
   $('#logout').onclick = logout;
   $('#pwchange').onclick = changePasswordModal;
@@ -266,6 +322,8 @@ function layout() {
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
   const sel = $('#deptsel');
   if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
+  refreshOfflineIndicator();
+  $('#sync-status').onclick = () => syncOfflineQueue(true);
 }
 
 function route() {
@@ -346,7 +404,7 @@ function quickButtons(tk) {
   return b.length ? `<div class="row" style="margin-top:8px">${b.join('')}</div>` : '';
 }
 async function doAction(id, action, extra = {}) {
-  await api('POST', `/tasks/${id}/action`, { action, ...extra });
+  return api('POST', `/tasks/${id}/action`, { action, ...extra }, { queueable: true });
 }
 function wireQuick(root, reload) {
   root.onclick = guard(async (e) => {
@@ -354,9 +412,11 @@ function wireQuick(root, reload) {
     if (btn) {
       e.stopPropagation();
       const act = btn.dataset.act; const id = btn.dataset.id;
-      if (act === 'block') { const note = prompt('Why is this blocked? (required)'); if (!note) return; await doAction(id, 'block', { note }); }
-      else await doAction(id, act);
-      return reload();
+      let result;
+      if (act === 'block') { const note = prompt('Why is this blocked? (required)'); if (!note) return; result = await doAction(id, 'block', { note }); }
+      else result = await doAction(id, act);
+      if (!result.queued) return reload();
+      return;
     }
     const card = e.target.closest('.tcard');
     if (card) taskModal(Number(card.dataset.id), reload);
@@ -448,9 +508,9 @@ async function taskModal(id, reload) {
       const b = e.target.closest('[data-a]'); if (!b) return;
       const a = b.dataset.a; let extra = {};
       if (a === 'block') { const note = prompt('Why is this blocked? (required)'); if (!note) return; extra = { note }; }
-      await doAction(id, a, extra); if (tick) clearInterval(tick); close(); reload();
+      const result = await doAction(id, a, extra); if (tick) clearInterval(tick); close(); if (!result.queued) reload();
     });
-    const pr = $('#pr', body); if (pr) { pr.oninput = () => ($('#prv', body).textContent = pr.value + '%'); $('#prs', body).onclick = guard(async () => { await doAction(id, 'progress', { progress: Number(pr.value) }); if (tick) clearInterval(tick); close(); reload(); }); }
+    const pr = $('#pr', body); if (pr) { pr.oninput = () => ($('#prv', body).textContent = pr.value + '%'); $('#prs', body).onclick = guard(async () => { const result = await doAction(id, 'progress', { progress: Number(pr.value) }); if (tick) clearInterval(tick); close(); if (!result.queued) reload(); }); }
   });
 }
 
@@ -467,7 +527,7 @@ views.chat = async (root) => {
   function msgHtml(m) {
     const mine = m.user_id === state.user.id;
     return `<div class="msg k-${m.kind} ${mine ? 'mine' : ''}" data-id="${m.id}">
-      <div><span class="who">${esc(m.user_name)}</span><span class="when">${KIND_ICON[m.kind]} ${m.kind} · ${dt(m.created_at)}</span></div>
+      <div><span class="who">${esc(m.user_name)}</span><span class="when">${KIND_ICON[m.kind]} ${m.kind} · ${dt(m.created_at)}${m.pending ? " · waiting to sync" : ""}</span></div>
       <div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>
       ${m.task_id ? `<div class="small" style="margin-top:4px">📌 Task #${m.task_id}: <span class="pill ${m.task_status}">${STATUS[m.task_status] || ''}</span> ${m.task_progress ?? 0}%</div>` : ''}
       ${m.kind === 'notice' ? `<div class="row small" style="margin-top:4px"><span class="muted">👁 ${m.acks || 0} seen</span>${m.acked ? '<span class="muted">✓ You acknowledged</span>' : `<button class="btn sm" data-ack="${m.id}">Got it ✓</button>`}${m.user_id === state.user.id || mgrHere() ? `<button class="btn sec sm" data-who="${m.id}">Who?</button>` : ''}</div>` : ''}
@@ -493,7 +553,12 @@ views.chat = async (root) => {
         e.preventDefault();
         const payload = { kind: form.elements.kind.value, body: form.elements.body.value };
         if (payload.kind === 'task') payload.assignee_id = Number(form.elements.assignee_id.value);
-        await api('POST', `/channels/${cur.id}/messages`, payload); form.elements.body.value = '';
+        const queued = await api('POST', `/channels/${cur.id}/messages`, payload, { queueable: ['discussion', 'query', 'status', 'suggestion'].includes(payload.kind) });
+        form.elements.body.value = '';
+        if (queued.queued) {
+          msgs.push({ id: 'pending-' + queued.idempotencyKey, user_id: state.user.id, user_name: state.user.full_name, kind: payload.kind, body: payload.body, created_at: new Date().toISOString(), acks: 0, acked: false, pending: true });
+          draw(true);
+        }
       });
     }
     const box = $('#msgs', root); if (scroll) box.scrollTop = box.scrollHeight;
@@ -689,4 +754,7 @@ views.admin = async (root) => {
 };
 
 // ---------------------------------------------------------------- start
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+window.addEventListener('online', () => { refreshOfflineIndicator(); syncOfflineQueue(); });
+window.addEventListener('offline', refreshOfflineIndicator);
 boot();
