@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS users (
   phone TEXT,
   active SMALLINT NOT NULL DEFAULT 1,
   must_change_password SMALLINT NOT NULL DEFAULT 0,
+  kiosk_pin_hash TEXT,
   created_at TIMESTAMPTZ NOT NULL
 );
 

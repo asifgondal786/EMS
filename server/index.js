@@ -15,13 +15,16 @@ app.use(helmet({
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'"],
       styleSrc: ["'self'", "'unsafe-inline'"],
-      imgSrc: ["'self'", 'data:', 'https:', 'http:'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
       connectSrc: ["'self'", 'ws:', 'wss:'],
       mediaSrc: ["'self'", 'https:', 'http:', 'blob:'],
       upgradeInsecureRequests: null,
     },
   },
 }));
+// Photo proof gets a route-specific parser limit before the standard small JSON limit.
+app.use('/api/tasks/:id/proof', express.json({ limit: '3mb' }), require('./routes/task-proof'));
+app.use('/api/channels/:id/voice-notes', express.json({ limit: '3mb' }), require('./routes/voice-notes'));
 app.use(express.json({ limit: '256kb' }));
 app.use('/api/auth/login', rateLimit({
   windowMs: 15 * 60 * 1000,

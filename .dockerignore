@@ -2,6 +2,7 @@
 .git
 node_modules
 data
+uploads
 reference
 docs
 *.log

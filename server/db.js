@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS users (
   phone TEXT,
   active INTEGER NOT NULL DEFAULT 1,
   must_change_password INTEGER NOT NULL DEFAULT 0,
+  kiosk_pin_hash TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -211,6 +212,9 @@ CREATE TABLE IF NOT EXISTS audit_log (
 // Additive migration for existing SQLite databases created before password reset support.
 if (!db.pragma('table_info(users)').some((column) => column.name === 'must_change_password')) {
   db.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0');
+}
+if (!db.pragma('table_info(users)').some((column) => column.name === 'kiosk_pin_hash')) {
+  db.exec('ALTER TABLE users ADD COLUMN kiosk_pin_hash TEXT');
 }
 
 const now = () => new Date().toISOString();

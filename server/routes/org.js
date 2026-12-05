@@ -13,18 +13,34 @@ const r = asyncRouter();
 const ROLES = ['owner', 'head', 'supervisor', 'staff', 'field', 'auditor', 'itadmin'];
 
 r.post('/auth/login', async (req, res) => {
-  const { username, password } = req.body || {};
-  if (String(username || '').length > 80 || String(password || '').length > 128) return res.status(400).json({ error: 'Username or password is too long' });
+  const { username, password, pin } = req.body || {};
+  const kioskLogin = pin !== undefined;
+  if (String(username || '').length > 80 || String(password || '').length > 128 || String(pin || '').length > 8) return res.status(400).json({ error: 'Username, password or PIN is too long' });
   const u = await db.prepare('SELECT * FROM users WHERE username=? AND active=1').get(String(username || '').trim());
-  if (!u || !bcrypt.compareSync(String(password || ''), u.password_hash)) return res.status(401).json({ error: 'Wrong username or password' });
-  await audit(u.id, 'login', 'user', u.id);
+  const valid = u && (kioskLogin
+    ? /^\d{6,8}$/.test(String(pin)) && u.kiosk_pin_hash && bcrypt.compareSync(String(pin), u.kiosk_pin_hash)
+    : bcrypt.compareSync(String(password || ''), u.password_hash));
+  if (!valid) return res.status(401).json({ error: kioskLogin ? 'Wrong employee ID or PIN' : 'Wrong username or password' });
+  await audit(u.id, kioskLogin ? 'kiosk_login' : 'login', 'user', u.id);
   await revokeRefreshToken(readRefreshCookie(req));
-  const session = await newSession(u);
-  setRefreshCookie(res, session.refreshToken);
+  const session = await newSession(u, kioskLogin ? { maxAgeMs: 8 * 60 * 60 * 1000 } : undefined);
+  setRefreshCookie(res, session.refreshToken, session.maxAgeMs);
   res.json({ token: session.token, user: publicUser(u) });
 });
 
-const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_name, role: u.role, department_id: u.department_id, trade_id: u.trade_id, phone: u.phone, must_change_password: Boolean(u.must_change_password) });
+r.post('/auth/kiosk-pin', auth, async (req, res) => {
+  const b = req.body || {};
+  const current = String(b.current_password || '');
+  const pin = String(b.pin || '');
+  const user = await db.prepare('SELECT id, password_hash FROM users WHERE id=? AND active=1').get(req.user.id);
+  if (!user || !bcrypt.compareSync(current, user.password_hash)) return res.status(400).json({ error: 'Current password is incorrect' });
+  if (pin && !/^\d{6,8}$/.test(pin)) return res.status(400).json({ error: 'PIN must be 6 to 8 digits' });
+  await db.prepare('UPDATE users SET kiosk_pin_hash=? WHERE id=?').run(pin ? bcrypt.hashSync(pin, 10) : null, user.id);
+  await audit(user.id, pin ? 'set_kiosk_pin' : 'remove_kiosk_pin', 'user', user.id);
+  res.json({ ok: true, enabled: !!pin });
+});
+
+const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_name, role: u.role, department_id: u.department_id, trade_id: u.trade_id, phone: u.phone, must_change_password: Boolean(u.must_change_password), kiosk_pin_enabled: Boolean(u.kiosk_pin_hash) });
 
 r.post('/auth/refresh', async (req, res) => {
   const session = await rotateRefreshToken(readRefreshCookie(req));
@@ -32,7 +48,7 @@ r.post('/auth/refresh', async (req, res) => {
     clearRefreshCookie(res);
     return res.status(401).json({ error: 'Session expired. Please sign in again.' });
   }
-  setRefreshCookie(res, session.refreshToken);
+  setRefreshCookie(res, session.refreshToken, session.maxAgeMs);
   res.json({ token: session.token });
 });
 

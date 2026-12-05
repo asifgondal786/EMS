@@ -49,7 +49,8 @@ Open `http://localhost:3000`. To use SQLite instead, set `DB_BACKEND=sqlite`; it
 
 | Area | Status |
 |---|---|
-| Offline field work | Phase B first slice: service-worker app shell, IndexedDB queue for task actions and basic chat, idempotent replay after reconnection |
+| Offline field work | Service-worker app shell, IndexedDB queue for task actions, basic chat and voice notes with idempotent replay; private task photo proof (JPEG/PNG/WebP, 2 MB); supervisor task updates are attributed to the acting supervisor |
+| Kiosk / ID-card sign-in | Optional 6–8 digit bcrypt PIN, large keypad, Urdu/English UI and QR scan for `EMS:username` IDs; kiosk sessions expire after 8 hours |
 | Login, 7 roles, department-scoped access, audit log | Done |
 | Tasks: assign, timer, start / pause / block (reason required) / progress / review / done, event timeline | Done |
 | Live dashboard (per employee: current task, progress, running timer, idle alert), employee day timeline | Done |
@@ -64,7 +65,7 @@ Open `http://localhost:3000`. To use SQLite instead, set `DB_BACKEND=sqlite`; it
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
-Kiosk / QR login, voice notes and photo upload, supervisor updates on behalf of workers, GPS live map for buses, stock ledger and GRN, double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, attendance devices, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
+GPS live map for buses, stock ledger and GRN, double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, attendance devices, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
 
 ## Structure
 

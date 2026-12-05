@@ -8,19 +8,20 @@ const { db, now } = require('./db');
 const SECRET = process.env.JWT_SECRET || 'change-me-in-production';
 const REFRESH_COOKIE = 'ecms_refresh';
 const SESSION_DAYS = 7;
+const DEFAULT_SESSION_MS = SESSION_DAYS * 86400000;
 const MANAGER_ROLES = ['owner', 'head', 'supervisor'];
 const ALL_DEPT_ROLES = ['owner', 'auditor', 'itadmin'];
 
 const hashToken = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const sign = (u, sessionId) => jwt.sign({ id: u.id, sid: sessionId }, SECRET, { expiresIn: '15m' });
 
-async function newSession(user) {
+async function newSession(user, { maxAgeMs = DEFAULT_SESSION_MS } = {}) {
   const id = crypto.randomUUID();
   const refreshSecret = crypto.randomBytes(48).toString('base64url');
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
+  const expiresAt = new Date(Date.now() + maxAgeMs).toISOString();
   await db.prepare('INSERT INTO auth_sessions (id,user_id,refresh_hash,created_at,expires_at) VALUES (?,?,?,?,?)')
     .run(id, user.id, hashToken(refreshSecret), now(), expiresAt);
-  return { token: sign(user, id), refreshToken: `${id}.${refreshSecret}` };
+  return { token: sign(user, id), refreshToken: `${id}.${refreshSecret}`, maxAgeMs };
 }
 
 function parseRefreshToken(token) {
@@ -49,7 +50,7 @@ async function rotateRefreshToken(token) {
   const changed = await db.prepare(`UPDATE auth_sessions SET refresh_hash=?,last_used_at=?
     WHERE id=? AND refresh_hash=? AND revoked_at IS NULL`).run(nextHash, now(), session.id, session.refresh_hash);
   if (changed.changes !== 1) return null;
-  return { token: sign(user, session.id), refreshToken: `${session.id}.${refreshSecret}`, user };
+  return { token: sign(user, session.id), refreshToken: `${session.id}.${refreshSecret}`, user, maxAgeMs: Math.max(0, Date.parse(session.expires_at) - Date.now()) };
 }
 
 async function revokeRefreshToken(token) {
@@ -75,8 +76,8 @@ function readRefreshCookie(req) {
   return null;
 }
 
-function setRefreshCookie(res, token) {
-  const maxAge = SESSION_DAYS * 24 * 60 * 60;
+function setRefreshCookie(res, token, lifetimeMs = DEFAULT_SESSION_MS) {
+  const maxAge = Math.max(0, Math.floor(lifetimeMs / 1000));
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   res.setHeader('Set-Cookie', `${REFRESH_COOKIE}=${encodeURIComponent(token)}; Path=/api/auth; Max-Age=${maxAge}; HttpOnly; SameSite=Strict${secure}`);
 }

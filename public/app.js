@@ -9,8 +9,8 @@ const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [
 let refreshInFlight = null;
 
 const I18N = {
-  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password' },
-  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں' },
+  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
+  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -167,22 +167,66 @@ const showValue = (f, v) => {
 // ---------------------------------------------------------------- auth + boot
 function loginScreen() {
   document.body.dir = state.lang === 'ur' ? 'rtl' : 'ltr';
-  $('#app').innerHTML = `<div class="login-wrap"><form class="login-card" id="lf">
+  $('#app').innerHTML = `<div class="login-wrap"><div class="login-card">
     <h1>ECMS</h1><p>Enterprise Command &amp; Management System</p>
-    <label>${t('username')}</label><input name="u" autocomplete="username" autofocus required>
-    <label>${t('password')}</label><input name="p" type="password" autocomplete="current-password" required>
-    <div class="row" style="margin-top:16px"><button class="btn grow" type="submit">${t('login')}</button>
-    <button class="btn sec" type="button" id="lang">${state.lang === 'en' ? 'اردو' : 'English'}</button></div>
+    <div class="tabs"><button class="active" id="password-tab">${t('passwordLogin')}</button><button id="kiosk-tab">${t('kiosk')}</button></div>
+    <form id="lf"><label>${t('username')}</label><input name="u" autocomplete="username" autofocus required>
+      <label>${t('password')}</label><input name="p" type="password" autocomplete="current-password" required>
+      <div class="row" style="margin-top:16px"><button class="btn grow" type="submit">${t('login')}</button></div></form>
+    <form id="kiosk-login" hidden><label>${t('employeeId')}</label><div class="row"><input id="kiosk-user" class="grow" autocomplete="username" required><button class="btn sec" type="button" id="scan-id">📷 ${t('scanId')}</button></div>
+      <label>${t('pin')}</label><input id="kiosk-pin" type="password" inputmode="numeric" pattern="[0-9]{6,8}" maxlength="8" autocomplete="one-time-code" required>
+      <div class="pin-pad">${'1234567890'.split('').map((n) => `<button class="btn sec" type="button" data-pin="${n}">${n}</button>`).join('')}<button class="btn sec" type="button" data-pin="clear">⌫</button></div>
+      <button class="btn green big grow" type="submit">🪪 ${t('login')}</button></form>
+    <div class="row end" style="margin-top:14px"><button class="btn sec" type="button" id="lang">${state.lang === 'en' ? 'اردو' : 'English'}</button></div>
     <div class="demo"><b>Demo logins</b> (password <code>ecms123</code>, owner <code>owner123</code>):<br>
-    owner · tech.head · tech.sup · tech.elec · adm.sup · adm.garden · ssr.head · ssr.op1 · sec.head · acc.head</div></form></div>`;
+    owner · tech.head · tech.sup · tech.elec · adm.sup · adm.garden · ssr.head · ssr.op1 · sec.head · acc.head</div></div></div>`;
+  const passwordForm = $('#lf'); const kioskForm = $('#kiosk-login');
+  const setMode = (kiosk) => { passwordForm.hidden = kiosk; kioskForm.hidden = !kiosk; $('#password-tab').classList.toggle('active', !kiosk); $('#kiosk-tab').classList.toggle('active', kiosk); (kiosk ? $('#kiosk-user') : passwordForm.elements.u).focus(); };
+  $('#password-tab').onclick = () => setMode(false); $('#kiosk-tab').onclick = () => setMode(true);
+  $$('.pin-pad [data-pin]').forEach((button) => button.onclick = () => {
+    const input = $('#kiosk-pin');
+    if (button.dataset.pin === 'clear') input.value = input.value.slice(0, -1);
+    else if (input.value.length < 8) input.value += button.dataset.pin;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   $('#lang').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); loginScreen(); };
-  $('#lf').onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      const r = await api('POST', '/auth/login', { username: e.target.u.value, password: e.target.p.value });
-      state.token = r.token; sessionStorage.setItem('ecmsToken', r.token); await boot();
-    } catch (err) { toast(err.message, true); }
+  const doLogin = async (body) => {
+    try { const r = await api('POST', '/auth/login', body); state.token = r.token; sessionStorage.setItem('ecmsToken', r.token); await boot(); }
+    catch (err) { toast(err.message, true); }
   };
+  passwordForm.onsubmit = async (e) => {
+    e.preventDefault();
+    await doLogin({ username: e.target.u.value, password: e.target.p.value });
+  };
+  kioskForm.onsubmit = async (e) => { e.preventDefault(); await doLogin({ username: $('#kiosk-user').value.trim(), pin: $('#kiosk-pin').value }); };
+  $('#scan-id').onclick = guard(scanKioskId);
+}
+
+async function scanKioskId() {
+  if (!window.BarcodeDetector || !navigator.mediaDevices?.getUserMedia) throw new Error('QR scanning is unavailable; enter the employee ID manually');
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  const detector = new BarcodeDetector({ formats: ['qr_code'] });
+  let active = true; let frame = 0;
+  const stop = () => { active = false; cancelAnimationFrame(frame); stream.getTracks().forEach((track) => track.stop()); };
+  modal(t('scanId'), '<video id="qr-camera" autoplay playsinline style="width:100%;border-radius:10px"></video><p class="muted">QR text format: EMS:employee-id</p>', (body, close) => {
+    const video = $('#qr-camera', body); video.srcObject = stream;
+    const box = body.closest('.modal-bg');
+    box.addEventListener('mousedown', (event) => { if (event.target === box) stop(); });
+    $('.x', box).onclick = () => { stop(); close(); };
+    const scan = async () => {
+      if (!active) return;
+      try {
+        const codes = await detector.detect(video); const value = codes[0]?.rawValue?.trim();
+        if (value) {
+          const username = value.replace(/^EMS:/i, '').trim();
+          if (!/^[\w.-]{1,80}$/.test(username)) throw new Error('That QR code is not a valid EMS employee ID');
+          $('#kiosk-user').value = username; stop(); close(); $('#kiosk-pin').focus(); return;
+        }
+      } catch (error) { if (error.message.includes('valid EMS')) { stop(); close(); toast(error.message, true); return; } }
+      frame = requestAnimationFrame(scan);
+    };
+    video.onloadedmetadata = () => { video.play(); frame = requestAnimationFrame(scan); };
+  });
 }
 
 function logout() {
@@ -206,6 +250,19 @@ function changePasswordModal() {
       connectSocket();
       close();
       toast('Password changed. Other sessions were signed out.');
+    });
+  });
+}
+
+function kioskPinModal() {
+  modal(t('setKioskPin'), `<form id="kiosk-pin-form"><p class="muted">Use a private 6–8 digit PIN for the shared-device kiosk. Leave the PIN blank to remove it.</p>
+    <label>${t('password')}</label><input name="current" type="password" autocomplete="current-password" required>
+    <label>${t('pin')}</label><input name="pin" type="password" inputmode="numeric" pattern="([0-9]{6,8})?" maxlength="8" autocomplete="new-password">
+    <div class="row end" style="margin-top:14px"><button class="btn" type="submit">Save PIN</button></div></form>`, (body, close) => {
+    $('#kiosk-pin-form', body).onsubmit = guard(async (e) => {
+      e.preventDefault(); const form = e.target;
+      const result = await api('POST', '/auth/kiosk-pin', { current_password: form.elements.current.value, pin: form.elements.pin.value });
+      state.user.kiosk_pin_enabled = result.enabled; close(); toast(result.enabled ? 'Kiosk PIN saved' : 'Kiosk PIN removed');
     });
   });
 }
@@ -308,6 +365,7 @@ function layout() {
       <div class="spacer"></div>
       <a id="langbtn"><span>🌐</span>${state.lang === 'en' ? 'اردو' : 'English'}</a>
       <a id="pwchange"><span>🔑</span>${t('changePassword')}</a>
+      <a id="kiosk-pin"><span>🪪</span>${t('setKioskPin')}</a>
       <a id="logout"><span>🚪</span>${t('logout')}</a></nav>
     <div class="main"><div class="top">
       <button class="btn sec menu-btn" id="menu">☰</button>
@@ -317,6 +375,7 @@ function layout() {
       <div id="view"></div></div></div>`;
   $('#logout').onclick = logout;
   $('#pwchange').onclick = changePasswordModal;
+  $('#kiosk-pin').onclick = kioskPinModal;
   $('#langbtn').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); layout(); route(); };
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
@@ -486,7 +545,10 @@ async function taskModal(id, reload) {
   const mine = tk.assignee_id === state.user.id;
   const defs = state.config.taskFields;
   const can = (mgr || mine) && state.user.role !== 'auditor';
-  const show = (x) => `<li><span class="time">${dt(x.created_at)}</span> <b>${esc(x.type)}</b> ${x.to_status ? `→ <span class="pill ${x.to_status}">${STATUS[x.to_status]}</span>` : ''} ${esc(x.user_name || '')}${x.note ? `<div class="muted small">${esc(x.note)}</div>` : ''}</li>`;
+  const show = (x) => {
+    const proof = x.type === 'photo_proof' && x.note && x.note.match(/^photo-proof:([0-9a-f-]{36})$/i);
+    return `<li><span class="time">${dt(x.created_at)}</span> <b>${proof ? 'Photo proof' : esc(x.type)}</b> ${x.to_status ? `→ <span class="pill ${x.to_status}">${STATUS[x.to_status]}</span>` : ''} ${esc(x.user_name || '')}${proof ? `<div><button class="btn sec sm" data-proof="${proof[1]}">View photo</button></div>` : x.note ? `<div class="muted small">${esc(x.note)}</div>` : ''}</li>`;
+  };
   modal(esc(tk.title), `
     <div class="row"><span class="pill ${tk.status}">${STATUS[tk.status]}</span><span class="pill ${tk.priority}">${tk.priority}</span>${tk.trade_name ? `<span class="muted small">🔧 ${esc(tk.trade_name)}</span>` : ''}<span class="grow"></span><span class="muted small">Assigned to <b>${esc(tk.assignee_name)}</b> by ${esc(tk.assigner_name || '-')}</span></div>
     ${tk.description ? `<p>${esc(tk.description)}</p>` : ''}
@@ -502,13 +564,39 @@ async function taskModal(id, reload) {
       <div class="row" style="margin-top:10px"><input type="range" id="pr" min="0" max="100" step="5" value="${tk.progress}" class="grow"><b id="prv">${tk.progress}%</b><button class="btn sec sm" id="prs">Save progress</button></div>` : ''}
     ${mgr && tk.status === 'done' ? '<div class="row" style="margin-top:10px"><button class="btn sec" data-a="reopen">Reopen</button></div>' : ''}
     ${mgr && tk.status === 'review' ? '<div class="row" style="margin-top:10px"><button class="btn green" data-a="done">✔ Approve &amp; close</button><button class="btn sec" data-a="reopen">Send back</button></div>' : ''}
+    ${can ? '<h3>Photo proof</h3><form id="proof-form" class="row"><input id="proof-file" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required><button class="btn sec" type="submit">Add photo</button></form><div class="muted small">JPEG, PNG or WebP · up to 2 MB</div>' : ''}
     <h3>History</h3><ul class="tl">${tk.events.slice().reverse().map(show).join('')}</ul>`, (body, close) => {
     const tick = tk.status === 'in_progress' ? setInterval(() => { const el = $('#tspent', body); if (!el || !document.body.contains(el)) return clearInterval(tick); el.textContent = dur(Number(el.dataset.s) + (Date.now() - t0) / 1000); }, 1000) : null; const t0 = Date.now();
     body.onclick = guard(async (e) => {
+      const proof = e.target.closest('[data-proof]');
+      if (proof) {
+        const response = await fetch(`/api/tasks/${id}/proof/${proof.dataset.proof}`, { headers: { Authorization: `Bearer ${state.token}` } });
+        if (!response.ok) throw new Error('Could not load photo proof');
+        const url = URL.createObjectURL(await response.blob());
+        modal('Task photo proof', `<img src="${url}" alt="Task photo proof" style="max-width:100%;border-radius:10px">`, (content) => $('img', content).addEventListener('load', () => URL.revokeObjectURL(url), { once: true }));
+        return;
+      }
       const b = e.target.closest('[data-a]'); if (!b) return;
       const a = b.dataset.a; let extra = {};
       if (a === 'block') { const note = prompt('Why is this blocked? (required)'); if (!note) return; extra = { note }; }
       const result = await doAction(id, a, extra); if (tick) clearInterval(tick); close(); if (!result.queued) reload();
+    });
+    const proofForm = $('#proof-form', body);
+    if (proofForm) proofForm.onsubmit = guard(async (e) => {
+      e.preventDefault(); const file = $('#proof-file', body).files[0]; if (!file) return;
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Choose a JPEG, PNG or WebP photo');
+      let upload = file;
+      if (file.size > 2 * 1024 * 1024) {
+        if (!window.createImageBitmap) throw new Error('This photo is over 2 MB and cannot be compressed in this browser');
+        const bitmap = await createImageBitmap(file); const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement('canvas'); canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+        const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
+        upload = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.78));
+        if (!upload || upload.size > 2 * 1024 * 1024) throw new Error('Could not compress this photo below 2 MB');
+      }
+      const mime = upload.type || file.type;
+      const dataUrl = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Could not read the photo')); reader.readAsDataURL(upload); });
+      await api('POST', `/tasks/${id}/proof`, { mime, dataUrl }); close(); toast('Photo proof added'); reload();
     });
     const pr = $('#pr', body); if (pr) { pr.oninput = () => ($('#prv', body).textContent = pr.value + '%'); $('#prs', body).onclick = guard(async () => { const result = await doAction(id, 'progress', { progress: Number(pr.value) }); if (tick) clearInterval(tick); close(); if (!result.queued) reload(); }); }
   });
@@ -519,6 +607,7 @@ views.chat = async (root) => {
   const channels = await api('GET', '/channels');
   let cur = (channels.find((c) => c.department_id === state.deptId) || channels[0]);
   let msgs = []; let kindFilter = '';
+  let recorder = null; let voiceStream = null; let voiceChunks = [];
   const KIND_ICON = { discussion: '💬', task: '📌', query: '❓', notice: '📢', status: '📍', suggestion: '💡' };
   async function openChannel(ch) {
     cur = ch; msgs = await api('GET', `/channels/${ch.id}/messages${kindFilter ? '?kind=' + kindFilter : ''}`); draw(true);
@@ -526,9 +615,10 @@ views.chat = async (root) => {
   const mgrHere = () => (cur.department_id ? (state.user.role === 'owner' || (isMgr() && state.user.department_id === cur.department_id)) : ['owner', 'head'].includes(state.user.role));
   function msgHtml(m) {
     const mine = m.user_id === state.user.id;
+    const voice = /^voice-note:([0-9a-f-]{36})$/i.exec(m.body || '');
     return `<div class="msg k-${m.kind} ${mine ? 'mine' : ''}" data-id="${m.id}">
       <div><span class="who">${esc(m.user_name)}</span><span class="when">${KIND_ICON[m.kind]} ${m.kind} · ${dt(m.created_at)}${m.pending ? " · waiting to sync" : ""}</span></div>
-      <div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>
+      ${voice ? `<div>${m.pending ? '<span class="muted small">Voice note waiting to sync</span>' : `<button class="btn sec sm" data-voice="${voice[1]}">▶ Play voice note</button>`}</div>` : `<div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>`}
       ${m.task_id ? `<div class="small" style="margin-top:4px">📌 Task #${m.task_id}: <span class="pill ${m.task_status}">${STATUS[m.task_status] || ''}</span> ${m.task_progress ?? 0}%</div>` : ''}
       ${m.kind === 'notice' ? `<div class="row small" style="margin-top:4px"><span class="muted">👁 ${m.acks || 0} seen</span>${m.acked ? '<span class="muted">✓ You acknowledged</span>' : `<button class="btn sm" data-ack="${m.id}">Got it ✓</button>`}${m.user_id === state.user.id || mgrHere() ? `<button class="btn sec sm" data-who="${m.id}">Who?</button>` : ''}</div>` : ''}
       ${!m.task_id && ['query', 'discussion', 'suggestion', 'status'].includes(m.kind) && isMgr() ? `<div class="row end"><button class="btn sec sm" data-totask="${m.id}">→ Make task</button></div>` : ''}</div>`;
@@ -543,12 +633,36 @@ views.chat = async (root) => {
         ${state.user.role === 'auditor' ? '<div class="composer muted">Read-only (auditor)</div>' : `<form class="composer" id="cf">
           <div class="row"><select name="kind" class="inline"><option value="discussion">💬 Discussion</option><option value="query">❓ Query</option><option value="status">📍 Status update</option><option value="suggestion">💡 Suggestion</option>${mgrHere() ? '<option value="notice">📢 Notice</option>' : ''}${taskOk ? '<option value="task">📌 Assign task</option>' : ''}</select>
           <select name="assignee_id" class="inline" id="asg" style="display:none">${state.users.filter((u) => u.department_id === cur.department_id).map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></div>
-          <div class="row"><textarea name="body" dir="auto" class="grow" style="min-height:44px" placeholder="Type a message..." required></textarea><button class="btn" type="submit">Send</button></div></form>`}</div></div>`;
+          <div class="row"><textarea name="body" dir="auto" class="grow" style="min-height:44px" placeholder="Type a message..." required></textarea><button class="btn sec" type="button" id="voice-note">🎙 Voice note</button><button class="btn" type="submit">Send</button></div></form>`}</div></div>`;
     $$('[data-c]', root).forEach((a) => (a.onclick = guard(() => openChannel(channels.find((c) => c.id === Number(a.dataset.c))))));
     $('#kf', root).onchange = guard((e) => { kindFilter = e.target.value; return openChannel(cur); });
     const form = $('#cf', root);
     if (form) {
       form.elements.kind.onchange = () => ($('#asg', root).style.display = form.elements.kind.value === 'task' ? '' : 'none');
+      $('#voice-note', form).onclick = guard(async () => {
+        const button = $('#voice-note', form);
+        if (recorder && recorder.state === 'recording') { recorder.stop(); button.disabled = true; button.textContent = 'Saving…'; return; }
+        if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Voice recording is not supported in this browser');
+        voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true }); voiceChunks = [];
+        const preferred = ['audio/webm;codecs=opus', 'audio/mp4'].find((type) => MediaRecorder.isTypeSupported(type));
+        recorder = preferred ? new MediaRecorder(voiceStream, { mimeType: preferred }) : new MediaRecorder(voiceStream);
+        recorder.ondataavailable = (event) => { if (event.data.size) voiceChunks.push(event.data); };
+        recorder.onerror = () => { voiceStream?.getTracks().forEach((track) => track.stop()); voiceStream = null; toast('Voice recording failed', true); };
+        recorder.onstop = guard(async () => {
+          voiceStream?.getTracks().forEach((track) => track.stop()); voiceStream = null;
+          const blob = new Blob(voiceChunks, { type: recorder.mimeType || 'audio/webm' }); voiceChunks = [];
+          if (!blob.size) { button.disabled = false; button.textContent = '🎙 Voice note'; return; }
+          if (blob.size > 2 * 1024 * 1024) { button.disabled = false; button.textContent = '🎙 Voice note'; throw new Error('Voice note must be 2 MB or smaller'); }
+          const mime = blob.type.split(';')[0];
+          if (!['audio/webm', 'audio/mp4'].includes(mime)) { button.disabled = false; button.textContent = '🎙 Voice note'; throw new Error('This browser produced an unsupported audio format'); }
+          const dataUrl = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Could not read the recording')); reader.readAsDataURL(blob); });
+          const response = await api('POST', `/channels/${cur.id}/voice-notes`, { mime, dataUrl }, { queueable: true });
+          button.disabled = false; button.textContent = '🎙 Voice note';
+          if (response.queued) { msgs.push({ id: 'pending-' + response.idempotencyKey, user_id: state.user.id, user_name: state.user.full_name, kind: 'discussion', body: `voice-note:${response.idempotencyKey}`, created_at: new Date().toISOString(), pending: true }); draw(true); }
+          else await openChannel(cur);
+        });
+        recorder.start(); button.textContent = '⏹ Stop recording';
+      });
       form.onsubmit = guard(async (e) => {
         e.preventDefault();
         const payload = { kind: form.elements.kind.value, body: form.elements.body.value };
@@ -563,7 +677,13 @@ views.chat = async (root) => {
     }
     const box = $('#msgs', root); if (scroll) box.scrollTop = box.scrollHeight;
     box.onclick = guard(async (e) => {
-      const ack = e.target.closest('[data-ack]'); const who = e.target.closest('[data-who]'); const tt = e.target.closest('[data-totask]');
+      const voice = e.target.closest('[data-voice]'); const ack = e.target.closest('[data-ack]'); const who = e.target.closest('[data-who]'); const tt = e.target.closest('[data-totask]');
+      if (voice) {
+        const response = await fetch(`/api/channels/${cur.id}/voice-notes/${voice.dataset.voice}`, { headers: { Authorization: `Bearer ${state.token}` } });
+        if (!response.ok) throw new Error('Could not load voice note');
+        const url = URL.createObjectURL(await response.blob()); const audio = document.createElement('audio'); audio.controls = true; audio.autoplay = true; audio.src = url;
+        audio.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true }); voice.replaceWith(audio); return;
+      }
       if (ack) { await api('POST', `/messages/${ack.dataset.ack}/ack`); return openChannel(cur); }
       if (who) { const r = await api('GET', `/messages/${who.dataset.who}/acks`); modal('Notice acknowledgements', `<h3>✓ Seen (${r.seen.length})</h3>${r.seen.map((u) => esc(u.full_name)).join(', ') || '-'}<h3>⏳ Pending (${r.pending.length})</h3>${r.pending.map((u) => esc(u.full_name)).join(', ') || '-'}`); }
       if (tt) {

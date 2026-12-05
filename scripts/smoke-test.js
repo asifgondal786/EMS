@@ -2,6 +2,11 @@
 process.env.DB_FILE = ':memory:';
 process.env.DB_BACKEND = 'sqlite';
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const proofDir = path.join(os.tmpdir(), `ems-private-media-smoke-${process.pid}`);
+process.env.PRIVATE_MEDIA_DIR = proofDir;
 const { io } = require('socket.io-client');
 const { start } = require('../server');
 
@@ -9,7 +14,7 @@ let base; const tokens = {};
 async function api(method, url, body, who, extraHeaders = {}) {
   const res = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...(who ? { Authorization: 'Bearer ' + tokens[who] } : {}), ...extraHeaders }, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
-  return { status: res.status, data };
+  return { status: res.status, data, setCookie: res.headers.get('set-cookie') };
 }
 const ok = (name) => console.log('  PASS', name);
 
@@ -17,10 +22,20 @@ const ok = (name) => console.log('  PASS', name);
   const server = await start(0);
   base = `http://localhost:${server.address().port}`;
   try {
-    for (const [u, p] of [['owner', 'owner123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123']]) {
+    for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123']]) {
       const r = await api('POST', '/api/auth/login', { username: u, password: p });
       assert.equal(r.status, 200, 'login ' + u); tokens[u] = r.data.token;
     }
+    let kioskPin = await api('POST', '/api/auth/kiosk-pin', { current_password: 'ecms123', pin: '123456' }, 'tech.elec');
+    assert.equal(kioskPin.status, 200); assert.equal(kioskPin.data.enabled, true);
+    assert.equal((await api('POST', '/api/auth/login', { username: 'tech.elec', pin: '000000' })).status, 401);
+    kioskPin = await api('POST', '/api/auth/login', { username: 'tech.elec', pin: '123456' });
+    assert.equal(kioskPin.status, 200); tokens['tech.elec'] = kioskPin.data.token;
+    assert.match(kioskPin.setCookie, /Max-Age=28800/);
+    const kioskMe = await api('GET', '/api/me', null, 'tech.elec');
+    assert.equal(kioskMe.data.kiosk_pin_enabled, true); assert.equal(Object.hasOwn(kioskMe.data, 'kiosk_pin_hash'), false);
+    assert.equal((await api('POST', '/api/auth/kiosk-pin', { current_password: 'wrong', pin: '654321' }, 'tech.elec')).status, 400);
+    ok('kiosk PIN setup, invalid PIN rejection, login and hash privacy');
     assert.equal((await api('POST', '/api/auth/login', { username: 'owner', password: 'bad' })).status, 401); ok('login + wrong password rejected');
 
     const depts = (await api('GET', '/api/departments', null, 'owner')).data;
@@ -47,6 +62,17 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(r.status, 400); assert(/Job Card No/.test(r.data.error)); ok('required custom field enforced');
     r = await api('POST', '/api/tasks', { title: 'Replace breaker', department_id: tech.id, assignee_id: elec.id, priority: 'urgent', custom: { job_card_no: 'JC-77', location: 'Block B' } }, 'tech.sup');
     assert.equal(r.status, 201); const taskId = r.data.id; assert.equal(r.data.custom.job_card_no, 'JC-77'); ok('task created with custom fields');
+    const proofData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxioAAAAASUVORK5CYII=';
+    r = await api('POST', `/api/tasks/${taskId}/proof`, { mime: 'image/png', dataUrl: proofData }, 'tech.sup');
+    assert.equal(r.status, 201); const proofId = r.data.id;
+    let proofResponse = await fetch(base + `/api/tasks/${taskId}/proof/${proofId}`, { headers: { Authorization: 'Bearer ' + tokens['tech.elec'] } });
+    assert.equal(proofResponse.status, 200); assert.match(proofResponse.headers.get('content-type'), /image\/png/);
+    assert.equal((await api('GET', `/api/tasks/${taskId}/proof/${proofId}`, null, 'auditor')).status, 403);
+    assert.equal((await api('GET', `/api/tasks/${taskId}/proof/${proofId}`, null, 'ssr.op1')).status, 403);
+    assert.equal((await api('POST', `/api/tasks/${taskId}/proof`, { mime: 'image/png', dataUrl: 'data:image/png;base64,Zm9v' }, 'tech.elec')).status, 400);
+    r = await api('GET', `/api/tasks/${taskId}`, null, 'tech.elec');
+    assert(r.data.events.some((event) => event.type === 'photo_proof' && event.note === `photo-proof:${proofId}`));
+    ok('task photo proof upload, private retrieval, MIME validation and timeline event');
     await new Promise((x) => setTimeout(x, 200)); assert(events.length >= 1); ok('socket task:update received');
 
     // task lifecycle
@@ -65,6 +91,7 @@ const ok = (name) => console.log('  PASS', name);
     r = await api('POST', `/api/tasks/${taskId}/action`, { action: 'done' }, 'tech.elec'); assert.equal(r.data.status, 'review'); ok('worker "done" goes to review');
     r = await api('POST', `/api/tasks/${taskId}/action`, { action: 'done' }, 'tech.sup'); assert.equal(r.data.status, 'done'); ok('supervisor closes task');
     r = await api('GET', `/api/tasks/${taskId}`, null, 'tech.sup'); assert(r.data.events.length >= 6); ok('event timeline recorded (' + r.data.events.length + ' events)');
+    assert(r.data.events.some((event) => event.type === 'done' && event.user_name === 'Imran (Technical Supervisor)')); ok('supervisor action on worker task is attributed to supervisor');
 
     // live board
     r = await api('GET', `/api/live?dept=${tech.id}`, null, 'tech.sup'); assert(r.data.people.length >= 3); ok('live board');
@@ -74,6 +101,17 @@ const ok = (name) => console.log('  PASS', name);
     const chans = (await api('GET', '/api/channels', null, 'tech.sup')).data;
     const board = chans.find((c) => c.department_id === tech.id);
     assert.equal(chans.some((c) => c.department_id === ssr.id), false); ok('channels scoped to department');
+    const voiceKey = 'voice-note-replay-smoke-001';
+    const voiceData = 'data:audio/webm;base64,GkXfo4Q=';
+    const voiceFirst = await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: voiceData }, 'tech.elec', { 'Idempotency-Key': voiceKey });
+    const voiceReplay = await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: voiceData }, 'tech.elec', { 'Idempotency-Key': voiceKey });
+    assert.equal(voiceFirst.status, 201); assert.equal(voiceReplay.data.id, voiceFirst.data.id);
+    const voiceId = voiceFirst.data.body.slice('voice-note:'.length);
+    let voiceResponse = await fetch(base + `/api/channels/${board.id}/voice-notes/${voiceId}`, { headers: { Authorization: 'Bearer ' + tokens['tech.elec'] } });
+    assert.equal(voiceResponse.status, 200); assert.match(voiceResponse.headers.get('content-type'), /audio\/webm/);
+    assert.equal((await api('GET', `/api/channels/${board.id}/voice-notes/${voiceId}`, null, 'ssr.op1')).status, 403);
+    assert.equal((await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: 'data:audio/webm;base64,Zm9v' }, 'tech.elec')).status, 400);
+    ok('voice note upload, private department-scoped playback and idempotent replay');
     const chatBody = 'Offline queue replay smoke check';
     const chatKey = 'offline-chat-replay-smoke-001';
     const firstMessage = await api('POST', '/api/channels/' + board.id + '/messages', { kind: 'discussion', body: chatBody }, 'tech.elec', { 'Idempotency-Key': chatKey });
@@ -114,5 +152,5 @@ const ok = (name) => console.log('  PASS', name);
     console.log('\nALL TESTS PASSED');
     sock.close();
   } catch (e) { console.error('\nFAILED:', e.message); process.exitCode = 1; }
-  server.close(); setTimeout(() => process.exit(process.exitCode || 0), 100);
+  server.close(); await fs.promises.rm(proofDir, { recursive: true, force: true }); setTimeout(() => process.exit(process.exitCode || 0), 100);
 })();

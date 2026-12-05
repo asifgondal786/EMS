@@ -15,6 +15,11 @@ a { color: var(--blue); }
 .login-card h1 { margin: 0 0 4px; color: var(--navy); font-size: 28px; letter-spacing: 1px; }
 .login-card p { margin: 0 0 18px; color: var(--muted); }
 .demo { font-size: 12px; color: var(--muted); margin-top: 14px; line-height: 1.6; }
+.login-card[hidden], .login-card form[hidden], [hidden] { display: none !important; }
+.pin-pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 14px; }
+.pin-pad .btn { min-height: 52px; font-size: 20px; }
+.login-card .tabs button { flex: 1; min-height: 44px; }
+.login-card #kiosk-login > .btn { min-height: 52px; }
 
 /* layout */
 .shell { display: grid; grid-template-columns: 230px 1fr; min-height: 100vh; }
