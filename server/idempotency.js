@@ -28,7 +28,7 @@ function idempotent(handler) {
         await db.prepare('UPDATE mutation_receipts SET response=? WHERE id=? AND user_id=?')
           .run(JSON.stringify(result), key, req.user.id);
         return result;
-      });
+      })();
       return res.status(response.status).json(response.body);
     } catch (error) { return next(error); }
   };

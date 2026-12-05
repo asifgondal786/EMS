@@ -5,3 +5,4 @@ data
 reference
 docs
 *.log
+*.bak

@@ -6,8 +6,8 @@ const { io } = require('socket.io-client');
 const { start } = require('../server');
 
 let base; const tokens = {};
-async function api(method, url, body, who) {
-  const res = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...(who ? { Authorization: 'Bearer ' + tokens[who] } : {}) }, body: body ? JSON.stringify(body) : undefined });
+async function api(method, url, body, who, extraHeaders = {}) {
+  const res = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...(who ? { Authorization: 'Bearer ' + tokens[who] } : {}), ...extraHeaders }, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
   return { status: res.status, data };
 }
@@ -52,6 +52,12 @@ const ok = (name) => console.log('  PASS', name);
     // task lifecycle
     assert.equal((await api('POST', `/api/tasks/${taskId}/action`, { action: 'start' }, 'ssr.op1')).status, 403); ok('other department cannot act on task');
     r = await api('POST', `/api/tasks/${taskId}/action`, { action: 'start' }, 'tech.elec'); assert.equal(r.data.status, 'in_progress'); ok('start');
+    const actionKey = 'offline-task-replay-smoke-001';
+    const firstAction = await api('POST', '/api/tasks/' + taskId + '/action', { action: 'start' }, 'tech.elec', { 'Idempotency-Key': actionKey });
+    const replayAction = await api('POST', '/api/tasks/' + taskId + '/action', { action: 'start' }, 'tech.elec', { 'Idempotency-Key': actionKey });
+    assert.equal(firstAction.status, 200); assert.deepEqual(replayAction.data, firstAction.data);
+    let replayCheck = await api('GET', '/api/tasks/' + taskId, null, 'tech.elec');
+    assert.equal(replayCheck.data.events.filter((event) => event.type === 'start').length, 2); ok('task action replay is idempotent');
     r = await api('POST', `/api/tasks/${taskId}/action`, { action: 'progress', progress: 55 }, 'tech.elec'); assert.equal(r.data.progress, 55); ok('progress 55%');
     assert.equal((await api('POST', `/api/tasks/${taskId}/action`, { action: 'block' }, 'tech.elec')).status, 400); ok('block requires reason');
     r = await api('POST', `/api/tasks/${taskId}/action`, { action: 'block', note: 'Need breaker from store' }, 'tech.elec'); assert.equal(r.data.status, 'blocked'); ok('blocked with reason');
@@ -68,6 +74,13 @@ const ok = (name) => console.log('  PASS', name);
     const chans = (await api('GET', '/api/channels', null, 'tech.sup')).data;
     const board = chans.find((c) => c.department_id === tech.id);
     assert.equal(chans.some((c) => c.department_id === ssr.id), false); ok('channels scoped to department');
+    const chatBody = 'Offline queue replay smoke check';
+    const chatKey = 'offline-chat-replay-smoke-001';
+    const firstMessage = await api('POST', '/api/channels/' + board.id + '/messages', { kind: 'discussion', body: chatBody }, 'tech.elec', { 'Idempotency-Key': chatKey });
+    const replayMessage = await api('POST', '/api/channels/' + board.id + '/messages', { kind: 'discussion', body: chatBody }, 'tech.elec', { 'Idempotency-Key': chatKey });
+    assert.equal(firstMessage.status, 201); assert.equal(replayMessage.data.id, firstMessage.data.id);
+    const chatRows = await api('GET', '/api/channels/' + board.id + '/messages', null, 'tech.elec');
+    assert.equal(chatRows.data.filter((message) => message.body === chatBody).length, 1); ok('chat message replay is idempotent');
     r = await api('POST', `/api/channels/${board.id}/messages`, { kind: 'notice', body: 'Wear safety gear on site' }, 'tech.sup'); assert.equal(r.status, 201); const noticeId = r.data.id;
     assert.equal((await api('POST', `/api/channels/${board.id}/messages`, { kind: 'notice', body: 'x' }, 'tech.elec')).status, 403); ok('workers cannot post notices');
     r = await api('POST', `/api/messages/${noticeId}/ack`, null, 'tech.elec'); assert.equal(r.data.acks, 1); ok('notice acknowledged');
