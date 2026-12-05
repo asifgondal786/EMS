@@ -6,3 +6,4 @@ reference
 docs
 *.log
 *.bak
+server/*.bak
