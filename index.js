@@ -1,2 +1,7 @@
-// Vercel detects this root Express entrypoint. Vercel serves files under /public directly.
-module.exports = require('./server/index').app;
+// Export an explicit root Express app so Vercel routes every path, including nested
+// EMS API paths, through the shared server application.
+const express = require('express');
+const app = express();
+app.use(require('./server/index').app);
+
+module.exports = app;
