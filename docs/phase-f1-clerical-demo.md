@@ -11,4 +11,4 @@ Run locally with SQLite demo data:
 
 The SQLite adapter stores private PDFs under `uploads/private-documents/` by default. Supabase deployments use the private `ecms-clerical-documents` bucket and require server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Configure these before deploying this phase; do not put the service key in browser code.
 
-This slice deliberately defers OnlyOffice/Collabora editing and Phase F2 accounting workflows.
+This F1 slice deliberately uses browser-generated PDFs rather than OnlyOffice/Collabora editing. Accounts and payroll workflows are covered in [the Phase F2 demo](./phase-f2-accounts-payroll-demo.md).

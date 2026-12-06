@@ -14,6 +14,24 @@ const I18N = {
 };
 Object.assign(I18N.en, {
   clerical: 'Documents & Dispatch', documents: 'Documents', templates: 'Templates', dispatch: 'Diary / Dispatch',
+  accounts: 'Accounts & Payroll', chart: 'Chart of accounts', trialBalance: 'Trial balance',
+  accountingDocuments: 'Accounting documents', newAccountingDocument: 'New voucher / journal',
+  invoice: 'Invoice', receipt: 'Receipt', voucher: 'Voucher', journal: 'Journal',
+  accountCode: 'Account code', accountName: 'Account name', accountType: 'Account type',
+  asset: 'Asset', liability: 'Liability', equity: 'Equity', income: 'Income', expense: 'Expense',
+  debit: 'Debit (PKR)', credit: 'Credit (PKR)', counterparty: 'Party', memo: 'Narration', documentDate: 'Document date',
+  addLine: 'Add line', approved: 'Approved', returned: 'Returned', posted: 'Posted', draft: 'Draft', review: 'In review',
+  post: 'Post to ledger', reverse: 'Create reversal', closePeriod: 'Close period',
+  totalDebits: 'Total debits', totalCredits: 'Total credits', balanced: 'Balanced', notBalanced: 'Not balanced',
+  payroll: 'Payroll', payrollProfiles: 'Salary profiles', monthlySalary: 'Monthly salary (PKR)', payMonth: 'Pay month',
+  expenseAccount: 'Salary expense account', payableAccount: 'Salary payable account', deductionsAccount: 'Deductions account',
+  absenceSummary: 'Attendance & absences', scheduledDays: 'Scheduled', presentDays: 'Present', absenceDays: 'Absent',
+  approvedLeaveDays: 'Approved leave', allowance: 'Allowance (PKR)', deduction: 'Deduction (PKR)', netPay: 'Net pay (PKR)',
+  createPayrun: 'Create payrun', noChartAccounts: 'Create chart accounts before entering documents.',
+  noAccountingDocuments: 'No accounting documents yet.', noPayrollRuns: 'No payroll runs yet.',
+  closePeriodConfirm: 'Close this accounting period? It cannot be reopened.',
+  employee: 'Employee', department: 'Department', from: 'From', to: 'To', type: 'Type',
+  active: 'Active', archived: 'Archived', noData: 'No records yet.',
   newDocument: 'New document', newTemplate: 'Create template', referenceNo: 'Reference no.', subject: 'Subject',
   sender: 'From', recipient: 'To', direction: 'Direction', incoming: 'Incoming', outgoing: 'Outgoing',
   status: 'Status', assignedTo: 'Assigned to', dueDate: 'Due date', save: 'Save', cancel: 'Cancel',
@@ -30,6 +48,24 @@ Object.assign(I18N.en, {
 });
 Object.assign(I18N.ur, {
   clerical: 'دستاویزات و ڈاک', documents: 'دستاویزات', templates: 'نمونے', dispatch: 'ڈائری / ڈاک',
+  accounts: 'اکاؤنٹس و تنخواہیں', chart: 'اکاؤنٹس چارٹ', trialBalance: 'ٹرائل بیلنس',
+  accountingDocuments: 'مالی دستاویزات', newAccountingDocument: 'نیا واؤچر / جرنل',
+  invoice: 'انوائس', receipt: 'رسید', voucher: 'واؤچر', journal: 'جرنل',
+  accountCode: 'اکاؤنٹ کوڈ', accountName: 'اکاؤنٹ کا نام', accountType: 'اکاؤنٹ کی قسم',
+  asset: 'اثاثہ', liability: 'واجبات', equity: 'سرمایہ', income: 'آمدن', expense: 'خرچ',
+  debit: 'ڈیبٹ (PKR)', credit: 'کریڈٹ (PKR)', counterparty: 'پارٹی', memo: 'تفصیل', documentDate: 'دستاویز کی تاریخ',
+  addLine: 'لائن شامل کریں', approved: 'منظور شدہ', returned: 'واپس کیا گیا', posted: 'پوسٹ شدہ', draft: 'مسودہ', review: 'جائزے میں',
+  post: 'لیجر میں پوسٹ کریں', reverse: 'ریورسل بنائیں', closePeriod: 'مدت بند کریں',
+  totalDebits: 'کل ڈیبٹ', totalCredits: 'کل کریڈٹ', balanced: 'متوازن', notBalanced: 'غیر متوازن',
+  payroll: 'تنخواہ', payrollProfiles: 'تنخواہ پروفائل', monthlySalary: 'ماہانہ تنخواہ (PKR)', payMonth: 'تنخواہ کا مہینہ',
+  expenseAccount: 'تنخواہ خرچ اکاؤنٹ', payableAccount: 'قابلِ ادائیگی تنخواہ اکاؤنٹ', deductionsAccount: 'کٹوتی اکاؤنٹ',
+  absenceSummary: 'حاضری و غیر حاضری', scheduledDays: 'مقررہ دن', presentDays: 'حاضر', absenceDays: 'غیر حاضر',
+  approvedLeaveDays: 'منظور شدہ چھٹی', allowance: 'الاؤنس (PKR)', deduction: 'کٹوتی (PKR)', netPay: 'خالص تنخواہ (PKR)',
+  createPayrun: 'پے رن بنائیں', noChartAccounts: 'دستاویزات سے پہلے اکاؤنٹس چارٹ بنائیں۔',
+  noAccountingDocuments: 'ابھی مالی دستاویزات نہیں۔', noPayrollRuns: 'ابھی پے رن نہیں۔',
+  closePeriodConfirm: 'یہ اکاؤنٹنگ مدت بند کریں؟ اسے دوبارہ نہیں کھولا جا سکے گا۔',
+  employee: 'ملازم', department: 'شعبہ', from: 'سے', to: 'تک', type: 'قسم',
+  active: 'فعال', archived: 'غیر فعال', noData: 'کوئی ریکارڈ موجود نہیں۔',
   newDocument: 'نئی دستاویز', newTemplate: 'نمونہ بنائیں', referenceNo: 'حوالہ نمبر', subject: 'موضوع',
   sender: 'بھیجنے والا', recipient: 'وصول کنندہ', direction: 'قسم', incoming: 'موصولہ', outgoing: 'ارسال شدہ',
   status: 'حالت', assignedTo: 'ذمہ دار', dueDate: 'آخری تاریخ', save: 'محفوظ کریں', cancel: 'منسوخ',
@@ -440,6 +476,7 @@ function navItems() {
   items.push(['#/tickets', '🎫', t('tickets')]);
   items.push(['#/supply', '📦', t('supply')]);
   if (dept() && dept().code === 'CLER') items.push(['#/clerical', '📄', t('clerical')]);
+  if (dept() && dept().code === 'ACC') items.push(['#/accounts', '💰', t('accounts')]);
   items.push(['#/chat', '💬', t('chat')]);
   items.push(['#/attendance', '🕘', t('attendance')]);
   items.push(['#/roster', '📅', t('roster')]);
@@ -483,7 +520,7 @@ function layout() {
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
   const sel = $('#deptsel');
-  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|tickets|supply|clerical|chat|attendance|roster|leave|visitors|patrol|secops|fleet|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
+  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|tickets|supply|clerical|accounts|chat|attendance|roster|leave|visitors|patrol|secops|fleet|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
   refreshOfflineIndicator();
   refreshPanicBanner();
   $('#sync-status').onclick = () => syncOfflineQueue(true);
@@ -1860,6 +1897,310 @@ views.clerical = async (root) => {
     };
   }
   return load();
+};
+
+// ===== Accounts and payroll =====
+views.accounts = async (root) => {
+  if (dept()?.code !== 'ACC') {
+    root.innerHTML = `<div class="card">${esc(t('accounts'))} · No access</div>`;
+    return;
+  }
+  let tab = 'documents';
+  let chart = [];
+  let periods = [];
+  let documents = [];
+  let profiles = [];
+  let runs = [];
+  let selectedDocumentId = null;
+  let selectedRunId = null;
+  let selectedDocument = null;
+  let selectedRun = null;
+  let trialBalance = null;
+  let absences = [];
+  let month = localDate().slice(0, 7);
+  let dateFrom = `${month}-01`;
+  let dateTo = localDate();
+  const canManage = state.user.role === 'owner'
+    || (['head', 'supervisor'].includes(state.user.role) && Number(state.user.department_id) === Number(state.deptId));
+  const canWrite = state.user.role !== 'auditor' && state.user.role !== 'itadmin';
+  const money = (minor) => (Number(minor || 0) / 100).toFixed(2);
+  const accountOptions = (items, type, optional = false) => `${optional ? `<option value="">—</option>` : ''}${items.filter((account) => Number(account.active) && (!type || account.account_type === type)).map((account) => `<option value="${account.id}">${esc(account.code)} · ${esc(account.name)}</option>`).join('')}`;
+  const statusLabel = (status) => t(status) || status;
+
+  async function load() {
+    const [chartResult, periodResult, documentResult, profileResult, runResult, absenceResult] = await Promise.all([
+      api('GET', '/accounts/chart'),
+      api('GET', '/accounts/periods'),
+      api('GET', '/accounts/documents'),
+      api('GET', '/accounts/payroll/profiles'),
+      api('GET', '/accounts/payroll/runs'),
+      api('GET', `/accounts/payroll/absence-summary?month=${encodeURIComponent(month)}`),
+    ]);
+    chart = chartResult.rows;
+    periods = periodResult.rows;
+    documents = documentResult.rows;
+    profiles = profileResult.rows;
+    runs = runResult.rows;
+    absences = absenceResult.rows;
+    selectedDocument = selectedDocumentId ? await api('GET', `/accounts/documents/${selectedDocumentId}`) : null;
+    selectedRun = selectedRunId ? await api('GET', `/accounts/payroll/runs/${selectedRunId}`) : null;
+    draw();
+  }
+
+  function draw() {
+    root.innerHTML = `<div class="row clerical-heading"><h2 class="grow">${t('accounts')}</h2>
+      <div class="tabs">
+        <button class="${tab === 'documents' ? 'active' : ''}" data-accounts-tab="documents">${t('accountingDocuments')}</button>
+        <button class="${tab === 'chart' ? 'active' : ''}" data-accounts-tab="chart">${t('chart')}</button>
+        <button class="${tab === 'trial' ? 'active' : ''}" data-accounts-tab="trial">${t('trialBalance')}</button>
+        <button class="${tab === 'payroll' ? 'active' : ''}" data-accounts-tab="payroll">${t('payroll')}</button>
+      </div></div>`;
+
+    if (tab === 'chart') {
+      root.innerHTML += `${canManage ? `<div class="card clerical-card"><h3>${t('chart')}</h3>
+        <form id="account-chart-form" class="form-grid">
+          <label>${t('accountCode')}<input name="code" maxlength="40" required pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{1,39}"></label>
+          <label>${t('accountName')}<input name="name" maxlength="120" required></label>
+          <label>${t('accountType')}<select name="account_type">${['asset','liability','equity','income','expense'].map((type) => `<option value="${type}">${t(type)}</option>`).join('')}</select></label>
+          <button class="btn green">${t('create')}</button>
+        </form></div>` : ''}
+        <div class="tablewrap"><table><thead><tr><th>${t('accountCode')}</th><th>${t('accountName')}</th><th>${t('accountType')}</th><th>${t('status')}</th><th></th></tr></thead>
+        <tbody>${chart.map((account) => `<tr><td>${esc(account.code)}</td><td>${esc(account.name)}</td><td>${t(account.account_type)}</td><td>${Number(account.active) ? t('active') : t('archived')}</td>
+          <td>${canManage && Number(account.active) ? `<button class="btn amber sm" data-account-archive="${account.id}">${t('archive')}</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">${t('noData')}</td></tr>`}</tbody></table></div>`;
+      const chartForm = $('#account-chart-form', root);
+      if (chartForm) chartForm.onsubmit = guard(async (event) => {
+        event.preventDefault();
+        await api('POST', '/accounts/chart', Object.fromEntries(new FormData(chartForm)));
+        await load();
+      });
+      $$('[data-account-archive]', root).forEach((button) => {
+        button.onclick = guard(async () => {
+          const account = chart.find((entry) => Number(entry.id) === Number(button.dataset.accountArchive));
+          await api('PUT', `/accounts/chart/${button.dataset.accountArchive}`, { name: account.name, active: false });
+          await load();
+        });
+      });
+    } else if (tab === 'documents') {
+      root.innerHTML += `${canWrite ? `<div class="card clerical-card"><h3>${t('newAccountingDocument')}</h3>
+        ${chart.some((account) => Number(account.active)) ? `<form id="account-document-form" class="form-grid">
+          <label>${t('type')}<select name="doc_type">${['voucher','invoice','receipt','journal'].map((type) => `<option value="${type}">${t(type)}</option>`).join('')}</select></label>
+          <label>${t('referenceNo')}<input name="reference_no" maxlength="80" required></label>
+          <label>${t('documentDate')}<input name="document_date" type="date" value="${localDate()}" required></label>
+          <label>${t('dueDate')}<input name="due_date" type="date"></label>
+          <label>${t('counterparty')}<input name="counterparty" maxlength="160"></label>
+          <label>${t('memo')}<input name="memo" maxlength="2000"></label>
+          <div class="full"><h4>${t('accountingDocuments')}</h4><div id="account-document-lines">
+            ${[1, 2].map((index) => `<div class="finance-line" data-finance-line>
+              <select name="account_id" aria-label="${t('accountName')}">${accountOptions(chart, null)}</select>
+              <input name="description" maxlength="240" placeholder="${t('memo')}">
+              <input name="debit_amount" type="number" min="0" step="0.01" value="${index === 1 ? '0.00' : ''}" placeholder="${t('debit')}">
+              <input name="credit_amount" type="number" min="0" step="0.01" value="${index === 2 ? '0.00' : ''}" placeholder="${t('credit')}">
+            </div>`).join('')}</div>
+            <button type="button" class="btn sec sm" id="account-add-line">${t('addLine')}</button>
+          </div><button class="btn green">${t('create')}</button>
+        </form>` : `<p class="muted">${t('noChartAccounts')}</p>`}</div>` : ''}
+        <div class="grid cols clerical-document-list">${documents.map((document) => `<article class="card clerical-entry">
+          <div class="row"><b class="grow">${esc(document.reference_no)} · ${t(document.doc_type)}</b><span class="pill ${esc(document.status)}">${esc(statusLabel(document.status))}</span></div>
+          <div class="small muted">${esc(document.document_date)} · ${esc(document.creator_name || '')}</div>
+          <div class="row clerical-actions"><button class="btn sec sm" data-account-document="${document.id}">${t('view')}</button></div></article>`).join('') || `<div class="card muted">${t('noAccountingDocuments')}</div>`}</div>
+        ${selectedDocument ? `<article class="card clerical-document-detail">
+          <div class="row"><h3 class="grow">${esc(selectedDocument.reference_no)} · ${t(selectedDocument.doc_type)}</h3><span class="pill ${esc(selectedDocument.status)}">${esc(statusLabel(selectedDocument.status))}</span></div>
+          <div class="small muted">${esc(selectedDocument.document_date)} · ${esc(selectedDocument.counterparty || '—')} · ${esc(selectedDocument.memo || '')}</div>
+          <div class="tablewrap"><table><thead><tr><th>${t('accountName')}</th><th>${t('memo')}</th><th>${t('debit')}</th><th>${t('credit')}</th></tr></thead><tbody>
+            ${selectedDocument.lines.map((line) => `<tr><td>${esc(line.account_code)} · ${esc(line.account_name)}</td><td>${esc(line.description || '')}</td><td>${money(line.debit_minor)}</td><td>${money(line.credit_minor)}</td></tr>`).join('')}
+            <tr><th colspan="2">${t('totalDebits')} / ${t('totalCredits')}</th><th>${money(selectedDocument.totals.debits)}</th><th>${money(selectedDocument.totals.credits)}</th></tr>
+          </tbody></table></div>
+          <div class="row clerical-actions">
+            ${canWrite && ['draft','returned'].includes(selectedDocument.status) && (canManage || Number(selectedDocument.created_by) === Number(state.user.id)) ? `<button class="btn sec sm" id="account-submit">${t('submitReview')}</button>` : ''}
+            ${canManage && selectedDocument.status === 'review' && Number(selectedDocument.created_by) !== Number(state.user.id) ? `<button class="btn green sm" id="account-approve">${t('approve')}</button><button class="btn amber sm" id="account-return">${t('returnForChanges')}</button>` : ''}
+            ${canManage && selectedDocument.status === 'approved' ? `<button class="btn green sm" id="account-post">${t('post')}</button>` : ''}
+            ${canManage && selectedDocument.status === 'posted' && !selectedDocument.reversal_of && !selectedDocument.reversed_by ? `<button class="btn amber sm" id="account-reverse">${t('reverse')}</button>` : ''}
+          </div></article>` : ''}`;
+      const documentForm = $('#account-document-form', root);
+      if (documentForm) documentForm.onsubmit = guard(async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        const lines = $$('.finance-line', form).map((line) => ({
+          account_id: line.querySelector('[name="account_id"]').value,
+          description: line.querySelector('[name="description"]').value,
+          debit_amount: line.querySelector('[name="debit_amount"]').value || '0',
+          credit_amount: line.querySelector('[name="credit_amount"]').value || '0',
+        }));
+        const result = await api('POST', '/accounts/documents', {
+          doc_type: form.elements.doc_type.value,
+          reference_no: form.elements.reference_no.value,
+          document_date: form.elements.document_date.value,
+          due_date: form.elements.due_date.value || null,
+          counterparty: form.elements.counterparty.value,
+          memo: form.elements.memo.value,
+          lines,
+        });
+        selectedDocumentId = result.id;
+        await load();
+      });
+      $('#account-add-line', root)?.addEventListener('click', () => {
+        const lines = $('#account-document-lines', root);
+        const row = document.createElement('div');
+        row.className = 'finance-line';
+        row.dataset.financeLine = '';
+        row.innerHTML = `<select name="account_id" aria-label="${t('accountName')}">${accountOptions(chart, null)}</select>
+          <input name="description" maxlength="240" placeholder="${t('memo')}">
+          <input name="debit_amount" type="number" min="0" step="0.01" placeholder="${t('debit')}">
+          <input name="credit_amount" type="number" min="0" step="0.01" placeholder="${t('credit')}">`;
+        lines.appendChild(row);
+      });
+      $$('[data-account-document]', root).forEach((button) => {
+        button.onclick = guard(async () => { selectedDocumentId = Number(button.dataset.accountDocument); await load(); });
+      });
+      const documentAction = (id, action, payload = {}) => guard(async () => {
+        const result = await api('POST', `/accounts/documents/${id}/${action}`, payload);
+        if (action === 'reverse') selectedDocumentId = result.id;
+        await load();
+      });
+      $('#account-submit', root)?.addEventListener('click', documentAction(selectedDocumentId, 'submit'));
+      $('#account-approve', root)?.addEventListener('click', documentAction(selectedDocumentId, 'decision', { decision: 'approved' }));
+      $('#account-return', root)?.addEventListener('click', guard(async () => {
+        const note = window.prompt(t('reasonForReturn'));
+        if (note === null) return;
+        await api('POST', `/accounts/documents/${selectedDocumentId}/decision`, { decision: 'returned', note });
+        await load();
+      }));
+      $('#account-post', root)?.addEventListener('click', documentAction(selectedDocumentId, 'post'));
+      $('#account-reverse', root)?.addEventListener('click', guard(async () => {
+        const reference_no = window.prompt(t('referenceNo'));
+        if (reference_no === null || !reference_no.trim()) return;
+        const result = await api('POST', `/accounts/documents/${selectedDocumentId}/reverse`, { reference_no: reference_no.trim(), document_date: localDate() });
+        selectedDocumentId = result.id;
+        await load();
+      }));
+    } else if (tab === 'trial') {
+      root.innerHTML += `<div class="card clerical-card"><form id="trial-balance-form" class="row" style="flex-wrap:wrap">
+        <label>${t('from')}<input name="from" type="date" value="${esc(dateFrom)}" required></label>
+        <label>${t('to')}<input name="to" type="date" value="${esc(dateTo)}" required></label>
+        <button class="btn green">${t('view')}</button></form>
+        ${trialBalance ? `<div class="tablewrap"><table><thead><tr><th>${t('accountCode')}</th><th>${t('accountName')}</th><th>${t('debit')}</th><th>${t('credit')}</th></tr></thead><tbody>
+          ${trialBalance.rows.map((row) => `<tr><td>${esc(row.code)}</td><td>${esc(row.name)}</td><td>${money(row.debit_minor)}</td><td>${money(row.credit_minor)}</td></tr>`).join('')}
+          <tr><th colspan="2">${t('totalDebits')} / ${t('totalCredits')} · ${trialBalance.balanced ? t('balanced') : t('notBalanced')}</th><th>${money(trialBalance.totals.debit_minor)}</th><th>${money(trialBalance.totals.credit_minor)}</th></tr>
+        </tbody></table></div>` : ''}</div>
+        <div class="card"><h3>${t('period')}</h3><div class="tablewrap"><table><thead><tr><th>${t('from')}</th><th>${t('to')}</th><th>${t('status')}</th><th></th></tr></thead><tbody>
+          ${periods.map((period) => `<tr><td>${esc(period.starts_on)}</td><td>${esc(period.ends_on)}</td><td>${esc(statusLabel(period.status))}</td><td>${canManage && period.status === 'open' ? `<button class="btn amber sm" data-close-period="${period.id}">${t('closePeriod')}</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="4" class="muted">${t('noData')}</td></tr>`}
+        </tbody></table></div></div>`;
+      $('#trial-balance-form', root).onsubmit = guard(async (event) => {
+        event.preventDefault();
+        dateFrom = event.target.elements.from.value;
+        dateTo = event.target.elements.to.value;
+        trialBalance = await api('GET', `/accounts/trial-balance?from=${encodeURIComponent(dateFrom)}&to=${encodeURIComponent(dateTo)}`);
+        draw();
+      });
+      $$('[data-close-period]', root).forEach((button) => {
+        button.onclick = guard(async () => {
+          if (!window.confirm(t('closePeriodConfirm'))) return;
+          await api('POST', `/accounts/periods/${button.dataset.closePeriod}/close`, {});
+          await load();
+        });
+      });
+    } else {
+      root.innerHTML += `<div class="card clerical-card"><h3>${t('payrollProfiles')}</h3>
+        <div class="tablewrap"><table><thead><tr><th>${t('employee')}</th><th>${t('department')}</th><th>${t('monthlySalary')}</th><th></th></tr></thead><tbody>
+        ${profiles.map((profile) => `<tr><td>${esc(profile.full_name)}</td><td>${esc(profile.department_name)}</td><td>
+          ${canManage ? `<form class="row payroll-profile-form" data-profile-id="${profile.employee_id}"><input type="number" min="0.01" step="0.01" name="monthly_salary" value="${profile.monthly_salary_minor === null ? '' : money(profile.monthly_salary_minor)}" required><button class="btn sec sm">${t('save')}</button></form>` : (profile.monthly_salary_minor === null ? '—' : money(profile.monthly_salary_minor))}</td>
+          <td>${canManage && Number(profile.profile_active) ? `<button class="btn amber sm" data-profile-archive="${profile.employee_id}">${t('archive')}</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="4" class="muted">${t('noData')}</td></tr>`}
+        </tbody></table></div></div>
+        <div class="card clerical-card"><h3>${t('createPayrun')}</h3><form id="payroll-run-form" class="form-grid">
+          <label>${t('payMonth')}<input name="month" type="month" value="${esc(month)}" required></label>
+          <label>${t('expenseAccount')}<select name="expense_account_id" required>${accountOptions(chart, 'expense')}</select></label>
+          <label>${t('payableAccount')}<select name="payable_account_id" required>${accountOptions(chart, 'liability')}</select></label>
+          <label>${t('deductionsAccount')}<select name="deductions_account_id">${accountOptions(chart, null, true)}</select></label>
+          <button class="btn green" ${canWrite ? '' : 'disabled'}>${t('createPayrun')}</button>
+        </form></div>
+        <div class="grid cols clerical-document-list">${runs.map((run) => `<article class="card clerical-entry">
+          <div class="row"><b class="grow">${esc(run.reference_no)} · ${esc(run.starts_on)}</b><span class="pill ${esc(run.status)}">${esc(statusLabel(run.status))}</span></div>
+          <div class="small muted">${esc(run.creator_name || '')} · ${run.employee_count} · ${t('netPay')}: ${money(run.net_minor)}</div>
+          <button class="btn sec sm clerical-actions" data-payroll-run="${run.id}">${t('view')}</button></article>`).join('') || `<div class="card muted">${t('noPayrollRuns')}</div>`}</div>
+        ${selectedRun ? `<article class="card clerical-document-detail"><div class="row"><h3 class="grow">${esc(selectedRun.reference_no)} · ${esc(selectedRun.pay_month)}</h3><span class="pill ${esc(selectedRun.status)}">${esc(statusLabel(selectedRun.status))}</span></div>
+          <div class="small muted">${t('netPay')}: ${money(selectedRun.totals.net_minor)} · ${t('absenceDays')}: ${selectedRun.totals.absence_days}</div>
+          <div class="row clerical-actions">
+            ${canWrite && ['draft','returned'].includes(selectedRun.status) && (canManage || Number(selectedRun.created_by) === Number(state.user.id)) ? `<button class="btn sec sm" id="payroll-submit">${t('submitReview')}</button>` : ''}
+            ${canManage && selectedRun.status === 'review' && Number(selectedRun.created_by) !== Number(state.user.id) ? `<button class="btn green sm" id="payroll-approve">${t('approve')}</button><button class="btn amber sm" id="payroll-return">${t('returnForChanges')}</button>` : ''}
+            ${canManage && selectedRun.status === 'approved' ? `<button class="btn green sm" id="payroll-post">${t('post')}</button>` : ''}
+          </div>
+          <div class="tablewrap"><table><thead><tr><th>${t('employee')}</th><th>${t('department')}</th><th>${t('scheduledDays')}</th><th>${t('presentDays')}</th><th>${t('absenceDays')}</th><th>${t('monthlySalary')}</th><th>${t('allowance')}</th><th>${t('deduction')}</th><th>${t('netPay')}</th></tr></thead><tbody>
+          ${selectedRun.items.map((item) => `<tr><td>${esc(item.employee_name)}</td><td>${esc(profiles.find((profile) => Number(profile.employee_id) === Number(item.employee_id))?.department_name || '')}</td><td>${item.scheduled_days}</td><td>${item.present_days}</td><td>${item.absence_days}</td><td>${money(item.monthly_salary_minor)}</td>
+            ${canWrite && ['draft','returned'].includes(selectedRun.status) && (canManage || Number(selectedRun.created_by) === Number(state.user.id)) ? `<td colspan="4"><form class="row payroll-item-form" data-payroll-employee="${item.employee_id}"><input type="number" min="0" step="0.01" name="allowance_amount" value="${money(item.allowance_minor)}" aria-label="${t('allowance')}"><input type="number" min="0" step="0.01" name="deduction_amount" value="${money(item.deduction_minor)}" aria-label="${t('deduction')}"><input name="adjustment_note" maxlength="500" value="${esc(item.adjustment_note || '')}" placeholder="${t('memo')}"><span>${money(item.net_minor)}</span><button class="btn sec sm">${t('save')}</button></form></td>` : `<td>${money(item.allowance_minor)}</td><td>${money(item.deduction_minor)}</td><td colspan="2">${money(item.net_minor)}</td>`}</tr>`).join('')}
+          </tbody></table></div></article>` : ''}
+        <div class="card"><h3>${t('absenceSummary')} · ${esc(month)}</h3><form id="absence-month-form" class="row"><label>${t('payMonth')}<input name="month" type="month" value="${esc(month)}" required></label><button class="btn sec sm">${t('view')}</button></form>
+          <div class="tablewrap"><table><thead><tr><th>${t('employee')}</th><th>${t('department')}</th><th>${t('scheduledDays')}</th><th>${t('presentDays')}</th><th>${t('absenceDays')}</th><th>${t('approvedLeaveDays')}</th></tr></thead><tbody>
+          ${absences.map((item) => `<tr><td>${esc(item.employee_name)}</td><td>${esc(item.department_name)}</td><td>${item.scheduled_days}</td><td>${item.present_days}</td><td>${item.absence_days}</td><td>${item.approved_leave_days}</td></tr>`).join('') || `<tr><td colspan="6" class="muted">${t('noData')}</td></tr>`}
+          </tbody></table></div></div>`;
+      $$('.payroll-profile-form', root).forEach((form) => {
+        form.onsubmit = guard(async (event) => {
+          event.preventDefault();
+          await api('PUT', `/accounts/payroll/profiles/${form.dataset.profileId}`, { monthly_salary: form.elements.monthly_salary.value });
+          await load();
+        });
+      });
+      $$('[data-profile-archive]', root).forEach((button) => {
+        button.onclick = guard(async () => {
+          await api('POST', `/accounts/payroll/profiles/${button.dataset.profileArchive}/archive`, {});
+          await load();
+        });
+      });
+      $('#payroll-run-form', root).onsubmit = guard(async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        month = form.elements.month.value;
+        const run = await api('POST', '/accounts/payroll/runs', {
+          month,
+          expense_account_id: form.elements.expense_account_id.value,
+          payable_account_id: form.elements.payable_account_id.value,
+          deductions_account_id: form.elements.deductions_account_id.value || null,
+        });
+        selectedRunId = run.id;
+        await load();
+      });
+      $('#absence-month-form', root).onsubmit = guard(async (event) => {
+        event.preventDefault();
+        month = event.target.elements.month.value;
+        await load();
+      });
+      $$('[data-payroll-run]', root).forEach((button) => {
+        button.onclick = guard(async () => { selectedRunId = Number(button.dataset.payrollRun); await load(); });
+      });
+      $$('.payroll-item-form', root).forEach((form) => {
+        form.onsubmit = guard(async (event) => {
+          event.preventDefault();
+          await api('PUT', `/accounts/payroll/runs/${selectedRunId}/items/${form.dataset.payrollEmployee}`, {
+            allowance_amount: form.elements.allowance_amount.value,
+            deduction_amount: form.elements.deduction_amount.value,
+            adjustment_note: form.elements.adjustment_note.value,
+          });
+          await load();
+        });
+      });
+      const payrollAction = (action, payload = {}) => guard(async () => {
+        await api('POST', `/accounts/payroll/runs/${selectedRunId}/${action}`, payload);
+        await load();
+      });
+      $('#payroll-submit', root)?.addEventListener('click', payrollAction('submit'));
+      $('#payroll-approve', root)?.addEventListener('click', payrollAction('decision', { decision: 'approved' }));
+      $('#payroll-return', root)?.addEventListener('click', guard(async () => {
+        const note = window.prompt(t('reasonForReturn'));
+        if (note === null) return;
+        await api('POST', `/accounts/payroll/runs/${selectedRunId}/decision`, { decision: 'returned', note });
+        await load();
+      }));
+      $('#payroll-post', root)?.addEventListener('click', payrollAction('post'));
+    }
+
+    $$('[data-accounts-tab]', root).forEach((button) => {
+      button.onclick = () => { tab = button.dataset.accountsTab; draw(); };
+    });
+  }
+
+  state.onEvent = (event) => {
+    if (event === 'accounts:update') guard(load)();
+  };
+  await load();
 };
 
 // ===== Setup: custom fields, record types, trades, employees =====

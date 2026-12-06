@@ -26,7 +26,7 @@ const ok = (name) => console.log('  PASS', name);
   const server = await start(0);
   base = `http://localhost:${server.address().port}`;
   try {
-    for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['cler.head', 'ecms123'], ['clerk1', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['tech.plumb', 'ecms123'], ['sec.head', 'ecms123'], ['sec.guard1', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123'], ['sup.head', 'ecms123'], ['store1', 'ecms123'], ['veh.head', 'ecms123'], ['driver1', 'ecms123']]) {
+    for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['itadmin', 'ecms123'], ['cler.head', 'ecms123'], ['clerk1', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['tech.plumb', 'ecms123'], ['sec.head', 'ecms123'], ['sec.guard1', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123'], ['acct1', 'ecms123'], ['sup.head', 'ecms123'], ['store1', 'ecms123'], ['veh.head', 'ecms123'], ['driver1', 'ecms123']]) {
       const r = await api('POST', '/api/auth/login', { username: u, password: p });
       assert.equal(r.status, 200, 'login ' + u); tokens[u] = r.data.token;
     }
@@ -480,6 +480,138 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(r.status, 200); assert.equal(r.data.status, 'in_progress');
     assert.equal((await api('GET', '/api/clerical/dispatch', null, 'tech.head')).status, 403);
     ok('Clerical diary/dispatch validation, assignment, status permissions and department isolation');
+
+    // Phase F2: Accounts, double-entry documents, period controls, and payroll.
+    const accountsDept = depts.find((department) => department.code === 'ACC');
+    assert.equal((await api('GET', '/api/accounts/chart', null, 'tech.head')).status, 403);
+    assert.equal((await api('GET', '/api/accounts/payroll/profiles', null, 'itadmin')).status, 403);
+    assert.equal((await api('POST', '/api/accounts/chart', { code: 'CASH', name: 'Cash', account_type: 'asset' }, 'auditor')).status, 403);
+    assert.equal((await api('POST', '/api/accounts/chart', { code: 'CASH', name: 'Cash', account_type: 'asset' }, 'acct1')).status, 403);
+    assert.equal((await api('GET', '/api/accounts/payroll/profiles', null, 'auditor')).status, 200);
+    const chartEntries = {};
+    for (const [code, name, account_type] of [
+      ['CASH', 'Cash', 'asset'],
+      ['PAYABLE', 'Salaries payable', 'liability'],
+      ['SALARY', 'Salary expense', 'expense'],
+      ['DEDUCTIONS', 'Payroll deductions', 'liability'],
+    ]) {
+      r = await api('POST', '/api/accounts/chart', { code, name, account_type }, 'acc.head');
+      assert.equal(r.status, 201); chartEntries[code] = r.data;
+    }
+    assert.equal((await api('POST', '/api/accounts/chart', { code: 'CASH', name: 'Duplicate cash', account_type: 'asset' }, 'acc.head')).status, 409);
+
+    const december = '2026-12';
+    const balancedLines = [
+      { account_id: chartEntries.SALARY.id, description: 'Monthly expense', debit_amount: '1200.00', credit_amount: '0' },
+      { account_id: chartEntries.PAYABLE.id, description: 'Payable', debit_amount: '0', credit_amount: '1200.00' },
+    ];
+    r = await api('POST', '/api/accounts/documents', {
+      doc_type: 'journal', reference_no: 'JRN-2026-12-001', document_date: '2026-12-20',
+      counterparty: 'Payroll test', memo: 'Balanced journal', lines: balancedLines,
+    }, 'acct1');
+    assert.equal(r.status, 201); const journalId = r.data.id;
+    assert.equal((await api('GET', `/api/accounts/documents/${journalId}`, null, 'tech.head')).status, 403);
+    assert.equal((await api('GET', `/api/accounts/documents/${journalId}`, null, 'auditor')).status, 200);
+    assert.equal((await api('POST', `/api/accounts/documents/${journalId}/decision`, { decision: 'approved' }, 'acct1')).status, 403);
+    let balance = await api('GET', '/api/accounts/trial-balance?from=2026-12-01&to=2026-12-31', null, 'acc.head');
+    assert.equal(balance.status, 200);
+    assert.equal(balance.data.totals.debit_minor, 0); assert.equal(balance.data.totals.credit_minor, 0);
+    assert.equal((await api('POST', `/api/accounts/documents/${journalId}/submit`, {}, 'acct1')).status, 200);
+    assert.equal((await api('POST', `/api/accounts/documents/${journalId}/decision`, { decision: 'approved' }, 'acct1')).status, 403);
+    assert.equal((await api('POST', `/api/accounts/documents/${journalId}/decision`, { decision: 'approved' }, 'acc.head')).status, 200);
+    r = await api('POST', `/api/accounts/documents/${journalId}/post`, {}, 'acc.head');
+    assert.equal(r.status, 200); assert.equal(r.data.status, 'posted');
+    balance = await api('GET', '/api/accounts/trial-balance?from=2026-12-01&to=2026-12-31', null, 'acc.head');
+    assert.equal(balance.data.totals.debit_minor, 120000); assert.equal(balance.data.totals.credit_minor, 120000);
+    r = await api('POST', `/api/accounts/documents/${journalId}/reverse`, { reference_no: 'REV-2026-12-001', document_date: '2026-12-21' }, 'acc.head');
+    assert.equal(r.status, 201); const reversalId = r.data.id;
+    assert.equal(r.data.reversal_of, journalId);
+    assert.equal((await api('GET', `/api/accounts/documents/${journalId}`, null, 'acc.head')).data.reversal_of, null);
+    assert.equal((await api('POST', `/api/accounts/documents/${journalId}/reverse`, { reference_no: 'REV-2026-12-002', document_date: '2026-12-21' }, 'acc.head')).status, 409);
+    assert.equal((await api('POST', `/api/accounts/documents/${reversalId}/submit`, {}, 'acc.head')).status, 200);
+    assert.equal((await api('POST', `/api/accounts/documents/${reversalId}/decision`, { decision: 'approved' }, 'owner')).status, 200);
+    assert.equal((await api('POST', `/api/accounts/documents/${reversalId}/post`, {}, 'owner')).status, 200);
+    const reversedJournal = await api('GET', `/api/accounts/documents/${journalId}`, null, 'acc.head');
+    assert.equal(reversedJournal.data.reversed_by, reversalId);
+
+    r = await api('POST', '/api/accounts/documents', {
+      doc_type: 'voucher', reference_no: 'VCH-2027-001', document_date: '2027-01-15',
+      lines: [
+        { account_id: chartEntries.SALARY.id, debit_amount: '100.00', credit_amount: '0' },
+        { account_id: chartEntries.PAYABLE.id, debit_amount: '0', credit_amount: '50.00' },
+      ],
+    }, 'acct1');
+    assert.equal(r.status, 201);
+    assert.equal((await api('POST', `/api/accounts/documents/${r.data.id}/submit`, {}, 'acct1')).status, 400);
+    r = await api('POST', '/api/accounts/documents', {
+      doc_type: 'journal', reference_no: 'JRN-MAKER-2027-001', document_date: '2027-02-15',
+      lines: balancedLines,
+    }, 'acc.head');
+    assert.equal(r.status, 201);
+    assert.equal((await api('POST', `/api/accounts/documents/${r.data.id}/submit`, {}, 'acc.head')).status, 200);
+    assert.equal((await api('POST', `/api/accounts/documents/${r.data.id}/decision`, { decision: 'approved' }, 'acc.head')).status, 403);
+
+    const acctUser = (await api('GET', `/api/users?dept=${accountsDept.id}`, null, 'acc.head')).data.find((user) => user.username === 'acct1');
+    assert(acctUser);
+    assert.equal((await api('PUT', `/api/accounts/payroll/profiles/${acctUser.id}`, { monthly_salary: '2000.00' }, 'acc.head')).status, 200);
+    assert.equal((await api('PUT', `/api/accounts/payroll/profiles/${elec.id}`, { monthly_salary: '1500.00' }, 'acc.head')).status, 200);
+    assert.equal((await api('PUT', `/api/accounts/payroll/profiles/${elec.id}`, { monthly_salary: '0' }, 'acc.head')).status, 400);
+    const payrollMonthDate = new Date();
+    payrollMonthDate.setDate(1);
+    payrollMonthDate.setMonth(payrollMonthDate.getMonth() - 1);
+    const payrollMonth = `${payrollMonthDate.getFullYear()}-${String(payrollMonthDate.getMonth() + 1).padStart(2, '0')}`;
+    const leaveDate = `${payrollMonth}-03`;
+    const absenceDate = `${payrollMonth}-04`;
+    const approvedPayrollLeave = await api('POST', '/api/leave', {
+      leave_type: 'annual', starts_on: leaveDate, ends_on: leaveDate, reason: 'Payroll absence test',
+    }, 'tech.elec');
+    assert.equal(approvedPayrollLeave.status, 201);
+    assert.equal((await api('POST', `/api/leave/${approvedPayrollLeave.data.id}/decision`, { decision: 'approved' }, 'tech.sup')).status, 200);
+    const absenceBefore = await api('GET', `/api/accounts/payroll/absence-summary?month=${payrollMonth}`, null, 'acc.head');
+    const priorEmployeeAbsence = absenceBefore.data.rows.find((row) => row.employee_id === elec.id);
+    assert.equal((await api('POST', '/api/roster', { user_id: elec.id, shift_id: shiftId, shift_date: leaveDate, post: 'Finance coverage' }, 'tech.sup')).status, 201);
+    assert.equal((await api('POST', '/api/roster', { user_id: elec.id, shift_id: shiftId, shift_date: absenceDate, post: 'Finance coverage' }, 'tech.sup')).status, 201);
+    const absence = await api('GET', `/api/accounts/payroll/absence-summary?month=${payrollMonth}`, null, 'acc.head');
+    const employeeAbsence = absence.data.rows.find((row) => row.employee_id === elec.id);
+    assert.equal(employeeAbsence.approved_leave_days, priorEmployeeAbsence.approved_leave_days + 1);
+    assert.equal(employeeAbsence.absence_days, priorEmployeeAbsence.absence_days + 1);
+    assert.equal(employeeAbsence.scheduled_days, priorEmployeeAbsence.scheduled_days + 1);
+    r = await api('POST', '/api/accounts/payroll/runs', {
+      month: payrollMonth, expense_account_id: chartEntries.SALARY.id,
+      payable_account_id: chartEntries.PAYABLE.id, deductions_account_id: chartEntries.DEDUCTIONS.id,
+    }, 'acct1');
+    assert.equal(r.status, 201); const payrunId = r.data.id;
+    assert.equal(r.data.items.find((item) => item.employee_id === elec.id).net_minor, 150000);
+    assert.equal(r.data.items.find((item) => item.employee_id === elec.id).absence_days, employeeAbsence.absence_days);
+    assert.equal((await api('POST', '/api/accounts/payroll/runs', {
+      month: payrollMonth, expense_account_id: chartEntries.SALARY.id,
+      payable_account_id: chartEntries.PAYABLE.id,
+    }, 'acct1')).status, 409);
+    assert.equal((await api('PUT', `/api/accounts/payroll/runs/${payrunId}/items/${elec.id}`, {
+      allowance_amount: '100.00', deduction_amount: '50.00', adjustment_note: 'Approved manual adjustment',
+    }, 'acct1')).status, 200);
+    r = await api('GET', `/api/accounts/payroll/runs/${payrunId}`, null, 'acct1');
+    assert.equal(r.data.items.find((item) => item.employee_id === elec.id).net_minor, 155000);
+    assert.equal((await api('PUT', `/api/accounts/payroll/runs/${payrunId}/items/${elec.id}`, {
+      allowance_amount: '0', deduction_amount: '5000',
+    }, 'acct1')).status, 400);
+    assert.equal((await api('POST', `/api/accounts/payroll/runs/${payrunId}/submit`, {}, 'acct1')).status, 200);
+    assert.equal((await api('POST', `/api/accounts/payroll/runs/${payrunId}/decision`, { decision: 'approved' }, 'acct1')).status, 403);
+    assert.equal((await api('POST', `/api/accounts/payroll/runs/${payrunId}/decision`, { decision: 'approved' }, 'acc.head')).status, 200);
+    r = await api('POST', `/api/accounts/payroll/runs/${payrunId}/post`, {}, 'acc.head');
+    assert.equal(r.status, 200); assert.equal(r.data.status, 'posted');
+    const payrollLedger = await api('GET', `/api/accounts/documents/${r.data.accounting_document_id}`, null, 'acc.head');
+    assert.equal(payrollLedger.data.doc_type, 'payroll');
+    assert.equal(payrollLedger.data.totals.debits, payrollLedger.data.totals.credits);
+    assert.equal((await api('GET', `/api/accounts/payroll/runs/${payrunId}`, null, 'tech.head')).status, 403);
+
+    const decemberPeriod = (await api('GET', '/api/accounts/periods', null, 'acc.head')).data.rows.find((period) => period.starts_on === '2026-12-01');
+    assert(decemberPeriod);
+    assert.equal((await api('POST', `/api/accounts/periods/${decemberPeriod.id}/close`, {}, 'acc.head')).status, 200);
+    assert.equal((await api('POST', '/api/accounts/documents', {
+      doc_type: 'journal', reference_no: 'JRN-CLOSED-001', document_date: '2026-12-22', lines: balancedLines,
+    }, 'acct1')).status, 409);
+    ok('Accounts double-entry, authorization, maker-checker, posted-only trial balance, reversals, payroll absences/adjustments and closed periods');
 
     console.log('\nALL TESTS PASSED');
     sock.close();

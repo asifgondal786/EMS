@@ -22,6 +22,8 @@ const idTables = new Set([
   'supply_items', 'supply_indents', 'supply_ledger', 'supply_stock_takes',
   'vehicles', 'vehicle_positions', 'vehicle_geofences', 'vehicle_trips', 'vehicle_maintenance', 'audit_log',
   'clerical_templates', 'clerical_documents', 'clerical_document_versions', 'clerical_document_events', 'clerical_dispatch',
+  'chart_of_accounts', 'accounting_periods', 'accounting_documents', 'accounting_document_lines',
+  'payroll_profiles', 'payroll_runs', 'payroll_run_items',
 ]);
 
 function prepareSql(sql) {

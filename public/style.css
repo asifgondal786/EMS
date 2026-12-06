@@ -173,6 +173,10 @@ body[dir="rtl"] .tl li { padding: 4px 14px 10px 0; }
 .clerical-events { padding-inline-start: 20px; font-size: 13px; }
 .clerical-dispatch-update select { width: auto; max-width: 170px; }
 .clerical-document-list, .clerical-dispatch-list, .clerical-template-list { margin: 12px 0; }
+.finance-line { display: grid; grid-template-columns: minmax(120px, 1.2fr) minmax(120px, 1fr) repeat(2, minmax(90px, .7fr)); gap: 8px; margin: 8px 0; }
+.finance-line > * { min-width: 0; }
+.payroll-profile-form { flex-wrap: nowrap; }
+.payroll-profile-form input { width: 120px; }
 @media (max-width: 650px) { .sync-status { max-width: 125px; overflow: hidden; text-overflow: ellipsis; } }
 @media (max-width: 420px) {
   .clerical-heading .tabs { width: 100%; }
@@ -180,4 +184,7 @@ body[dir="rtl"] .tl li { padding: 4px 14px 10px 0; }
   .clerical-actions { align-items: stretch; }
   .clerical-actions .btn { flex: 1 1 auto; }
   .clerical-preview { padding: 9px; font-size: 14px; }
+  .finance-line { grid-template-columns: 1fr 1fr; }
+  .finance-line select, .finance-line [name="description"] { grid-column: 1 / -1; }
+  .payroll-profile-form { flex-wrap: wrap; }
 }

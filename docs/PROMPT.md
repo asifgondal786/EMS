@@ -44,9 +44,7 @@ SSR: camera health check (ping/HTTP status of stream URL every N minutes, auto-m
 telephone exchange: extension directory search, call-log import (CSV from PBX / CDR), optional integration with Asterisk/FreePBX AMI or CDR database for live call status, call statistics per extension/day.
 **Phase E - Supply & Vehicular:** item master, indent -> approval -> issue, GRN, stock ledger with running balance, reorder alerts, stock-take;
 vehicles: Traccar integration (device positions -> live Leaflet/OpenStreetMap map, trail replay, geofence alerts), trips, fuel, maintenance by km, document expiry alerts.
-**Phase F - Clerical & Accounts:** OnlyOffice (or Collabora) Document Server via WOPI for real .docx editing, template library with placeholders,
-draft -> review -> approve -> issue with locked PDF; diary/dispatch register; Univer or OnlyOffice spreadsheet for account templates; billing (invoice, receipt, vouchers),
-double-entry ledger, trial balance, payroll from attendance.
+**Phase F - Clerical & Accounts:** F1 provides a template library with placeholders, versioned draft -> review -> approve -> issue documents with locked PDFs, and a diary/dispatch register. F2 provides the Accounts chart, balanced double-entry documents, monthly periods, maker-checker approval, immutable posting and reversals, trial balance, and monthly salary payroll with roster-based absences and manual adjustments. Remaining work: OnlyOffice/Collabora editing and richer document/spreadsheet integration.
 **Phase G - Intelligence & scale:** performance score from task data (timeliness, rework) visible to the employee; AI daily summary (LLM API) in Urdu/English;
 WhatsApp Business / SMS notices; migrate SQLite -> PostgreSQL (keep SQL portable, add migrations with a tool such as node-pg-migrate/knex); multi-tenant organizations; feature flags per organization; white-label.
 

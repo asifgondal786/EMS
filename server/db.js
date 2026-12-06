@@ -764,6 +764,130 @@ CREATE TABLE IF NOT EXISTS clerical_dispatch (
 );
 CREATE INDEX IF NOT EXISTS idx_clerical_dispatch_dept_status ON clerical_dispatch(department_id, status, id);
 CREATE INDEX IF NOT EXISTS idx_clerical_dispatch_assigned ON clerical_dispatch(assigned_to, status, id);
+
+CREATE TABLE IF NOT EXISTS chart_of_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  account_type TEXT NOT NULL CHECK (account_type IN ('asset','liability','equity','income','expense')),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(department_id, code)
+);
+CREATE INDEX IF NOT EXISTS idx_chart_accounts_department ON chart_of_accounts(department_id, active, code);
+
+CREATE TABLE IF NOT EXISTS accounting_periods (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  starts_on TEXT NOT NULL,
+  ends_on TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  closed_by INTEGER REFERENCES users(id),
+  closed_at TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE(department_id, starts_on, ends_on),
+  CHECK (ends_on >= starts_on)
+);
+CREATE INDEX IF NOT EXISTS idx_accounting_periods_department ON accounting_periods(department_id, starts_on, ends_on);
+
+CREATE TABLE IF NOT EXISTS accounting_documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  period_id INTEGER NOT NULL REFERENCES accounting_periods(id),
+  doc_type TEXT NOT NULL CHECK (doc_type IN ('voucher','invoice','receipt','journal','payroll')),
+  reference_no TEXT NOT NULL,
+  document_date TEXT NOT NULL,
+  due_date TEXT,
+  counterparty TEXT,
+  memo TEXT,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','review','approved','returned','posted')),
+  reversal_of INTEGER UNIQUE REFERENCES accounting_documents(id),
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  submitted_at TEXT,
+  approved_by INTEGER REFERENCES users(id),
+  approved_at TEXT,
+  posted_by INTEGER REFERENCES users(id),
+  posted_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(department_id, doc_type, reference_no)
+);
+CREATE INDEX IF NOT EXISTS idx_accounting_documents_period ON accounting_documents(department_id, period_id, status, document_date);
+CREATE INDEX IF NOT EXISTS idx_accounting_documents_creator ON accounting_documents(created_by, updated_at);
+
+CREATE TABLE IF NOT EXISTS accounting_document_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  document_id INTEGER NOT NULL REFERENCES accounting_documents(id) ON DELETE CASCADE,
+  line_no INTEGER NOT NULL,
+  account_id INTEGER NOT NULL REFERENCES chart_of_accounts(id),
+  description TEXT,
+  debit_minor INTEGER NOT NULL DEFAULT 0 CHECK (debit_minor >= 0),
+  credit_minor INTEGER NOT NULL DEFAULT 0 CHECK (credit_minor >= 0),
+  created_at TEXT NOT NULL,
+  UNIQUE(document_id, line_no),
+  CHECK ((debit_minor > 0 AND credit_minor = 0) OR (credit_minor > 0 AND debit_minor = 0))
+);
+CREATE INDEX IF NOT EXISTS idx_accounting_lines_document ON accounting_document_lines(document_id, line_no);
+CREATE INDEX IF NOT EXISTS idx_accounting_lines_account ON accounting_document_lines(account_id, document_id);
+
+CREATE TABLE IF NOT EXISTS payroll_profiles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
+  monthly_salary_minor INTEGER NOT NULL CHECK (monthly_salary_minor > 0),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  updated_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payroll_profiles_active ON payroll_profiles(active, user_id);
+
+CREATE TABLE IF NOT EXISTS payroll_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  period_id INTEGER NOT NULL UNIQUE REFERENCES accounting_periods(id),
+  reference_no TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','review','approved','returned','posted')),
+  expense_account_id INTEGER NOT NULL REFERENCES chart_of_accounts(id),
+  payable_account_id INTEGER NOT NULL REFERENCES chart_of_accounts(id),
+  deductions_account_id INTEGER REFERENCES chart_of_accounts(id),
+  accounting_document_id INTEGER UNIQUE REFERENCES accounting_documents(id),
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  submitted_at TEXT,
+  approved_by INTEGER REFERENCES users(id),
+  approved_at TEXT,
+  posted_by INTEGER REFERENCES users(id),
+  posted_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(department_id, reference_no)
+);
+CREATE INDEX IF NOT EXISTS idx_payroll_runs_department ON payroll_runs(department_id, period_id, status);
+
+CREATE TABLE IF NOT EXISTS payroll_run_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id INTEGER NOT NULL REFERENCES payroll_runs(id) ON DELETE CASCADE,
+  employee_id INTEGER NOT NULL REFERENCES users(id),
+  employee_department_id INTEGER NOT NULL REFERENCES departments(id),
+  employee_name TEXT NOT NULL,
+  monthly_salary_minor INTEGER NOT NULL CHECK (monthly_salary_minor >= 0),
+  scheduled_days INTEGER NOT NULL DEFAULT 0 CHECK (scheduled_days >= 0),
+  present_days INTEGER NOT NULL DEFAULT 0 CHECK (present_days >= 0),
+  absence_days INTEGER NOT NULL DEFAULT 0 CHECK (absence_days >= 0),
+  approved_leave_days INTEGER NOT NULL DEFAULT 0 CHECK (approved_leave_days >= 0),
+  allowance_minor INTEGER NOT NULL DEFAULT 0 CHECK (allowance_minor >= 0),
+  deduction_minor INTEGER NOT NULL DEFAULT 0 CHECK (deduction_minor >= 0),
+  net_minor INTEGER NOT NULL CHECK (net_minor >= 0),
+  adjustment_note TEXT,
+  updated_at TEXT NOT NULL,
+  UNIQUE(run_id, employee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_payroll_run_items_run ON payroll_run_items(run_id, employee_department_id, employee_name);
+CREATE INDEX IF NOT EXISTS idx_payroll_run_items_employee ON payroll_run_items(employee_id, run_id);
 `);
 
 // Additive migration for existing SQLite databases created before password reset support.
