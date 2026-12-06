@@ -55,7 +55,7 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 |---|---|
 | Offline field work | Service-worker app shell, IndexedDB queue for task actions, basic chat and voice notes with idempotent replay; private task photo proof (JPEG/PNG/WebP, 2 MB); supervisor task updates are attributed to the acting supervisor |
 | Kiosk / ID-card sign-in | Optional 6–8 digit bcrypt PIN, large keypad, Urdu/English UI and QR scan for `EMS:username` IDs; kiosk sessions expire after 8 hours |
-| Workforce attendance | Daily clock-in/out for employees, supervisor entry with required note, department-scoped views, Pakistan-local work date, and audited actor attribution |
+| Workforce attendance | Daily clock-in/out (manual, department QR `EMS-ATTEND:<CODE>`, or GPS coordinates), supervisor entry with required note, department-scoped views, Pakistan-local work date, and audited actor attribution |
 | Shifts and post roster | Department shifts, daily employee-to-post assignment, overlap-safe unique roster assignment, and roster audit events |
 | Leave approvals | Employee requests, pending cancellation, manager approval/rejection with notes, overlap protection, department scope and audit trail |
 | Security visitor log | Host approval, rejection reason, gate pass, security check-in/out, department isolation and audit history |
@@ -71,11 +71,12 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 | SSR: camera wall (snapshot / MJPEG / HLS), camera register, extension directory, call log, faults | Done (viewer) |
 | Security: visitors with host approval, gate pass and gate check-in/out | Done |
 | Security: ordered QR patrol checkpoints, missed-checkpoint alerts and supervisor resolution | Done |
+| Security: shift handover (acknowledged), incidents (auto-task), panic broadcast, vehicle/material gate log, keys & equipment register | Done |
 | Urdu / English toggle, RTL layout, installable web app manifest | Basic |
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
-Attendance devices / GPS capture, Security shift handover and incident workflows; GPS live map for buses, stock ledger and GRN, double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
+Biometric attendance hardware integration; Technical SLA timers, requester live status/rating, preventive maintenance; SSR automatic camera health checks, `hls.js` playback, PBX CDR import; GPS live map for buses (Traccar), stock ledger and GRN, double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
 
 ## Structure
 

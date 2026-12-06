@@ -73,7 +73,14 @@ const ok = (name) => console.log('  PASS', name);
     attendance = await api('GET', `/api/attendance?dept=${tech.id}`, null, 'tech.sup');
     assert(attendance.data.rows.length > 1); assert(attendance.data.rows.find((row) => row.user_id === elec.id).clock_out_note === 'Worker left site early');
     assert.equal((await api('POST', '/api/attendance/clock', { action: 'in' }, 'auditor')).status, 403);
-    ok('department-scoped attendance, duplicate protection, self clock and supervisor entry');
+    assert.equal(attendance.data.attendance_qr, 'EMS-ATTEND:TECH');
+    assert.equal((await api('POST', '/api/attendance/clock', { action: 'in', method: 'qr', qr_code: 'EMS-ATTEND:SSR' }, 'tech.plumb')).status, 400);
+    clock = await api('POST', '/api/attendance/clock', { action: 'in', method: 'qr', qr_code: 'EMS-ATTEND:TECH:GateA' }, 'tech.plumb');
+    assert.equal(clock.status, 201); assert.equal(clock.data.clock_in_method, 'qr');
+    assert.equal((await api('POST', '/api/attendance/clock', { action: 'out', method: 'gps', lat: 95, lng: 74.35 }, 'tech.plumb')).status, 400);
+    clock = await api('POST', '/api/attendance/clock', { action: 'out', method: 'gps', lat: 31.5204, lng: 74.3587 }, 'tech.plumb');
+    assert.equal(clock.status, 200); assert.equal(clock.data.clock_out_method, 'gps'); assert.equal(clock.data.clock_out_lat, 31.5204);
+    ok('department-scoped attendance, QR/GPS capture, duplicate protection, self clock and supervisor entry');
     r = await api('POST', '/api/shifts', { department_id: tech.id, name: 'Day shift', starts_at: '08:00', ends_at: '16:00' }, 'tech.sup');
     assert.equal(r.status, 201); const shiftId = r.data.id;
     r = await api('POST', '/api/roster', { user_id: elec.id, shift_id: shiftId, shift_date: '2026-12-05', post: 'Gate A', note: 'Main entrance' }, 'tech.sup');
@@ -247,6 +254,46 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('POST', `/api/patrol/alerts/${patrolAlert.id}/resolve`, { note: 'Reviewed with the patrol officer' }, 'sec.head')).status, 200);
     assert.equal((await api('GET', `/api/patrol?dept=${security.id}`, null, 'sec.head')).data.alerts[0].status, 'resolved');
     ok('Security patrol setup, ordered scans, skipped checkpoint alert, round completion and resolution permissions');
+
+    // Shift handover, Incident -> Auto-task, Panic broadcast, Gate log, Equipment register
+    r = await api('POST', '/api/security/handovers', { department_id: security.id, summary: 'All gates locked, 1 contractor inside', keys_equipment: 'Gate 1 keys, Radio #3', incoming_user_id: guards.find((u) => u.username === 'sec.head').id }, 'sec.guard1');
+    assert.equal(r.status, 201); const handoverId = r.data.id;
+    assert.equal((await api('POST', `/api/security/handovers/${handoverId}/ack`, {}, 'sec.guard1')).status, 403);
+    assert.equal((await api('GET', `/api/security/handovers?dept=${security.id}`, null, 'tech.elec')).status, 403);
+    r = await api('POST', `/api/security/handovers/${handoverId}/ack`, { ack_note: 'Keys and log verified' }, 'sec.head');
+    assert.equal(r.status, 200); assert.equal(r.data.status, 'acknowledged');
+
+    r = await api('POST', '/api/security/incidents', { department_id: security.id, incident_type: 'trespass', severity: 'high', location: 'North Fence', description: 'Unidentified person near perimeter' }, 'sec.guard1');
+    assert.equal(r.status, 201); const incidentId = r.data.id; assert(r.data.task_id);
+    const secTasks = (await api('GET', `/api/tasks?dept=${security.id}`, null, 'sec.head')).data;
+    const autoTask = secTasks.find((t) => t.id === r.data.task_id);
+    assert(autoTask && autoTask.priority === 'high' && /trespass/i.test(autoTask.title));
+    assert.equal((await api('POST', `/api/security/incidents/${incidentId}/resolve`, { resolution_note: 'Done' }, 'sec.guard1')).status, 403);
+    assert.equal((await api('POST', `/api/security/incidents/${incidentId}/resolve`, {}, 'sec.head')).status, 400);
+    r = await api('POST', `/api/security/incidents/${incidentId}/resolve`, { resolution_note: 'Area cleared and patrol increased' }, 'sec.head');
+    assert.equal(r.status, 200); assert.equal(r.data.status, 'resolved');
+
+    r = await api('POST', '/api/security/panic', { department_id: security.id, location: 'Main Gate', message: 'Backup needed immediately' }, 'sec.guard1');
+    assert.equal(r.status, 201); const panicId = r.data.id;
+    assert.equal((await api('GET', '/api/panic/active', null, 'owner')).data.length, 1);
+    assert.equal((await api('GET', '/api/panic/active', null, 'tech.elec')).data.length, 0);
+    assert.equal((await api('POST', '/api/security/panic', { department_id: security.id }, 'auditor')).status, 403);
+    r = await api('POST', `/api/security/panic/${panicId}/ack`, null, 'sec.head'); assert.equal(r.status, 200); assert.equal(r.data.status, 'acknowledged');
+    assert.equal((await api('POST', `/api/security/panic/${panicId}/resolve`, { resolution_note: 'False alarm' }, 'sec.guard1')).status, 403);
+    r = await api('POST', `/api/security/panic/${panicId}/resolve`, { resolution_note: 'Backup arrived, situation normal' }, 'sec.head');
+    assert.equal(r.status, 200); assert.equal(r.data.status, 'resolved');
+    assert.equal((await api('GET', '/api/panic/active', null, 'owner')).data.length, 0);
+
+    r = await api('POST', '/api/security/gate-logs', { department_id: security.id, entry_kind: 'vehicle', direction: 'in', vehicle_no: 'LEA-9988', driver_name: 'Tariq', purpose: 'Equipment delivery' }, 'sec.guard1');
+    assert.equal(r.status, 201); const gateId = r.data.id;
+    assert.equal((await api('POST', `/api/security/gate-logs/${gateId}/exit`, null, 'sec.guard1')).status, 200);
+    assert.equal((await api('POST', `/api/security/gate-logs/${gateId}/exit`, null, 'sec.guard1')).status, 409);
+
+    r = await api('POST', '/api/security/equipment', { department_id: security.id, item_name: 'Main Gate Keys', item_code: 'KEY-01', issued_to: host.id, issue_note: 'Night shift' }, 'sec.head');
+    assert.equal(r.status, 201); const equipId = r.data.id;
+    assert.equal((await api('POST', `/api/security/equipment/${equipId}/return`, { return_note: 'All intact' }, 'sec.guard1')).status, 200);
+    assert.equal((await api('POST', `/api/security/equipment/${equipId}/return`, {}, 'sec.guard1')).status, 409);
+    ok('Security shift handover, incident auto-task, panic broadcast, vehicle/material gate log and key/equipment register');
     console.log('\nALL TESTS PASSED');
     sock.close();
   } catch (e) { console.error('\nFAILED:', e.message); process.exitCode = 1; }

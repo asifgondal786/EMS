@@ -1,10 +1,10 @@
 // Create the first EMS owner on a provisioned, empty Supabase database.
 require('./config');
 const bcrypt = require('bcryptjs');
-const { db, now } = require('./db');
+const { db, now, dialect } = require('./db');
 
 async function provision() {
-  if (db.dialect !== 'postgres') throw new Error('Set the Supabase PostgreSQL connection before provisioning the EMS owner.');
+  if (dialect !== 'postgres') throw new Error('Set the Supabase PostgreSQL connection before provisioning the EMS owner.');
   const username = String(process.env.EMS_OWNER_USERNAME || '').trim().toLowerCase();
   const fullName = String(process.env.EMS_OWNER_NAME || '').trim();
   const password = String(process.env.EMS_OWNER_PASSWORD || '');
@@ -24,3 +24,4 @@ provision().catch((error) => {
 }).finally(async () => {
   if (db.close) await db.close();
 });
+

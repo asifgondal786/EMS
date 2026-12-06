@@ -9,8 +9,8 @@ const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [
 let refreshInFlight = null;
 
 const I18N = {
-  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', clockIn: 'Clock in', clockOut: 'Clock out', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
-  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', patrol: 'گشت', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
+  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', secops: 'Security Ops', handover: 'Shift handover', incidents: 'Incidents', panic: 'Panic alert', gateLog: 'Vehicle & material', equipment: 'Keys & equipment', clockIn: 'Clock in', clockOut: 'Clock out', clockQr: 'QR', clockGps: 'GPS', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
+  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', patrol: 'گشت', secops: 'سیکیورٹی آپریشنز', handover: 'شفٹ ہینڈ اوور', incidents: 'واقعات', panic: 'ہنگامی الرٹ', gateLog: 'گاڑی و سامان لاگ', equipment: 'چابیاں و سامان', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', clockQr: 'کیو آر', clockGps: 'جی پی ایس', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -343,8 +343,10 @@ function connectSocket() {
     // Vercel Functions do not keep this Express process alive for Socket.IO. Refresh the
     // current view over the authenticated HTTP API so chat and roster stay synchronized.
     state.pollTimer = setInterval(() => {
-      if (!state.user || !state.onEvent || !navigator.onLine) return;
-      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update']) state.onEvent(ev, {});
+      if (!state.user || !navigator.onLine) return;
+      refreshPanicBanner();
+      if (!state.onEvent) return;
+      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update']) state.onEvent(ev, {});
     }, 10000);
     return;
   }
@@ -368,10 +370,29 @@ function connectSocket() {
       socket.connect();
     } catch { logout(); }
   });
-  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'presence']) {
-    state.socket.on(ev, (p) => { if (state.onEvent) state.onEvent(ev, p); });
+  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update', 'presence']) {
+    state.socket.on(ev, (p) => {
+      if (ev === 'panic:alert') {
+        if (p && p.status === 'active') toast(`🚨 PANIC: ${p.triggered_by_name || 'Security'}${p.location ? ' @ ' + p.location : ''} — ${p.message || 'Emergency!'}`, true);
+        refreshPanicBanner();
+      }
+      if (state.onEvent) state.onEvent(ev, p);
+    });
   }
   state.socket.on('notify', (p) => { if (p.user_id === state.user.id) toast(p.text); });
+}
+
+async function refreshPanicBanner() {
+  const el = $('#panic-banner');
+  if (!el || !state.user) return;
+  try {
+    const active = await api('GET', '/panic/active');
+    if (!active.length) { el.innerHTML = ''; return; }
+    const top = active[0];
+    el.innerHTML = `<div class="panic-banner"><b class="grow">🚨 ${esc(top.status === 'active' ? 'EMERGENCY PANIC ALERT' : 'Panic acknowledged')} · ${esc(top.triggered_by_name)}${top.location ? ` (${esc(top.location)})` : ''}: ${esc(top.message || '')}</b>${state.user.role !== 'auditor' && top.status === 'active' ? `<button class="btn sm" data-banner-ack="${top.id}">Acknowledge</button>` : ''}<a class="btn sm" href="#/secops">Open Security Ops</a></div>`;
+    const ackBtn = $('[data-banner-ack]', el);
+    if (ackBtn) ackBtn.onclick = guard(async () => { await api('POST', `/security/panic/${ackBtn.dataset.bannerAck}/ack`); toast('Panic alert acknowledged'); refreshPanicBanner(); });
+  } catch { el.innerHTML = ''; }
 }
 
 // ---------------------------------------------------------------- layout + router
@@ -390,6 +411,7 @@ function navItems() {
   if (d && d.code === 'SSR') items.push(['#/wall', '📹', t('wall')]);
   if (d && d.code === 'SEC') items.push(['#/visitors', '🪪', t('visitors')]);
   if (d && d.code === 'SEC') items.push(['#/patrol', '🛡️', t('patrol')]);
+  if (d && d.code === 'SEC') items.push(['#/secops', '🚨', t('secops')]);
   const rts = (state.config && state.config.recordTypes) || [];
   return { items, rts };
 }
@@ -414,7 +436,7 @@ function layout() {
       <div class="title">${d ? esc(d.icon || '') + ' ' + esc(d.name) : 'ECMS'}</div>
       ${allDepts() ? `<select id="deptsel">${state.depts.map((x) => `<option value="${x.id}" ${x.id === state.deptId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
       <span class="muted small">${esc(state.user.full_name)} · ${esc(state.user.role)}</span><button id="sync-status" class="sync-status" type="button" aria-live="polite"></button></div>
-      <div id="view"></div></div></div>`;
+      <div id="panic-banner"></div><div id="view"></div></div></div>`;
   $('#logout').onclick = logout;
   $('#pwchange').onclick = changePasswordModal;
   $('#kiosk-pin').onclick = kioskPinModal;
@@ -422,8 +444,9 @@ function layout() {
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
   const sel = $('#deptsel');
-  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|attendance|roster|leave|visitors|patrol|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
+  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|attendance|roster|leave|visitors|patrol|secops|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
   refreshOfflineIndicator();
+  refreshPanicBanner();
   $('#sync-status').onclick = () => syncOfflineQueue(true);
 }
 
@@ -557,6 +580,45 @@ views.tasks = async (root) => {
 };
 
 // ===== Attendance =====
+function readPosition() {
+  if (!navigator.geolocation) return Promise.reject(new Error('GPS location is unavailable in this browser'));
+  return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(
+    (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+    (err) => reject(new Error(err.message || 'Could not read GPS location')),
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+  ));
+}
+
+async function scanTextQr(title, hint, prefixPattern, fallbackPrompt) {
+  if (!window.BarcodeDetector || !navigator.mediaDevices?.getUserMedia) {
+    const manual = prompt(fallbackPrompt);
+    return manual ? manual.trim() : null;
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  const detector = new BarcodeDetector({ formats: ['qr_code'] });
+  let active = true; let frame = 0;
+  const stop = () => { active = false; cancelAnimationFrame(frame); stream.getTracks().forEach((tr) => tr.stop()); };
+  return new Promise((resolve) => {
+    modal(title, `<video id="qr-scan-vid" autoplay playsinline style="width:100%;border-radius:10px"></video><p class="muted small">${esc(hint)}</p><form id="qr-manual-form" class="row"><input name="code" class="grow" placeholder="${esc(hint)}"><button class="btn sec sm">Use code</button></form>`, (body, close) => {
+      const done = (val) => { stop(); close(); resolve(val || null); };
+      const box = body.closest('.modal-bg');
+      box.addEventListener('mousedown', (ev) => { if (ev.target === box) done(null); });
+      $('.x', box).onclick = () => done(null);
+      $('#qr-manual-form', body).onsubmit = (ev) => { ev.preventDefault(); const v = new FormData(ev.currentTarget).get('code'); done(String(v || '').trim()); };
+      const video = $('#qr-scan-vid', body); video.srcObject = stream;
+      const tick = async () => {
+        if (!active) return;
+        try {
+          const codes = await detector.detect(video); const val = codes[0]?.rawValue?.trim();
+          if (val && (!prefixPattern || prefixPattern.test(val))) return done(val);
+        } catch {}
+        frame = requestAnimationFrame(tick);
+      };
+      video.onloadedmetadata = () => { video.play(); frame = requestAnimationFrame(tick); };
+    });
+  });
+}
+
 views.attendance = async (root) => {
   const canManage = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);
   const canViewTeam = canManage || state.user.role === 'auditor';
@@ -567,21 +629,46 @@ views.attendance = async (root) => {
     const actionButton = (row) => {
       if (!state.user || state.user.role === 'auditor' || row.clock_out_at) return '';
       const action = row.clock_in_at ? 'out' : 'in';
-      return `<button class="btn ${action === 'in' ? 'green' : 'amber'}" data-attend="${action}" data-user="${row.user_id}">${action === 'in' ? t('clockIn') : t('clockOut')}</button>`;
+      const self = row.user_id === state.user.id;
+      return `<button class="btn ${action === 'in' ? 'green' : 'amber'}" data-attend="${action}" data-user="${row.user_id}">${action === 'in' ? t('clockIn') : t('clockOut')}</button>${self ? `<button class="btn sec sm" data-attend-qr="${action}" title="QR">📷 ${t('clockQr')}</button><button class="btn sec sm" data-attend-gps="${action}" title="GPS">📍 ${t('clockGps')}</button>` : ''}`;
     };
-    const details = (row) => `<div class="small muted">${row.clock_in_at ? `${t('clockIn')}: ${dt(row.clock_in_at)} · ${t('recordedBy')} ${esc(row.clock_in_by_name || '')}` : ''}${row.clock_out_at ? `<br>${t('clockOut')}: ${dt(row.clock_out_at)} · ${t('recordedBy')} ${esc(row.clock_out_by_name || '')}` : ''}</div>${row.clock_in_note || row.clock_out_note ? `<div class="small muted">${esc([row.clock_in_note, row.clock_out_note].filter(Boolean).join(' · '))}</div>` : ''}`;
-    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('attendance')} · ${data.date}</h2></div>
-      ${!canViewTeam ? `<div class="card" style="margin-bottom:14px"><div class="row"><b class="grow">${esc(own?.full_name || state.user.full_name)}</b><span class="pill ${own?.clock_out_at ? 'done' : own?.clock_in_at ? 'working' : 'idle'}">${stateText(own || {})}</span>${own ? actionButton(own) : ''}</div>${own ? details(own) : ''}</div>` : ''}
-      ${canViewTeam ? `<h3>${t('teamAttendance')}</h3><div class="grid cols">${data.rows.map((row) => `<div class="card"><div class="row"><b class="grow">${esc(row.full_name)}</b><span class="pill ${row.clock_out_at ? 'done' : row.clock_in_at ? 'working' : 'idle'}">${stateText(row)}</span></div>${details(row)}<div class="row end" style="margin-top:8px">${canManage ? actionButton(row) : ''}</div></div>`).join('') || '<div class="card muted">No active employees.</div>'}</div>` : ''}`;
+    const metaText = (method, lat, lng, qr) => {
+      const bits = [];
+      if (method && method !== 'manual') bits.push(method.toUpperCase());
+      if (qr) bits.push(qr);
+      if (lat !== null && lat !== undefined && lng !== null && lng !== undefined) bits.push(`${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}`);
+      return bits.length ? ` (${bits.join(' · ')})` : '';
+    };
+    const details = (row) => `<div class="small muted">${row.clock_in_at ? `${t('clockIn')}: ${dt(row.clock_in_at)} · ${t('recordedBy')} ${esc(row.clock_in_by_name || '')}${esc(metaText(row.clock_in_method, row.clock_in_lat, row.clock_in_lng, row.clock_in_qr))}` : ''}${row.clock_out_at ? `<br>${t('clockOut')}: ${dt(row.clock_out_at)} · ${t('recordedBy')} ${esc(row.clock_out_by_name || '')}${esc(metaText(row.clock_out_method, row.clock_out_lat, row.clock_out_lng, row.clock_out_qr))}` : ''}</div>${row.clock_in_note || row.clock_out_note ? `<div class="small muted">${esc([row.clock_in_note, row.clock_out_note].filter(Boolean).join(' · '))}</div>` : ''}`;
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('attendance')} · ${data.date}</h2>${canManage && data.attendance_qr ? `<button class="btn sec sm" id="copy-attend-qr">Copy QR: ${esc(data.attendance_qr)}</button>` : ''}</div>
+      ${!canViewTeam ? `<div class="card" style="margin-bottom:14px"><div class="row" style="flex-wrap:wrap"><b class="grow">${esc(own?.full_name || state.user.full_name)}</b><span class="pill ${own?.clock_out_at ? 'done' : own?.clock_in_at ? 'working' : 'idle'}">${stateText(own || {})}</span>${own ? actionButton(own) : ''}</div>${own ? details(own) : ''}</div>` : ''}
+      ${canViewTeam ? `<h3>${t('teamAttendance')}</h3><div class="grid cols">${data.rows.map((row) => `<div class="card"><div class="row"><b class="grow">${esc(row.full_name)}</b><span class="pill ${row.clock_out_at ? 'done' : row.clock_in_at ? 'working' : 'idle'}">${stateText(row)}</span></div>${details(row)}<div class="row end" style="margin-top:8px;flex-wrap:wrap">${canManage || row.user_id === state.user.id ? actionButton(row) : ''}</div></div>`).join('') || '<div class="card muted">No active employees.</div>'}</div>` : ''}`;
+    $('#copy-attend-qr', root)?.addEventListener('click', guard(async () => { await navigator.clipboard.writeText(data.attendance_qr); toast('Attendance QR payload copied'); }));
     root.onclick = guard(async (event) => {
+      const qrBtn = event.target.closest('[data-attend-qr]');
+      if (qrBtn) {
+        const action = qrBtn.dataset.attendQr;
+        const qr = await scanTextQr('Attendance QR', `QR payload: ${data.attendance_qr}`, /^EMS-ATTEND:/i, `Enter attendance QR (${data.attendance_qr}):`);
+        if (!qr) return;
+        await api('POST', '/attendance/clock', { action, method: 'qr', qr_code: qr });
+        toast(`${action === 'in' ? t('clockIn') : t('clockOut')} (QR) saved`);
+        await load(); return;
+      }
+      const gpsBtn = event.target.closest('[data-attend-gps]');
+      if (gpsBtn) {
+        const action = gpsBtn.dataset.attendGps;
+        const pos = await readPosition();
+        await api('POST', '/attendance/clock', { action, method: 'gps', lat: pos.lat, lng: pos.lng });
+        toast(`${action === 'in' ? t('clockIn') : t('clockOut')} (GPS) saved`);
+        await load(); return;
+      }
       const button = event.target.closest('[data-attend]'); if (!button) return;
       const userId = Number(button.dataset.user); const action = button.dataset.attend;
-      let result;
       if (canManage && userId !== state.user.id) {
         const note = prompt('Reason for recording attendance on behalf of this employee:');
         if (!note || !note.trim()) return;
-        result = await api('POST', '/attendance/mark', { user_id: userId, action, note: note.trim() });
-      } else result = await api('POST', '/attendance/clock', { action });
+        await api('POST', '/attendance/mark', { user_id: userId, action, note: note.trim() });
+      } else await api('POST', '/attendance/clock', { action });
       toast(action === 'in' ? t('clockIn') + ' saved' : t('clockOut') + ' saved');
       await load();
     });
@@ -710,6 +797,115 @@ views.visitors = async (root) => {
     });
   }
   state.onEvent = (event) => { if (event === 'visitor:update') guard(load)(); };
+  await load();
+};
+
+// ===== Security Ops (Handover, Incidents, Panic, Gate & Equipment Logs) =====
+views.secops = async (root) => {
+  if (dept()?.code !== 'SEC') { root.innerHTML = '<div class="card">Security operations are available in the Security department.</div>'; return; }
+  const canManage = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);
+  const canWrite = state.user.role !== 'auditor' && (state.user.department_id === state.deptId || state.user.role === 'owner');
+  let tab = 'handover';
+  const tabs = [['handover', '🤝 ' + t('handover')], ['incidents', '⚠️ ' + t('incidents')], ['panic', '🚨 ' + t('panic')], ['gate', '🚛 ' + t('gateLog')], ['equipment', '🔑 ' + t('equipment')]];
+
+  async function load() {
+    const employees = state.users.filter((u) => u.role !== 'auditor');
+    let bodyHtml = '';
+    if (tab === 'handover') {
+      const [data, shifts] = await Promise.all([api('GET', `/security/handovers?dept=${state.deptId}`), api('GET', `/shifts?dept=${state.deptId}`)]);
+      bodyHtml = `${canWrite ? `<div class="card" style="margin-bottom:14px"><h3>New shift handover</h3><form id="handover-form" class="form-grid">
+        <label>Shift<select name="shift_id"><option value="">Optional</option>${shifts.map((s) => `<option value="${s.id}">${esc(s.name)} (${esc(s.starts_at)}–${esc(s.ends_at)})</option>`).join('')}</select></label>
+        <label>Incoming officer<select name="incoming_user_id"><option value="">Any next-shift officer</option>${employees.filter((u) => u.id !== state.user.id).map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label>
+        <label class="full">Handover summary *<textarea name="summary" required maxlength="1000" placeholder="Gate status, visitors inside, key notes"></textarea></label>
+        <label>Keys / equipment handed over<input name="keys_equipment" maxlength="500" placeholder="e.g. Gate key, Radio #2"></label>
+        <label>Pending issues<input name="pending_issues" maxlength="1000"></label>
+        <button class="btn green">Submit handover</button></form></div>` : ''}
+        <div class="grid cols">${(data.rows || []).map((h) => {
+          const canAck = canWrite && h.status === 'pending' && h.outgoing_user_id !== state.user.id && (!h.incoming_user_id || h.incoming_user_id === state.user.id || canManage);
+          return `<div class="card"><div class="row"><b class="grow">${esc(h.outgoing_name)}${h.incoming_name ? ` → ${esc(h.incoming_name)}` : ''}</b><span class="pill ${esc(h.status)}">${esc(h.status)}</span></div>
+            ${h.shift_name ? `<div class="small muted">${esc(h.shift_name)}</div>` : ''}
+            <div style="white-space:pre-wrap;margin-top:6px">${esc(h.summary)}</div>
+            ${h.keys_equipment ? `<div class="small">🔑 ${esc(h.keys_equipment)}</div>` : ''}
+            ${h.pending_issues ? `<div class="small muted">Pending: ${esc(h.pending_issues)}</div>` : ''}
+            <div class="small muted" style="margin-top:4px">${dt(h.created_at)}${h.acknowledged_by_name ? ` · Ack by ${esc(h.acknowledged_by_name)} (${dt(h.acknowledged_at)})` : ''}</div>
+            ${h.ack_note ? `<div class="small muted">Ack note: ${esc(h.ack_note)}</div>` : ''}
+            ${canAck ? `<button class="btn green sm" style="margin-top:8px" data-ack-handover="${h.id}">Acknowledge receipt</button>` : ''}</div>`;
+        }).join('') || '<div class="card muted">No shift handovers yet.</div>'}</div>`;
+    } else if (tab === 'incidents') {
+      const data = await api('GET', `/security/incidents?dept=${state.deptId}`);
+      bodyHtml = `${canWrite ? `<div class="card" style="margin-bottom:14px"><h3>Report incident (auto-creates task)</h3><form id="incident-form" class="form-grid">
+        <label>Type *<select name="incident_type" required>${['suspicious', 'trespass', 'theft', 'fire', 'fight', 'damage', 'other'].map((x) => `<option value="${x}">${x}</option>`).join('')}</select></label>
+        <label>Severity *<select name="severity" required>${['low', 'medium', 'high', 'critical'].map((x) => `<option value="${x}" ${x === 'medium' ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+        <label>Location *<input name="location" required maxlength="120" placeholder="e.g. Main Gate"></label>
+        ${canManage ? `<label>Assign task to<select name="assignee_id"><option value="">Auto (Security supervisor)</option>${employees.map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label>` : '<div></div>'}
+        <label class="full">Description *<textarea name="description" required maxlength="2000"></textarea></label>
+        <button class="btn red">Report incident</button></form></div>` : ''}
+        <div class="grid cols">${(data.rows || []).map((i) => `<div class="card"><div class="row"><b class="grow">${esc(i.incident_type.toUpperCase())} · ${esc(i.location)}</b><span class="pill ${esc(i.severity)}">${esc(i.severity)}</span><span class="pill ${esc(i.status)}">${esc(i.status)}</span></div>
+          <div style="white-space:pre-wrap;margin-top:6px">${esc(i.description)}</div>
+          ${i.task_id ? `<div class="small" style="margin-top:6px">📌 Auto Task #${i.task_id}: <span class="pill ${esc(i.task_status || '')}">${STATUS[i.task_status] || esc(i.task_status || '')}</span> (${i.task_progress ?? 0}% · ${esc(i.task_assignee_name || '')})</div>` : ''}
+          <div class="small muted">Reported by ${esc(i.reported_by_name)} · ${dt(i.created_at)}</div>
+          ${i.resolution_note ? `<div class="small muted">Resolution: ${esc(i.resolution_note)} (${esc(i.resolved_by_name || '')})</div>` : ''}
+          ${canManage && i.status === 'open' ? `<button class="btn green sm" style="margin-top:8px" data-resolve-incident="${i.id}">Resolve incident</button>` : ''}</div>`).join('') || '<div class="card muted">No incidents reported.</div>'}</div>`;
+    } else if (tab === 'panic') {
+      const data = await api('GET', `/security/panic?dept=${state.deptId}`);
+      bodyHtml = `${canWrite ? `<div class="card" style="margin-bottom:14px;border:2px solid var(--red)"><h3 style="color:var(--red)">Emergency Panic Broadcast</h3><form id="panic-form" class="form-grid">
+        <label>Location<input name="location" maxlength="120" placeholder="e.g. Gate 2 / North Wing"></label>
+        <label>Message<input name="message" maxlength="500" placeholder="Emergency assistance requested!"></label>
+        <button class="btn red big full">🚨 SEND PANIC BROADCAST</button></form></div>` : ''}
+        <div class="grid cols">${(data.rows || []).map((p) => `<div class="card"><div class="row"><b class="grow">🚨 ${esc(p.triggered_by_name)}${p.location ? ' · ' + esc(p.location) : ''}</b><span class="pill ${esc(p.status)}">${esc(p.status)}</span></div>
+          <div>${esc(p.message || '')}</div>
+          <div class="small muted">${dt(p.created_at)}${p.acknowledged_by_name ? ` · Ack: ${esc(p.acknowledged_by_name)}` : ''}${p.resolved_by_name ? ` · Resolved: ${esc(p.resolved_by_name)}` : ''}</div>
+          ${p.resolution_note ? `<div class="small muted">Note: ${esc(p.resolution_note)}</div>` : ''}
+          <div class="row end" style="margin-top:8px">${canWrite && p.status === 'active' ? `<button class="btn amber sm" data-ack-panic="${p.id}">Acknowledge</button>` : ''}${canManage && p.status !== 'resolved' ? `<button class="btn green sm" data-resolve-panic="${p.id}">Resolve</button>` : ''}</div></div>`).join('') || '<div class="card muted">No panic alerts recorded.</div>'}</div>`;
+    } else if (tab === 'gate') {
+      const data = await api('GET', `/security/gate-logs?dept=${state.deptId}`);
+      bodyHtml = `${canWrite ? `<div class="card" style="margin-bottom:14px"><h3>Log vehicle or material movement</h3><form id="gate-form" class="form-grid">
+        <label>Kind *<select name="entry_kind"><option value="vehicle">Vehicle</option><option value="material">Material</option></select></label>
+        <label>Direction *<select name="direction"><option value="in">In</option><option value="out">Out</option></select></label>
+        <label>Vehicle no<input name="vehicle_no" maxlength="40" placeholder="e.g. LEA-1234"></label>
+        <label>Driver / carrier<input name="driver_name" maxlength="120"></label>
+        <label>Material description<input name="material_desc" maxlength="300"></label>
+        <label>Gate pass ref<input name="gate_pass_ref" maxlength="40"></label>
+        <label class="full">Purpose *<input name="purpose" required maxlength="500"></label>
+        <button class="btn green">Save gate entry</button></form></div>` : ''}
+        <div class="grid cols">${(data.rows || []).map((g) => `<div class="card"><div class="row"><b class="grow">${g.entry_kind === 'vehicle' ? '🚛 ' + esc(g.vehicle_no) : '📦 ' + esc(g.material_desc)}</b><span class="pill ${g.exited_at ? 'done' : 'working'}">${g.exited_at ? 'exited' : esc(g.direction)}</span></div>
+          <div>${esc(g.purpose)}${g.driver_name ? ` · ${esc(g.driver_name)}` : ''}${g.gate_pass_ref ? ` · Pass: ${esc(g.gate_pass_ref)}` : ''}</div>
+          <div class="small muted">Logged by ${esc(g.logged_by_name)} · ${dt(g.logged_at)}${g.exited_at ? ` · Out: ${dt(g.exited_at)} (${esc(g.exited_by_name || '')})` : ''}</div>
+          ${canWrite && g.direction === 'in' && !g.exited_at ? `<button class="btn amber sm" style="margin-top:8px" data-gate-exit="${g.id}">Mark exit</button>` : ''}</div>`).join('') || '<div class="card muted">No vehicle or material entries yet.</div>'}</div>`;
+    } else {
+      const data = await api('GET', `/security/equipment?dept=${state.deptId}`);
+      bodyHtml = `${canWrite ? `<div class="card" style="margin-bottom:14px"><h3>Issue key / radio / equipment</h3><form id="equip-form" class="form-grid">
+        <label>Item name *<input name="item_name" required maxlength="120" placeholder="e.g. Main Gate Keys / Radio #1"></label>
+        <label>Tag / code<input name="item_code" maxlength="60"></label>
+        <label>Issued to *<select name="issued_to" required>${employees.map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label>
+        <label>Note<input name="issue_note" maxlength="500"></label>
+        <button class="btn green">Issue item</button></form></div>` : ''}
+        <div class="grid cols">${(data.rows || []).map((e) => `<div class="card"><div class="row"><b class="grow">🔑 ${esc(e.item_name)}${e.item_code ? ` (${esc(e.item_code)})` : ''}</b><span class="pill ${e.returned_at ? 'done' : 'working'}">${e.returned_at ? 'returned' : 'issued'}</span></div>
+          <div>Holder: <b>${esc(e.issued_to_name)}</b></div>
+          <div class="small muted">Issued by ${esc(e.issued_by_name)} · ${dt(e.issued_at)}${e.returned_at ? ` · Returned: ${dt(e.returned_at)} (${esc(e.returned_by_name || '')})` : ''}</div>
+          ${e.issue_note ? `<div class="small muted">Note: ${esc(e.issue_note)}</div>` : ''}
+          ${e.return_note ? `<div class="small muted">Return note: ${esc(e.return_note)}</div>` : ''}
+          ${canWrite && !e.returned_at ? `<button class="btn amber sm" style="margin-top:8px" data-equip-return="${e.id}">Mark returned</button>` : ''}</div>`).join('') || '<div class="card muted">No keys or equipment issued.</div>'}</div>`;
+    }
+
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('secops')}</h2></div>
+      <div class="tabs">${tabs.map(([k, l]) => `<button data-sec-tab="${k}" class="${k === tab ? 'active' : ''}">${esc(l)}</button>`).join('')}</div>${bodyHtml}`;
+    $$('[data-sec-tab]', root).forEach((b) => (b.onclick = guard(() => { tab = b.dataset.secTab; return load(); })));
+    $('#handover-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/security/handovers', { ...f, department_id: state.deptId }); toast('Shift handover submitted'); await load(); }));
+    $('#incident-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/security/incidents', { ...f, department_id: state.deptId }); toast('Incident reported and task created'); await load(); }));
+    $('#panic-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); if (!confirm('Broadcast emergency panic alert to all Security staff and supervisors?')) return; const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/security/panic', { ...f, department_id: state.deptId }); toast('Panic alert broadcast sent'); refreshPanicBanner(); await load(); }));
+    $('#gate-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/security/gate-logs', { ...f, department_id: state.deptId }); toast('Gate entry saved'); await load(); }));
+    $('#equip-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/security/equipment', { ...f, department_id: state.deptId }); toast('Item issued'); await load(); }));
+    root.onclick = guard(async (ev) => {
+      const ackH = ev.target.closest('[data-ack-handover]'); if (ackH) { const ack_note = prompt('Optional acknowledgement note:') || ''; await api('POST', `/security/handovers/${ackH.dataset.ackHandover}/ack`, { ack_note: ack_note.trim() }); toast('Handover acknowledged'); await load(); return; }
+      const resI = ev.target.closest('[data-resolve-incident]'); if (resI) { const resolution_note = prompt('Resolution note (required):'); if (!resolution_note?.trim()) return; await api('POST', `/security/incidents/${resI.dataset.resolveIncident}/resolve`, { resolution_note: resolution_note.trim() }); toast('Incident resolved'); await load(); return; }
+      const ackP = ev.target.closest('[data-ack-panic]'); if (ackP) { await api('POST', `/security/panic/${ackP.dataset.ackPanic}/ack`); toast('Panic acknowledged'); refreshPanicBanner(); await load(); return; }
+      const resP = ev.target.closest('[data-resolve-panic]'); if (resP) { const resolution_note = prompt('Resolution note (required):'); if (!resolution_note?.trim()) return; await api('POST', `/security/panic/${resP.dataset.resolvePanic}/resolve`, { resolution_note: resolution_note.trim() }); toast('Panic resolved'); refreshPanicBanner(); await load(); return; }
+      const gateExit = ev.target.closest('[data-gate-exit]'); if (gateExit) { await api('POST', `/security/gate-logs/${gateExit.dataset.gateExit}/exit`); toast('Exit recorded'); await load(); return; }
+      const eqRet = ev.target.closest('[data-equip-return]'); if (eqRet) { const return_note = prompt('Optional return condition note:') || ''; await api('POST', `/security/equipment/${eqRet.dataset.equipReturn}/return`, { return_note: return_note.trim() }); toast('Item marked returned'); await load(); }
+    });
+  }
+  state.onEvent = (event) => { if (['handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update'].includes(event)) guard(load)(); };
   await load();
 };
 

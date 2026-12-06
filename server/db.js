@@ -74,9 +74,17 @@ CREATE TABLE IF NOT EXISTS attendance (
   clock_in_at TEXT NOT NULL,
   clock_in_by INTEGER NOT NULL REFERENCES users(id),
   clock_in_note TEXT,
+  clock_in_method TEXT NOT NULL DEFAULT 'manual' CHECK (clock_in_method IN ('manual','qr','gps','supervisor')),
+  clock_in_qr TEXT,
+  clock_in_lat REAL,
+  clock_in_lng REAL,
   clock_out_at TEXT,
   clock_out_by INTEGER REFERENCES users(id),
   clock_out_note TEXT,
+  clock_out_method TEXT CHECK (clock_out_method IN ('manual','qr','gps','supervisor')),
+  clock_out_qr TEXT,
+  clock_out_lat REAL,
+  clock_out_lng REAL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   UNIQUE(user_id, attendance_date),
@@ -220,6 +228,89 @@ CREATE INDEX IF NOT EXISTS idx_patrol_alerts_missed_checkpoint ON patrol_alerts(
 CREATE INDEX IF NOT EXISTS idx_patrol_alerts_observed_checkpoint ON patrol_alerts(observed_checkpoint_id);
 CREATE INDEX IF NOT EXISTS idx_patrol_alerts_reported_by ON patrol_alerts(reported_by);
 CREATE INDEX IF NOT EXISTS idx_patrol_alerts_resolved_by ON patrol_alerts(resolved_by);
+
+CREATE TABLE IF NOT EXISTS shift_handovers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  shift_id INTEGER REFERENCES shifts(id),
+  outgoing_user_id INTEGER NOT NULL REFERENCES users(id),
+  incoming_user_id INTEGER REFERENCES users(id),
+  summary TEXT NOT NULL,
+  keys_equipment TEXT,
+  pending_issues TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','acknowledged')),
+  acknowledged_by INTEGER REFERENCES users(id),
+  acknowledged_at TEXT,
+  ack_note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_handovers_dept_status ON shift_handovers(department_id, status, created_at);
+
+CREATE TABLE IF NOT EXISTS security_incidents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  reported_by INTEGER NOT NULL REFERENCES users(id),
+  incident_type TEXT NOT NULL CHECK (incident_type IN ('theft','trespass','fire','fight','suspicious','damage','other')),
+  severity TEXT NOT NULL DEFAULT 'medium' CHECK (severity IN ('low','medium','high','critical')),
+  location TEXT NOT NULL,
+  description TEXT NOT NULL,
+  task_id INTEGER REFERENCES tasks(id),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
+  resolved_by INTEGER REFERENCES users(id),
+  resolved_at TEXT,
+  resolution_note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_incidents_dept_status ON security_incidents(department_id, status, created_at);
+
+CREATE TABLE IF NOT EXISTS panic_alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  triggered_by INTEGER NOT NULL REFERENCES users(id),
+  location TEXT,
+  message TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','acknowledged','resolved')),
+  acknowledged_by INTEGER REFERENCES users(id),
+  acknowledged_at TEXT,
+  resolved_by INTEGER REFERENCES users(id),
+  resolved_at TEXT,
+  resolution_note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_panic_dept_status ON panic_alerts(department_id, status, created_at);
+
+CREATE TABLE IF NOT EXISTS gate_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  entry_kind TEXT NOT NULL CHECK (entry_kind IN ('vehicle','material')),
+  direction TEXT NOT NULL DEFAULT 'in' CHECK (direction IN ('in','out')),
+  vehicle_no TEXT,
+  driver_name TEXT,
+  material_desc TEXT,
+  gate_pass_ref TEXT,
+  purpose TEXT NOT NULL,
+  logged_by INTEGER NOT NULL REFERENCES users(id),
+  logged_at TEXT NOT NULL,
+  exited_by INTEGER REFERENCES users(id),
+  exited_at TEXT,
+  note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_gate_logs_dept_time ON gate_logs(department_id, logged_at);
+
+CREATE TABLE IF NOT EXISTS security_equipment_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  item_name TEXT NOT NULL,
+  item_code TEXT,
+  issued_to INTEGER NOT NULL REFERENCES users(id),
+  issued_by INTEGER NOT NULL REFERENCES users(id),
+  issued_at TEXT NOT NULL,
+  issue_note TEXT,
+  returned_by INTEGER REFERENCES users(id),
+  returned_at TEXT,
+  return_note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sec_equip_dept ON security_equipment_logs(department_id, returned_at, issued_at);
 
 -- Custom trades / skills per department (tradesman types the department defines itself)
 CREATE TABLE IF NOT EXISTS trades (
@@ -370,6 +461,20 @@ if (!db.pragma('table_info(users)').some((column) => column.name === 'must_chang
 }
 if (!db.pragma('table_info(users)').some((column) => column.name === 'kiosk_pin_hash')) {
   db.exec('ALTER TABLE users ADD COLUMN kiosk_pin_hash TEXT');
+}
+for (const [col, def] of [
+  ['clock_in_method', "TEXT NOT NULL DEFAULT 'manual'"],
+  ['clock_in_qr', 'TEXT'],
+  ['clock_in_lat', 'REAL'],
+  ['clock_in_lng', 'REAL'],
+  ['clock_out_method', 'TEXT'],
+  ['clock_out_qr', 'TEXT'],
+  ['clock_out_lat', 'REAL'],
+  ['clock_out_lng', 'REAL'],
+]) {
+  if (!db.pragma('table_info(attendance)').some((column) => column.name === col)) {
+    db.exec(`ALTER TABLE attendance ADD COLUMN ${col} ${def}`);
+  }
 }
 
 const now = () => new Date().toISOString();
