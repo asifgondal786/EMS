@@ -528,6 +528,153 @@ CREATE TABLE IF NOT EXISTS ssr_call_logs (
   UNIQUE (department_id, external_ref)
 );
 CREATE INDEX IF NOT EXISTS idx_ssr_calls_dept_at ON ssr_call_logs(department_id, call_at);
+
+CREATE TABLE IF NOT EXISTS supply_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  item_code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  category TEXT,
+  unit TEXT NOT NULL DEFAULT 'Piece',
+  min_qty REAL NOT NULL DEFAULT 0,
+  current_qty REAL NOT NULL DEFAULT 0,
+  location TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  UNIQUE (department_id, item_code)
+);
+CREATE INDEX IF NOT EXISTS idx_supply_items_dept ON supply_items(department_id, active, current_qty);
+
+CREATE TABLE IF NOT EXISTS supply_indents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  requesting_dept_id INTEGER NOT NULL REFERENCES departments(id),
+  requested_by INTEGER NOT NULL REFERENCES users(id),
+  item_id INTEGER NOT NULL REFERENCES supply_items(id),
+  qty_requested REAL NOT NULL CHECK (qty_requested > 0),
+  qty_issued REAL NOT NULL DEFAULT 0,
+  purpose TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','approved','issued','rejected')),
+  approved_by INTEGER REFERENCES users(id),
+  approved_at TEXT,
+  issued_by INTEGER REFERENCES users(id),
+  issued_at TEXT,
+  decision_note TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_supply_indents_dept ON supply_indents(department_id, status, created_at);
+
+CREATE TABLE IF NOT EXISTS supply_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  item_id INTEGER NOT NULL REFERENCES supply_items(id),
+  movement_type TEXT NOT NULL CHECK (movement_type IN ('grn','issue','return','adjustment')),
+  qty_delta REAL NOT NULL,
+  balance_after REAL NOT NULL,
+  ref_no TEXT,
+  vendor_name TEXT,
+  indent_id INTEGER REFERENCES supply_indents(id),
+  note TEXT,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_supply_ledger_item ON supply_ledger(item_id, id);
+
+CREATE TABLE IF NOT EXISTS supply_stock_takes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  item_id INTEGER NOT NULL REFERENCES supply_items(id),
+  system_qty REAL NOT NULL,
+  physical_qty REAL NOT NULL,
+  variance REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  counted_by INTEGER NOT NULL REFERENCES users(id),
+  counted_at TEXT NOT NULL,
+  approved_by INTEGER REFERENCES users(id),
+  approved_at TEXT,
+  note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_supply_stock_takes_dept ON supply_stock_takes(department_id, status, counted_at);
+
+CREATE TABLE IF NOT EXISTS vehicles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  reg_no TEXT NOT NULL,
+  vehicle_type TEXT NOT NULL DEFAULT 'Bus',
+  capacity INTEGER,
+  driver_id INTEGER REFERENCES users(id),
+  traccar_device_id TEXT,
+  current_km REAL NOT NULL DEFAULT 0,
+  service_interval_km REAL NOT NULL DEFAULT 5000,
+  next_service_km REAL,
+  fitness_expiry TEXT,
+  insurance_expiry TEXT,
+  permit_expiry TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  UNIQUE (department_id, reg_no)
+);
+CREATE INDEX IF NOT EXISTS idx_vehicles_dept ON vehicles(department_id, active);
+
+CREATE TABLE IF NOT EXISTS vehicle_positions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+  lat REAL NOT NULL,
+  lng REAL NOT NULL,
+  speed_kph REAL,
+  source TEXT NOT NULL DEFAULT 'app' CHECK (source IN ('app','traccar')),
+  recorded_at TEXT NOT NULL,
+  recorded_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_vehicle_positions_veh_time ON vehicle_positions(vehicle_id, recorded_at);
+
+CREATE TABLE IF NOT EXISTS vehicle_geofences (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  name TEXT NOT NULL,
+  center_lat REAL NOT NULL,
+  center_lng REAL NOT NULL,
+  radius_m REAL NOT NULL CHECK (radius_m > 0),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS vehicle_trips (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  vehicle_id INTEGER NOT NULL REFERENCES vehicles(id),
+  driver_id INTEGER REFERENCES users(id),
+  route_name TEXT NOT NULL,
+  start_km REAL NOT NULL,
+  end_km REAL NOT NULL,
+  fuel_litres REAL,
+  fuel_cost REAL,
+  started_at TEXT NOT NULL,
+  ended_at TEXT NOT NULL,
+  note TEXT,
+  logged_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  CHECK (end_km >= start_km)
+);
+CREATE INDEX IF NOT EXISTS idx_vehicle_trips_veh ON vehicle_trips(vehicle_id, ended_at);
+
+CREATE TABLE IF NOT EXISTS vehicle_maintenance (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  vehicle_id INTEGER NOT NULL REFERENCES vehicles(id),
+  service_type TEXT NOT NULL,
+  odometer_km REAL NOT NULL,
+  cost REAL,
+  description TEXT,
+  task_id INTEGER REFERENCES tasks(id),
+  serviced_at TEXT NOT NULL,
+  logged_by INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_vehicle_maint_veh ON vehicle_maintenance(vehicle_id, serviced_at);
 `);
 
 // Additive migration for existing SQLite databases created before password reset support.

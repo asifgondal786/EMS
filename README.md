@@ -70,6 +70,8 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 | 8 departments with starter registers: Clerical, Accounts, Vehicular, Supply, Security, Admin, Technical, **SSR** | Starter (generic registers) |
 | SSR: camera wall (snapshot / MJPEG / HLS), automatic HTTP health checks + offline fault tasks, camera register, searchable extension directory, call log, PBX CDR CSV import & daily call stats, faults | Done |
 | Technical: 20-second cross-department fault tickets (QR asset scan, SLA timers/escalation, live status, 1–5 requester rating with low-rating auto-reopen), preventive maintenance schedules | Done |
+| Supply & Store: item master, cross-dept indent → approval → issue, GRN & running stock ledger, low-stock reorder alerts, physical stock-take variance approval | Done |
+| Vehicular & Fleet: vehicle registry, document expiry & km service alerts, driver phone GPS / optional Traccar sync, trail replay, geofence alerts, trips & fuel, maintenance | Done |
 | Security: visitors with host approval, gate pass and gate check-in/out | Done |
 | Security: ordered QR patrol checkpoints, missed-checkpoint alerts and supervisor resolution | Done |
 | Security: shift handover (acknowledged), incidents (auto-task), panic broadcast, vehicle/material gate log, keys & equipment register | Done |
@@ -77,7 +79,7 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
-Biometric attendance hardware integration; Asterisk/FreePBX AMI live call status; GPS live map for buses (Traccar), stock ledger and GRN, double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
+Biometric attendance hardware integration; Asterisk/FreePBX AMI live call status; double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
 
 ## Structure
 

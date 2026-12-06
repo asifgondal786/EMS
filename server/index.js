@@ -45,6 +45,8 @@ app.use('/api', require('./routes/security-ops'));
 app.use('/api', require('./routes/patrol'));
 app.use('/api', require('./routes/technical'));
 app.use('/api', require('./routes/ssr'));
+app.use('/api', require('./routes/supply'));
+app.use('/api', require('./routes/vehicular'));
 app.use('/api', require('./routes/chat'));
 app.use('/api', require('./routes/reports'));
 app.get('/api/health', async (req, res, next) => {

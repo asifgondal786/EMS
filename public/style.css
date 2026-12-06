@@ -163,4 +163,5 @@ body[dir="rtl"] .tl li { padding: 4px 14px 10px 0; }
 .pill.acknowledged, .pill.resolved { background: var(--green); color: #fff; }
 .pill.high { background: #f28c28; color: #fff; }
 .pill.medium { background: var(--amber); color: #1d2733; }
+.fleet-map { width: 100%; height: 240px; background: #eef4fa; border: 1px solid var(--line); border-radius: 10px; display: block; }
 @media (max-width: 650px) { .sync-status { max-width: 125px; overflow: hidden; text-overflow: ellipsis; } }

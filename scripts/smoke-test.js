@@ -24,7 +24,7 @@ const ok = (name) => console.log('  PASS', name);
   const server = await start(0);
   base = `http://localhost:${server.address().port}`;
   try {
-    for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['tech.plumb', 'ecms123'], ['sec.head', 'ecms123'], ['sec.guard1', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123']]) {
+    for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['tech.plumb', 'ecms123'], ['sec.head', 'ecms123'], ['sec.guard1', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123'], ['sup.head', 'ecms123'], ['store1', 'ecms123'], ['veh.head', 'ecms123'], ['driver1', 'ecms123']]) {
       const r = await api('POST', '/api/auth/login', { username: u, password: p });
       assert.equal(r.status, 200, 'login ' + u); tokens[u] = r.data.token;
     }
@@ -350,6 +350,51 @@ const ok = (name) => console.log('  PASS', name);
     r = await api('GET', '/api/ssr/exchange/stats', null, 'ssr.op1');
     assert.equal(r.status, 200); assert(r.data.total_calls >= 2);
     ok('SSR camera health check, offline fault creation, extension directory search and PBX CDR import/stats');
+
+    // Phase E: Supply (item master, GRN, indent -> approve -> issue, stock-take, reorder alerts)
+    assert.equal((await api('POST', '/api/supply/items', { item_code: 'X', name: 'X' }, 'store1')).status, 403);
+    r = await api('POST', '/api/supply/items', { item_code: 'CAB-10', name: 'Cat6 Cable Roll', unit: 'Box', min_qty: 3, opening_qty: 2, location: 'Rack C1' }, 'sup.head');
+    assert.equal(r.status, 201); const itemId = r.data.id;
+    assert((await api('GET', '/api/supply/alerts', null, 'store1')).data.rows.some((x) => x.id === itemId));
+    r = await api('POST', '/api/supply/grn', { item_id: itemId, qty: 5, ref_no: 'GRN-100', vendor_name: 'ABC Cables' }, 'store1');
+    assert.equal(r.status, 201); assert.equal(r.data.balance_after, 7);
+    r = await api('POST', '/api/supply/indents', { item_id: itemId, qty_requested: 10, purpose: 'Campus network' }, 'tech.sup');
+    assert.equal(r.status, 201); const bigIndent = r.data.id;
+    await api('POST', `/api/supply/indents/${bigIndent}/decide`, { decision: 'approved' }, 'sup.head');
+    assert.equal((await api('POST', `/api/supply/indents/${bigIndent}/issue`, {}, 'store1')).status, 409);
+    r = await api('POST', '/api/supply/indents', { item_id: itemId, qty_requested: 4, purpose: 'Block A LAN' }, 'tech.sup');
+    assert.equal(r.status, 201); const okIndent = r.data.id;
+    assert.equal((await api('POST', `/api/supply/indents/${okIndent}/decide`, { decision: 'approved' }, 'store1')).status, 403);
+    await api('POST', `/api/supply/indents/${okIndent}/decide`, { decision: 'approved' }, 'sup.head');
+    r = await api('POST', `/api/supply/indents/${okIndent}/issue`, {}, 'store1');
+    assert.equal(r.status, 200); assert.equal(r.data.status, 'issued');
+    const st = await api('POST', '/api/supply/stock-take', { item_id: itemId, physical_qty: 2, note: 'Physical count' }, 'store1');
+    assert.equal(st.status, 201); assert.equal(st.data.variance, -1);
+    assert.equal((await api('POST', `/api/supply/stock-take/${st.data.id}/decide`, { decision: 'approved' }, 'sup.head')).status, 200);
+    const ledger = (await api('GET', `/api/supply/ledger?item_id=${itemId}`, null, 'store1')).data.rows;
+    assert.equal(ledger[0].balance_after, 2);
+    ok('Supply item master, GRN, indent approval/issue, insufficient-stock protection, stock-take adjustment and reorder alerts');
+
+    // Phase E: Vehicular (fleet registry, expiry/service alerts, GPS + geofence, trail, trip -> auto service task, maintenance)
+    const expSoon = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+    r = await api('POST', '/api/vehicles', { reg_no: 'LEA-7700', vehicle_type: 'Bus', capacity: 45, current_km: 4800, service_interval_km: 5000, fitness_expiry: expSoon }, 'veh.head');
+    assert.equal(r.status, 201); const vehId = r.data.id;
+    assert.equal((await api('GET', '/api/vehicles/alerts', null, 'tech.elec')).status, 403);
+    assert((await api('GET', '/api/vehicles/alerts', null, 'driver1')).data.alerts.some((a) => a.reg_no === 'LEA-7700' && a.kind === 'document'));
+    await api('POST', '/api/vehicles/geofences', { name: 'Campus Gate', center_lat: 31.5204, center_lng: 74.3587, radius_m: 500 }, 'veh.head');
+    r = await api('POST', `/api/vehicles/${vehId}/position`, { lat: 31.5205, lng: 74.3588, speed_kph: 20 }, 'driver1');
+    assert.equal(r.status, 201); assert.equal(r.data.geofence_breaches.length, 0);
+    r = await api('POST', `/api/vehicles/${vehId}/position`, { lat: 31.5800, lng: 74.4000, speed_kph: 60 }, 'driver1');
+    assert.equal(r.status, 201); assert.equal(r.data.geofence_breaches.length, 1);
+    assert.equal((await api('GET', `/api/vehicles/${vehId}/trail`, null, 'driver1')).data.points.length, 2);
+    const trip = { vehicle_id: vehId, route_name: 'Morning Loop', start_km: 4800, end_km: 9900 };
+    assert.equal((await api('POST', '/api/vehicles/trips', { ...trip, started_at: 'not-a-date' }, 'driver1')).status, 400);
+    assert.equal((await api('POST', '/api/vehicles/trips', { ...trip, fuel_cost: 'not-a-number' }, 'driver1')).status, 400);
+    r = await api('POST', '/api/vehicles/trips', { vehicle_id: vehId, route_name: 'Morning Loop', start_km: 4800, end_km: 9900, fuel_litres: 55, fuel_cost: 15000 }, 'driver1');
+    assert.equal(r.status, 201); assert(r.data.service_task_id);
+    r = await api('POST', '/api/vehicles/maintenance', { vehicle_id: vehId, service_type: '5000km Service', odometer_km: 9900, cost: 12000 }, 'veh.head');
+    assert.equal(r.status, 201);
+    ok('Vehicular GPS positions, geofence breach, trail replay, trip odometer auto-service task, maintenance and expiry alerts');
     console.log('\nALL TESTS PASSED');
     sock.close();
   } catch (e) { console.error('\nFAILED:', e.message); process.exitCode = 1; }

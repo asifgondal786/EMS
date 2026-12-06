@@ -9,8 +9,8 @@ const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [
 let refreshInFlight = null;
 
 const I18N = {
-  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', tickets: 'Fault Tickets', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', secops: 'Security Ops', handover: 'Shift handover', incidents: 'Incidents', panic: 'Panic alert', gateLog: 'Vehicle & material', equipment: 'Keys & equipment', clockIn: 'Clock in', clockOut: 'Clock out', clockQr: 'QR', clockGps: 'GPS', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
-  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', tickets: 'خرابی ٹکٹس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', patrol: 'گشت', secops: 'سیکیورٹی آپریشنز', handover: 'شفٹ ہینڈ اوور', incidents: 'واقعات', panic: 'ہنگامی الرٹ', gateLog: 'گاڑی و سامان لاگ', equipment: 'چابیاں و سامان', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', clockQr: 'کیو آر', clockGps: 'جی پی ایس', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
+  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', tickets: 'Fault Tickets', supply: 'Supply & Indents', fleet: 'Fleet & GPS', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', secops: 'Security Ops', handover: 'Shift handover', incidents: 'Incidents', panic: 'Panic alert', gateLog: 'Vehicle & material', equipment: 'Keys & equipment', clockIn: 'Clock in', clockOut: 'Clock out', clockQr: 'QR', clockGps: 'GPS', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
+  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', tickets: 'خرابی ٹکٹس', supply: 'اسٹور و انڈینٹ', fleet: 'گاڑیاں و جی پی ایس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', patrol: 'گشت', secops: 'سیکیورٹی آپریشنز', handover: 'شفٹ ہینڈ اوور', incidents: 'واقعات', panic: 'ہنگامی الرٹ', gateLog: 'گاڑی و سامان لاگ', equipment: 'چابیاں و سامان', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', clockQr: 'کیو آر', clockGps: 'جی پی ایس', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -346,7 +346,7 @@ function connectSocket() {
       if (!state.user || !navigator.onLine) return;
       refreshPanicBanner();
       if (!state.onEvent) return;
-      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update', 'ticket:update', 'pm:update', 'ssr:health', 'ssr:calls']) state.onEvent(ev, {});
+      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update', 'ticket:update', 'pm:update', 'ssr:health', 'ssr:calls', 'supply:update', 'vehicle:update', 'vehicle:geofence']) state.onEvent(ev, {});
     }, 10000);
     return;
   }
@@ -370,11 +370,14 @@ function connectSocket() {
       socket.connect();
     } catch { logout(); }
   });
-  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update', 'ticket:update', 'pm:update', 'ssr:health', 'ssr:calls', 'presence']) {
+  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update', 'ticket:update', 'pm:update', 'ssr:health', 'ssr:calls', 'supply:update', 'vehicle:update', 'vehicle:geofence', 'presence']) {
     state.socket.on(ev, (p) => {
       if (ev === 'panic:alert') {
         if (p && p.status === 'active') toast(`🚨 PANIC: ${p.triggered_by_name || 'Security'}${p.location ? ' @ ' + p.location : ''} — ${p.message || 'Emergency!'}`, true);
         refreshPanicBanner();
+      }
+      if (ev === 'vehicle:geofence' && p?.reg_no) {
+        toast(`⚠ Geofence alert: ${p.reg_no} outside ${(p.breaches || []).map((b) => b.geofence_name).join(', ')}`, true);
       }
       if (state.onEvent) state.onEvent(ev, p);
     });
@@ -403,12 +406,14 @@ function navItems() {
   if (!isField) items.push(['#/live', '📡', t('live')]);
   items.push(['#/tasks', '🗂️', t('tasks')]);
   items.push(['#/tickets', '🎫', t('tickets')]);
+  items.push(['#/supply', '📦', t('supply')]);
   items.push(['#/chat', '💬', t('chat')]);
   items.push(['#/attendance', '🕘', t('attendance')]);
   items.push(['#/roster', '📅', t('roster')]);
   items.push(['#/leave', '📝', t('leave')]);
   if (!isField) items.push(['#/eod', '🌙', t('eod')]);
   const d = dept();
+  if (d && d.code === 'VEH') items.push(['#/fleet', '🚌', t('fleet')]);
   if (d && d.code === 'SSR') items.push(['#/wall', '📹', t('wall')]);
   if (d && d.code === 'SEC') items.push(['#/visitors', '🪪', t('visitors')]);
   if (d && d.code === 'SEC') items.push(['#/patrol', '🛡️', t('patrol')]);
@@ -445,7 +450,7 @@ function layout() {
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
   const sel = $('#deptsel');
-  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|tickets|chat|attendance|roster|leave|visitors|patrol|secops|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
+  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|tickets|supply|chat|attendance|roster|leave|visitors|patrol|secops|fleet|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
   refreshOfflineIndicator();
   refreshPanicBanner();
   $('#sync-status').onclick = () => syncOfflineQueue(true);
@@ -1313,6 +1318,224 @@ views.wall = async (root) => {
   state.cleanup = () => refresh && clearInterval(refresh);
   state.onEvent = (ev) => { if (['ssr:health', 'ssr:calls'].includes(ev)) guard(draw)(); };
   await draw();
+};
+
+// ===== Supply Store & Indents =====
+views.supply = async (root) => {
+  const isSupStaff = dept()?.code === 'SUP' && state.user.department_id === state.deptId;
+  const isSupView = dept()?.code === 'SUP' || ['owner', 'auditor'].includes(state.user.role);
+  const canManageSup = isMgr() && (state.user.role === 'owner' || (dept()?.code === 'SUP' && state.user.department_id === state.deptId));
+  const canIssue = state.user.role !== 'auditor' && (isSupStaff || state.user.role === 'owner');
+  let tab = isSupView ? 'items' : 'indents';
+  const tabs = isSupView
+    ? [['items', '📦 Items & Alerts'], ['indents', '📝 Indents'], ['ledger', '📒 GRN & Ledger'], ['stocktake', '📋 Stock-Take']]
+    : [['indents', '📝 Request & My Indents']];
+
+  async function load() {
+    const [itemsRes, indentsRes, alertsRes, ledgerRes, stRes] = await Promise.all([
+      api('GET', '/supply/items'),
+      api('GET', '/supply/indents'),
+      isSupView ? api('GET', '/supply/alerts').catch(() => ({ rows: [] })) : Promise.resolve({ rows: [] }),
+      isSupView && tab === 'ledger' ? api('GET', '/supply/ledger').catch(() => ({ rows: [] })) : Promise.resolve({ rows: [] }),
+      isSupView && tab === 'stocktake' ? api('GET', '/supply/stock-take').catch(() => ({ rows: [] })) : Promise.resolve({ rows: [] }),
+    ]);
+    const items = itemsRes.rows || [];
+    const indents = indentsRes.rows || [];
+    const alerts = alertsRes.rows || [];
+    let bodyHtml = '';
+
+    if (tab === 'items') {
+      bodyHtml = `${alerts.length ? `<div class="alert" style="margin-bottom:12px">⚠ Low-stock reorder alert: ${alerts.map((a) => `${esc(a.name)} (${a.current_qty}/${a.min_qty} ${esc(a.unit)})`).join(', ')}</div>` : ''}
+        ${canManageSup ? `<div class="card" style="margin-bottom:14px"><h3>Add store item</h3><form id="sup-item-form" class="form-grid">
+          <label>Item code *<input name="item_code" required maxlength="40" placeholder="e.g. EL-101"></label>
+          <label>Item name *<input name="name" required maxlength="120" placeholder="e.g. LED Bulb 12W"></label>
+          <label>Category<input name="category" maxlength="80"></label>
+          <label>Unit<input name="unit" value="Piece" maxlength="30"></label>
+          <label>Minimum stock<input name="min_qty" type="number" step="any" min="0" value="5"></label>
+          <label>Opening stock<input name="opening_qty" type="number" step="any" min="0" value="0"></label>
+          <label class="full">Rack / location<input name="location" maxlength="100"></label>
+          <button class="btn green">Add item</button></form></div>` : ''}
+        <div class="tablewrap"><table><tr><th>Code</th><th>Name</th><th>Unit</th><th>In Stock</th><th>Min</th><th>Location</th></tr>
+        ${items.map((i) => `<tr class="${Number(i.current_qty) <= Number(i.min_qty) ? 'low' : ''}"><td><b>${esc(i.item_code)}</b></td><td>${esc(i.name)}${i.category ? ` <span class="muted small">(${esc(i.category)})</span>` : ''}</td><td>${esc(i.unit)}</td><td><b>${i.current_qty}</b></td><td>${i.min_qty}</td><td class="small muted">${esc(i.location || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No store items yet.</td></tr>'}</table></div>`;
+    } else if (tab === 'indents') {
+      bodyHtml = `${state.user.role !== 'auditor' ? `<div class="card" style="margin-bottom:14px"><h3>Request store indent</h3><form id="indent-form" class="form-grid">
+        <label>Item *<select name="item_id" required>${items.map((i) => `<option value="${i.id}">${esc(i.item_code)} · ${esc(i.name)} (${i.current_qty} ${esc(i.unit)})</option>`).join('')}</select></label>
+        <label>Quantity *<input name="qty_requested" type="number" step="any" min="0.01" required></label>
+        <label class="full">Purpose *<input name="purpose" required maxlength="500" placeholder="Where/why this item is needed"></label>
+        <button class="btn green">Submit indent</button></form></div>` : ''}
+        <div class="grid cols">${indents.map((ind) => `<div class="card"><div class="row"><b class="grow">#${ind.id} ${esc(ind.item_name)} (${ind.qty_requested} ${esc(ind.unit)})</b><span class="pill ${ind.status === 'issued' ? 'done' : ind.status === 'approved' ? 'working' : ind.status === 'rejected' ? 'blocked' : 'paused'}">${esc(ind.status)}</span></div>
+          <div class="small">${esc(ind.requesting_dept_name)} · By ${esc(ind.requested_by_name)}</div>
+          <div class="small muted">${esc(ind.purpose)}</div>
+          ${ind.decision_note ? `<div class="small muted">Note: ${esc(ind.decision_note)}</div>` : ''}
+          ${ind.status === 'issued' ? `<div class="small muted">Issued: ${ind.qty_issued} ${esc(ind.unit)} by ${esc(ind.issued_by_name || '')}</div>` : ''}
+          <div class="row end" style="margin-top:8px">
+            ${canManageSup && ind.status === 'requested' ? `<button class="btn green sm" data-ind-dec="approved" data-ind-id="${ind.id}">Approve</button><button class="btn amber sm" data-ind-dec="rejected" data-ind-id="${ind.id}">Reject</button>` : ''}
+            ${canIssue && ind.status === 'approved' ? `<button class="btn green sm" data-ind-issue="${ind.id}">Issue stock</button>` : ''}
+          </div></div>`).join('') || '<div class="card muted">No indents yet.</div>'}</div>`;
+    } else if (tab === 'ledger') {
+      bodyHtml = `${canIssue ? `<div class="card" style="margin-bottom:14px"><h3>Record GRN (Goods Received)</h3><form id="grn-form" class="form-grid">
+        <label>Item *<select name="item_id" required>${items.map((i) => `<option value="${i.id}">${esc(i.item_code)} · ${esc(i.name)}</option>`).join('')}</select></label>
+        <label>Qty received *<input name="qty" type="number" step="any" min="0.01" required></label>
+        <label>GRN Ref No *<input name="ref_no" required maxlength="80" placeholder="e.g. GRN-2026-01"></label>
+        <label>Vendor<input name="vendor_name" maxlength="120"></label>
+        <label class="full">Note<input name="note" maxlength="500"></label>
+        <button class="btn green">Post GRN</button></form></div>` : ''}
+        <div class="tablewrap"><table><tr><th>Time</th><th>Item</th><th>Type</th><th>Delta</th><th>Balance</th><th>Ref / Note</th></tr>
+        ${(ledgerRes.rows || []).map((l) => `<tr><td class="small">${dt(l.created_at)}</td><td>${esc(l.item_code)} · ${esc(l.item_name)}</td><td><span class="pill normal">${esc(l.movement_type)}</span></td><td><b>${l.qty_delta > 0 ? '+' + l.qty_delta : l.qty_delta}</b></td><td><b>${l.balance_after}</b></td><td class="small muted">${esc(l.ref_no || '')} ${esc(l.vendor_name || '')} ${esc(l.note || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No stock movements yet.</td></tr>'}</table></div>`;
+    } else {
+      bodyHtml = `${canIssue ? `<div class="card" style="margin-bottom:14px"><h3>Submit physical stock count</h3><form id="st-form" class="form-grid">
+        <label>Item *<select name="item_id" required>${items.map((i) => `<option value="${i.id}">${esc(i.item_code)} · ${esc(i.name)} (sys: ${i.current_qty})</option>`).join('')}</select></label>
+        <label>Physical qty *<input name="physical_qty" type="number" step="any" min="0" required></label>
+        <label class="full">Note<input name="note" maxlength="500"></label>
+        <button class="btn green">Record count</button></form></div>` : ''}
+        <div class="grid cols">${(stRes.rows || []).map((st) => `<div class="card"><div class="row"><b class="grow">${esc(st.item_code)} · ${esc(st.item_name)}</b><span class="pill ${st.status === 'approved' ? 'done' : st.status === 'rejected' ? 'blocked' : 'paused'}">${esc(st.status)}</span></div>
+          <div class="small">System: ${st.system_qty} · Physical: ${st.physical_qty} · Variance: <b>${st.variance > 0 ? '+' + st.variance : st.variance}</b></div>
+          <div class="small muted">Counted by ${esc(st.counted_by_name)} · ${dt(st.counted_at)}</div>
+          ${canManageSup && st.status === 'pending' ? `<div class="row end" style="margin-top:8px"><button class="btn green sm" data-st-dec="approved" data-st-id="${st.id}">Approve adjustment</button><button class="btn amber sm" data-st-dec="rejected" data-st-id="${st.id}">Reject</button></div>` : ''}</div>`).join('') || '<div class="card muted">No stock-take counts yet.</div>'}</div>`;
+    }
+
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('supply')}</h2></div>
+      <div class="tabs">${tabs.map(([k, l]) => `<button data-sup-tab="${k}" class="${k === tab ? 'active' : ''}">${esc(l)}</button>`).join('')}</div>${bodyHtml}`;
+    $$('[data-sup-tab]', root).forEach((b) => (b.onclick = guard(() => { tab = b.dataset.supTab; return load(); })));
+    $('#sup-item-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/supply/items', Object.fromEntries(new FormData(e.currentTarget))); toast('Store item added'); await load(); }));
+    $('#indent-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/supply/indents', Object.fromEntries(new FormData(e.currentTarget))); toast('Indent submitted'); await load(); }));
+    $('#grn-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/supply/grn', Object.fromEntries(new FormData(e.currentTarget))); toast('GRN posted'); await load(); }));
+    $('#st-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/supply/stock-take', Object.fromEntries(new FormData(e.currentTarget))); toast('Stock count recorded'); await load(); }));
+    root.onclick = guard(async (ev) => {
+      const dec = ev.target.closest('[data-ind-dec]');
+      if (dec) {
+        const note = dec.dataset.indDec === 'rejected' ? prompt('Reason for rejecting indent:') : (prompt('Optional note:') || '');
+        if (dec.dataset.indDec === 'rejected' && !note?.trim()) return;
+        await api('POST', `/supply/indents/${dec.dataset.indId}/decide`, { decision: dec.dataset.indDec, note: (note || '').trim() });
+        toast('Indent updated'); await load(); return;
+      }
+      const iss = ev.target.closest('[data-ind-issue]');
+      if (iss) { await api('POST', `/supply/indents/${iss.dataset.indIssue}/issue`, {}); toast('Stock issued'); await load(); return; }
+      const stDec = ev.target.closest('[data-st-dec]');
+      if (stDec) { await api('POST', `/supply/stock-take/${stDec.dataset.stId}/decide`, { decision: stDec.dataset.stDec }); toast('Stock-take updated'); await load(); }
+    });
+  }
+  state.onEvent = (ev) => { if (ev === 'supply:update') guard(load)(); };
+  await load();
+};
+
+// ===== Vehicular & GPS Fleet =====
+views.fleet = async (root) => {
+  if (dept()?.code !== 'VEH') { root.innerHTML = '<div class="card">Fleet & GPS is available in the Vehicular department.</div>'; return; }
+  const canManage = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);
+  const canLog = state.user.role !== 'auditor' && (state.user.department_id === state.deptId || state.user.role === 'owner');
+  let tab = 'map'; let selectedVehicleId = null;
+  const tabs = [['map', '🗺 Live Map & Trail'], ['trips', '🛣 Trips & Fuel'], ['maint', '🔧 Maintenance & Alerts'], ['fences', '⭕ Geofences']];
+
+  function renderSvgMap(vehicles, fences, trail) {
+    const pts = [];
+    for (const v of vehicles) if (v.latest_position) pts.push({ lat: v.latest_position.lat, lng: v.latest_position.lng, label: v.reg_no, type: 'veh' });
+    for (const f of fences) pts.push({ lat: f.center_lat, lng: f.center_lng, label: f.name, type: 'fence' });
+    for (const p of trail) pts.push({ lat: p.lat, lng: p.lng, type: 'trail' });
+    if (!pts.length) return '<div class="card muted" style="margin-bottom:12px">No GPS pings recorded yet. Send a GPS ping or sync Traccar to display positions.</div>';
+    let minLat = Math.min(...pts.map((p) => p.lat)); let maxLat = Math.max(...pts.map((p) => p.lat));
+    let minLng = Math.min(...pts.map((p) => p.lng)); let maxLng = Math.max(...pts.map((p) => p.lng));
+    const padLat = Math.max(0.01, (maxLat - minLat) * 0.2); const padLng = Math.max(0.01, (maxLng - minLng) * 0.2);
+    minLat -= padLat; maxLat += padLat; minLng -= padLng; maxLng += padLng;
+    const x = (lng) => ((lng - minLng) / (maxLng - minLng)) * 560 + 20;
+    const y = (lat) => 220 - ((lat - minLat) / (maxLat - minLat)) * 200;
+    const trailLine = trail.length > 1 ? `<polyline fill="none" stroke="#2E75B6" stroke-width="2.5" points="${trail.map((p) => `${x(p.lng).toFixed(1)},${y(p.lat).toFixed(1)}`).join(' ')}"/>` : '';
+    const fenceEls = fences.map((f) => `<circle cx="${x(f.center_lng).toFixed(1)}" cy="${y(f.center_lat).toFixed(1)}" r="22" fill="#e0a10022" stroke="#e0a100" stroke-dasharray="4 3"/><text x="${x(f.center_lng).toFixed(1)}" y="${(y(f.center_lat) - 25).toFixed(1)}" font-size="11" fill="#8d5b00" text-anchor="middle">${esc(f.name)}</text>`).join('');
+    const vehEls = vehicles.filter((v) => v.latest_position).map((v) => {
+      const px = x(v.latest_position.lng).toFixed(1); const py = y(v.latest_position.lat).toFixed(1);
+      return `<circle cx="${px}" cy="${py}" r="6" fill="#1e9e5a" stroke="#fff" stroke-width="2"/><text x="${px}" y="${(Number(py) - 10).toFixed(1)}" font-size="12" font-weight="700" fill="#1F3A5F" text-anchor="middle">${esc(v.reg_no)}</text>`;
+    }).join('');
+    return `<svg class="fleet-map" viewBox="0 0 600 240" style="margin-bottom:12px">${fenceEls}${trailLine}${vehEls}</svg>`;
+  }
+
+  async function load() {
+    const [vehRes, alertsRes, fencesRes, tripsRes, maintRes] = await Promise.all([
+      api('GET', '/vehicles'),
+      api('GET', '/vehicles/alerts'),
+      api('GET', '/vehicles/geofences'),
+      tab === 'trips' ? api('GET', '/vehicles/trips') : Promise.resolve({ rows: [] }),
+      tab === 'maint' ? api('GET', '/vehicles/maintenance') : Promise.resolve({ rows: [] }),
+    ]);
+    const vehicles = vehRes.rows || [];
+    const alerts = alertsRes.alerts || [];
+    const fences = fencesRes.rows || [];
+    if (!selectedVehicleId && vehicles[0]) selectedVehicleId = vehicles[0].id;
+    const trail = selectedVehicleId && tab === 'map' ? (await api('GET', `/vehicles/${selectedVehicleId}/trail`).catch(() => ({ points: [] }))).points : [];
+    const drivers = state.users.filter((u) => u.role !== 'auditor');
+    let bodyHtml = '';
+
+    if (tab === 'map') {
+      bodyHtml = `${alerts.length ? `<div class="alert" style="margin-bottom:12px">⚠ ${alerts.length} vehicle alert(s): ${alerts.map((a) => a.kind === 'service' ? `${esc(a.reg_no)} service due (${a.current_km}/${a.next_service_km} km)` : `${esc(a.reg_no)} ${esc(a.doc)} ${esc(a.severity)} (${esc(a.date)})`).join(' · ')}</div>` : ''}
+        <div class="row" style="margin-bottom:10px">${canManage && vehRes.traccar_configured ? '<button class="btn sec sm" id="sync-traccar">📡 Sync Traccar</button>' : ''}
+          ${vehicles.length ? `<label style="margin:0">Trail vehicle:</label><select id="trail-veh" class="inline">${vehicles.map((v) => `<option value="${v.id}" ${v.id === selectedVehicleId ? 'selected' : ''}>${esc(v.reg_no)}</option>`).join('')}</select>` : ''}</div>
+        ${renderSvgMap(vehicles, fences, trail)}
+        <div class="grid cols">${vehicles.map((v) => `<div class="card"><div class="row"><b class="grow">🚌 ${esc(v.reg_no)} (${esc(v.vehicle_type)})</b><span class="pill ${v.service_due ? 'blocked' : 'working'}">${v.current_km} km</span></div>
+          <div class="small muted">${v.driver_name ? `Driver: ${esc(v.driver_name)} · ` : ''}Next service: ${v.next_service_km ?? '-'} km</div>
+          ${v.latest_position ? `<div class="small">📍 ${v.latest_position.lat}, ${v.latest_position.lng} (${v.latest_position.speed_kph ?? 0} km/h · ${esc(v.latest_position.source)}) · <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${v.latest_position.lat}&mlon=${v.latest_position.lng}#map=15/${v.latest_position.lat}/${v.latest_position.lng}">OpenStreetMap</a></div>` : '<div class="small muted">No GPS position yet</div>'}
+          ${canLog ? `<div class="row end" style="margin-top:8px"><button class="btn sec sm" data-ping-gps="${v.id}">📍 Send Phone GPS</button></div>` : ''}</div>`).join('') || '<div class="card muted">No vehicles added yet. Add vehicles in Maintenance & Alerts tab.</div>'}</div>`;
+    } else if (tab === 'trips') {
+      bodyHtml = `${canLog && vehicles.length ? `<div class="card" style="margin-bottom:14px"><h3>Log trip &amp; fuel</h3><form id="trip-form" class="form-grid">
+        <label>Vehicle *<select name="vehicle_id" required>${vehicles.map((v) => `<option value="${v.id}">${esc(v.reg_no)} (${v.current_km} km)</option>`).join('')}</select></label>
+        <label>Route *<input name="route_name" required maxlength="120" placeholder="e.g. Campus Route 3"></label>
+        <label>Start KM *<input name="start_km" type="number" step="any" min="0" required></label>
+        <label>End KM *<input name="end_km" type="number" step="any" min="0" required></label>
+        <label>Fuel (litres)<input name="fuel_litres" type="number" step="any" min="0"></label>
+        <label>Fuel cost<input name="fuel_cost" type="number" step="any" min="0"></label>
+        <button class="btn green">Save trip</button></form></div>` : ''}
+        <div class="tablewrap"><table><tr><th>Vehicle</th><th>Route</th><th>Driver</th><th>Distance</th><th>Fuel</th><th>Time</th></tr>
+        ${(tripsRes.rows || []).map((tr) => `<tr><td><b>${esc(tr.reg_no)}</b></td><td>${esc(tr.route_name)}</td><td>${esc(tr.driver_name || '')}</td><td>${Math.round((tr.end_km - tr.start_km) * 10) / 10} km (${tr.start_km}→${tr.end_km})</td><td>${tr.fuel_litres ? `${tr.fuel_litres} L` : '-'}</td><td class="small muted">${dt(tr.ended_at)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No trips logged yet.</td></tr>'}</table></div>`;
+    } else if (tab === 'maint') {
+      bodyHtml = `${canManage ? `<div class="card" style="margin-bottom:14px"><h3>Add vehicle</h3><form id="veh-form" class="form-grid">
+        <label>Registration *<input name="reg_no" required maxlength="40" placeholder="e.g. LEA-1234"></label>
+        <label>Type<select name="vehicle_type"><option>Bus</option><option>Coaster</option><option>Car</option><option>Truck</option></select></label>
+        <label>Driver<select name="driver_id"><option value="">Unassigned</option>${drivers.map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label>
+        <label>Current KM<input name="current_km" type="number" step="any" min="0" value="0"></label>
+        <label>Service interval KM<input name="service_interval_km" type="number" step="any" min="100" value="5000"></label>
+        <label>Traccar device ID<input name="traccar_device_id" maxlength="80"></label>
+        <label>Fitness expiry<input name="fitness_expiry" type="date"></label>
+        <label>Insurance expiry<input name="insurance_expiry" type="date"></label>
+        <label>Permit expiry<input name="permit_expiry" type="date"></label>
+        <button class="btn green">Add vehicle</button></form></div>
+        ${vehicles.length ? `<div class="card" style="margin-bottom:14px"><h3>Record service / maintenance</h3><form id="maint-form" class="form-grid">
+          <label>Vehicle *<select name="vehicle_id" required>${vehicles.map((v) => `<option value="${v.id}">${esc(v.reg_no)}</option>`).join('')}</select></label>
+          <label>Service type *<input name="service_type" required maxlength="100" placeholder="e.g. Oil & filter change"></label>
+          <label>Odometer KM *<input name="odometer_km" type="number" step="any" min="0" required></label>
+          <label>Cost<input name="cost" type="number" step="any" min="0"></label>
+          <label class="full">Notes<input name="description" maxlength="1000"></label>
+          <button class="btn green">Save maintenance</button></form></div>` : ''}` : ''}
+        <div class="tablewrap"><table><tr><th>Vehicle</th><th>Service</th><th>Odometer</th><th>Cost</th><th>Date</th></tr>
+        ${(maintRes.rows || []).map((m) => `<tr><td><b>${esc(m.reg_no)}</b></td><td>${esc(m.service_type)}</td><td>${m.odometer_km} km</td><td>${m.cost ?? '-'}</td><td class="small muted">${dt(m.serviced_at)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No maintenance records yet.</td></tr>'}</table></div>`;
+    } else {
+      bodyHtml = `${canManage ? `<div class="card" style="margin-bottom:14px"><h3>Add geofence</h3><form id="fence-form" class="form-grid">
+        <label>Zone name *<input name="name" required maxlength="100" placeholder="e.g. Main Campus"></label>
+        <label>Radius (meters) *<input name="radius_m" type="number" min="10" max="100000" value="500" required></label>
+        <label>Center Latitude *<input name="center_lat" type="number" step="any" required placeholder="31.5204"></label>
+        <label>Center Longitude *<input name="center_lng" type="number" step="any" required placeholder="74.3587"></label>
+        <button class="btn green">Create geofence</button></form></div>` : ''}
+        <div class="grid cols">${fences.map((f) => `<div class="card"><b>⭕ ${esc(f.name)}</b><div class="small muted">${f.center_lat}, ${f.center_lng} · Radius: ${f.radius_m} m</div></div>`).join('') || '<div class="card muted">No geofences configured.</div>'}</div>`;
+    }
+
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('fleet')}</h2></div>
+      <div class="tabs">${tabs.map(([k, l]) => `<button data-fl-tab="${k}" class="${k === tab ? 'active' : ''}">${esc(l)}</button>`).join('')}</div>${bodyHtml}`;
+    $$('[data-fl-tab]', root).forEach((b) => (b.onclick = guard(() => { tab = b.dataset.flTab; return load(); })));
+    $('#trail-veh', root)?.addEventListener('change', guard((e) => { selectedVehicleId = Number(e.target.value); return load(); }));
+    $('#sync-traccar', root)?.addEventListener('click', guard(async () => { const r = await api('POST', '/vehicles/traccar-sync'); toast(`Synced ${r.synced} vehicle(s) from Traccar`); await load(); }));
+    $('#trip-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const r = await api('POST', '/vehicles/trips', Object.fromEntries(new FormData(e.currentTarget))); toast(r.service_task_id ? 'Trip saved (Service task created!)' : 'Trip saved'); await load(); }));
+    $('#veh-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/vehicles', Object.fromEntries(new FormData(e.currentTarget))); toast('Vehicle added'); await load(); }));
+    $('#maint-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/vehicles/maintenance', Object.fromEntries(new FormData(e.currentTarget))); toast('Maintenance saved'); await load(); }));
+    $('#fence-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/vehicles/geofences', Object.fromEntries(new FormData(e.currentTarget))); toast('Geofence created'); await load(); }));
+    root.onclick = guard(async (ev) => {
+      const ping = ev.target.closest('[data-ping-gps]');
+      if (ping) {
+        const pos = await readPosition();
+        const r = await api('POST', `/vehicles/${ping.dataset.pingGps}/position`, { lat: pos.lat, lng: pos.lng });
+        toast(r.geofence_breaches?.length ? `Position saved (Outside geofence!)` : 'GPS position updated');
+        await load();
+      }
+    });
+  }
+  state.onEvent = (ev) => { if (['vehicle:update', 'vehicle:geofence'].includes(ev)) guard(load)(); };
+  await load();
 };
 
 // ===== Setup: custom fields, record types, trades, employees =====
