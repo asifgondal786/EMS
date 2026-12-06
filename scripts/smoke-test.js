@@ -9,6 +9,8 @@ const os = require('os');
 const path = require('path');
 const proofDir = path.join(os.tmpdir(), `ems-private-media-smoke-${process.pid}`);
 process.env.PRIVATE_MEDIA_DIR = proofDir;
+const privateDocumentDir = path.join(os.tmpdir(), `ems-private-documents-smoke-${process.pid}`);
+process.env.PRIVATE_DOCUMENT_DIR = privateDocumentDir;
 const { io } = require('socket.io-client');
 const { start } = require('../server');
 
@@ -24,7 +26,7 @@ const ok = (name) => console.log('  PASS', name);
   const server = await start(0);
   base = `http://localhost:${server.address().port}`;
   try {
-    for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['tech.plumb', 'ecms123'], ['sec.head', 'ecms123'], ['sec.guard1', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123'], ['sup.head', 'ecms123'], ['store1', 'ecms123'], ['veh.head', 'ecms123'], ['driver1', 'ecms123']]) {
+    for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['cler.head', 'ecms123'], ['clerk1', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['tech.plumb', 'ecms123'], ['sec.head', 'ecms123'], ['sec.guard1', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123'], ['sup.head', 'ecms123'], ['store1', 'ecms123'], ['veh.head', 'ecms123'], ['driver1', 'ecms123']]) {
       const r = await api('POST', '/api/auth/login', { username: u, password: p });
       assert.equal(r.status, 200, 'login ' + u); tokens[u] = r.data.token;
     }
@@ -395,8 +397,92 @@ const ok = (name) => console.log('  PASS', name);
     r = await api('POST', '/api/vehicles/maintenance', { vehicle_id: vehId, service_type: '5000km Service', odometer_km: 9900, cost: 12000 }, 'veh.head');
     assert.equal(r.status, 201);
     ok('Vehicular GPS positions, geofence breach, trail replay, trip odometer auto-service task, maintenance and expiry alerts');
+
+    // Phase F1: Clerical template, versioned PDF review/issue and dispatch diary.
+    const clericalDept = depts.find((department) => department.code === 'CLER');
+    const templatePayload = {
+      code: 'OUTGOING_LETTER',
+      name: 'Outgoing letter',
+      description: 'Standard outgoing correspondence',
+      fields: [
+        { key: 'recipient', label: 'Recipient', type: 'text', required: true, max_length: 120 },
+        { key: 'subject', label: 'Subject', type: 'text', required: true, max_length: 120 },
+        { key: 'body', label: 'Body', type: 'textarea', required: true, max_length: 1000 },
+      ],
+      body: 'Dear {{recipient}},\n\nSubject: {{subject}}\n\n{{body}}',
+    };
+    assert.equal((await api('POST', '/api/clerical/templates', templatePayload, 'clerk1')).status, 403);
+    assert.equal((await api('POST', '/api/clerical/templates', templatePayload, 'auditor')).status, 403);
+    assert.equal((await api('GET', '/api/clerical/templates', null, 'tech.head')).status, 403);
+    r = await api('POST', '/api/clerical/templates', templatePayload, 'cler.head');
+    assert.equal(r.status, 201); const clericalTemplateId = r.data.id;
+    assert.equal((await api('POST', '/api/clerical/templates', templatePayload, 'cler.head')).status, 409);
+    const templateList = await api('GET', '/api/clerical/templates', null, 'clerk1');
+    assert.equal(templateList.status, 200); assert(templateList.data.rows.some((item) => item.id === clericalTemplateId));
+    const docPayload = {
+      template_id: clericalTemplateId,
+      reference_no: 'OUT-2026-001',
+      title: 'Reply to campus request',
+      data: { recipient: 'Campus Office', subject: 'Maintenance schedule', body: 'The schedule is attached.' },
+    };
+    assert.equal((await api('POST', '/api/clerical/documents', { ...docPayload, data: {} }, 'clerk1')).status, 400);
+    r = await api('POST', '/api/clerical/documents', docPayload, 'clerk1');
+    assert.equal(r.status, 201); const clericalDocId = r.data.id;
+    assert.equal(r.data.status, 'draft'); assert.equal(r.data.version.version, 1);
+    assert.equal((await api('GET', '/api/clerical/documents', null, 'tech.head')).status, 403);
+    assert.equal((await api('GET', `/api/clerical/documents/${clericalDocId}`, null, 'tech.head')).status, 403);
+    assert.equal((await api('POST', `/api/clerical/documents/${clericalDocId}/submit`, {}, 'clerk1')).status, 400);
+    assert.equal((await api('POST', `/api/clerical/documents/${clericalDocId}/pdf`, { data_url: 'data:application/pdf;base64,Zm9v' }, 'clerk1')).status, 400);
+    const pdfDataUrl = `data:application/pdf;base64,${Buffer.from('%PDF-1.4\nECMS smoke test PDF\n%%EOF').toString('base64')}`;
+    assert.equal((await api('POST', `/api/clerical/documents/${clericalDocId}/pdf`, { data_url: pdfDataUrl }, 'clerk1')).status, 201);
+    let pdfResponse = await fetch(base + `/api/clerical/documents/${clericalDocId}/pdf`, { headers: { Authorization: 'Bearer ' + tokens.clerk1 } });
+    assert.equal(pdfResponse.status, 200); assert.match(pdfResponse.headers.get('content-type'), /application\/pdf/);
+    const originalPdf = Buffer.from(await pdfResponse.arrayBuffer());
+    assert.equal((await api('POST', `/api/clerical/documents/${clericalDocId}/submit`, {}, 'clerk1')).status, 200);
+    assert.equal((await api('PUT', `/api/clerical/documents/${clericalDocId}`, { ...docPayload, data: docPayload.data }, 'clerk1')).status, 409);
+    assert.equal((await api('POST', `/api/clerical/documents/${clericalDocId}/decision`, { decision: 'approved' }, 'auditor')).status, 403);
+    assert.equal((await api('POST', `/api/clerical/documents/${clericalDocId}/decision`, { decision: 'approved' }, 'clerk1')).status, 403);
+    assert.equal((await api('POST', `/api/clerical/documents/${clericalDocId}/decision`, { decision: 'returned' }, 'cler.head')).status, 400);
+    r = await api('POST', `/api/clerical/documents/${clericalDocId}/decision`, { decision: 'returned', note: 'Correct the reference text' }, 'cler.head');
+    assert.equal(r.status, 200); assert.equal(r.data.status, 'returned');
+    r = await api('PUT', `/api/clerical/documents/${clericalDocId}`, { reference_no: 'OUT-2026-001', title: 'Updated reply', data: docPayload.data }, 'clerk1');
+    assert.equal(r.status, 200); assert.equal(r.data.current_version, 2); assert.equal(r.data.version.has_pdf, false);
+    assert.equal((await api('POST', `/api/clerical/documents/${clericalDocId}/pdf`, { data_url: pdfDataUrl }, 'clerk1')).status, 201);
+    assert.equal((await api('POST', `/api/clerical/documents/${clericalDocId}/submit`, {}, 'clerk1')).status, 200);
+    assert.equal((await api('POST', `/api/clerical/documents/${clericalDocId}/decision`, { decision: 'approved' }, 'cler.head')).status, 200);
+    r = await api('POST', `/api/clerical/documents/${clericalDocId}/issue`, {}, 'cler.head');
+    assert.equal(r.status, 200); assert.equal(r.data.status, 'issued');
+    assert.equal((await api('POST', `/api/clerical/documents/${clericalDocId}/issue`, {}, 'cler.head')).status, 409);
+    assert.equal((await api('PUT', `/api/clerical/documents/${clericalDocId}`, { reference_no: 'OUT-2026-001', title: 'No longer editable', data: docPayload.data }, 'clerk1')).status, 409);
+    pdfResponse = await fetch(base + `/api/clerical/documents/${clericalDocId}/pdf`, { headers: { Authorization: 'Bearer ' + tokens.clerk1 } });
+    assert.deepEqual(Buffer.from(await pdfResponse.arrayBuffer()), originalPdf);
+    const versionDir = path.join(privateDocumentDir, String(clericalDept.id), String(clericalDocId), '2');
+    const [storedPdfName] = await fs.promises.readdir(versionDir);
+    await fs.promises.appendFile(path.join(versionDir, storedPdfName), 'tampered');
+    assert.equal((await api('GET', `/api/clerical/documents/${clericalDocId}/pdf`, null, 'clerk1')).status, 500);
+    const clericalDetail = await api('GET', `/api/clerical/documents/${clericalDocId}`, null, 'cler.head');
+    assert(clericalDetail.data.events.some((event) => event.event_type === 'issued'));
+    ok('Clerical templates, role/dept access, PDF validation and integrity, versioned review/return/issue locking');
+
+    const dispatchPayload = {
+      direction: 'incoming', reference_no: 'IN-2026-001', subject: 'Request for maintenance',
+      sender: 'Campus Office', recipient: 'Clerical Desk', due_date: new Date().toISOString().slice(0, 10),
+    };
+    assert.equal((await api('POST', '/api/clerical/dispatch', dispatchPayload, 'auditor')).status, 403);
+    assert.equal((await api('POST', '/api/clerical/dispatch', { ...dispatchPayload, due_date: '2026-99-99' }, 'clerk1')).status, 400);
+    r = await api('POST', '/api/clerical/dispatch', dispatchPayload, 'clerk1');
+    assert.equal(r.status, 201); const dispatchId = r.data.id;
+    assert.equal((await api('POST', '/api/clerical/dispatch', dispatchPayload, 'clerk1')).status, 409);
+    assert.equal((await api('PUT', `/api/clerical/dispatch/${dispatchId}`, { status: 'in_progress' }, 'clerk1')).status, 403);
+    assert.equal((await api('PUT', `/api/clerical/dispatch/${dispatchId}`, { status: 'invalid' }, 'cler.head')).status, 400);
+    const clerkUser = (await api('GET', `/api/users?dept=${clericalDept.id}`, null, 'cler.head')).data.find((user) => user.username === 'clerk1');
+    r = await api('PUT', `/api/clerical/dispatch/${dispatchId}`, { status: 'in_progress', assigned_to: clerkUser.id }, 'cler.head');
+    assert.equal(r.status, 200); assert.equal(r.data.status, 'in_progress');
+    assert.equal((await api('GET', '/api/clerical/dispatch', null, 'tech.head')).status, 403);
+    ok('Clerical diary/dispatch validation, assignment, status permissions and department isolation');
+
     console.log('\nALL TESTS PASSED');
     sock.close();
   } catch (e) { console.error('\nFAILED:', e.message); process.exitCode = 1; }
-  server.close(); await fs.promises.rm(proofDir, { recursive: true, force: true }); setTimeout(() => process.exit(process.exitCode || 0), 100);
+  server.close(); await fs.promises.rm(proofDir, { recursive: true, force: true }); await fs.promises.rm(privateDocumentDir, { recursive: true, force: true }); setTimeout(() => process.exit(process.exitCode || 0), 100);
 })();

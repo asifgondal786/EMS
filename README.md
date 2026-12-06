@@ -67,6 +67,7 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 | Custom task fields per department (text, number, date, select, checkbox, ...) | Done |
 | Custom trades per department (Electrician, Welder, ... added by the head) | Done |
 | Custom registers per department (create your own record type + fields, use immediately) | Done |
+| Clerical Phase F1 | Template library, versioned drafts, browser print-to-PDF upload, review/return/approve/issue lock, private PDF integrity checks, diary/dispatch register; SQLite local storage and private Supabase Storage adapter |
 | 8 departments with starter registers: Clerical, Accounts, Vehicular, Supply, Security, Admin, Technical, **SSR** | Starter (generic registers) |
 | SSR: camera wall (snapshot / MJPEG / HLS), automatic HTTP health checks + offline fault tasks, camera register, searchable extension directory, call log, PBX CDR CSV import & daily call stats, faults | Done |
 | Technical: 20-second cross-department fault tickets (QR asset scan, SLA timers/escalation, live status, 1–5 requester rating with low-rating auto-reopen), preventive maintenance schedules | Done |
@@ -79,7 +80,7 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
-Biometric attendance hardware integration; Asterisk/FreePBX AMI live call status; double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests.
+Biometric attendance hardware integration; Asterisk/FreePBX AMI live call status; double-entry accounting, Word-like / Excel-like editors (OnlyOffice / Univer integration), payroll, WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests. Phase F1 intentionally uses browser-generated PDFs rather than rich document editing; Vercel deployments need server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before enabling private PDF storage.
 
 ## Structure
 
@@ -92,10 +93,11 @@ server/
   custom.js       custom-field validation
   time.js         local-day helpers (reports)
   seed.js         demo data (departments, SSR, registers, tasks)
-  routes/         org, custom, tasks, chat, reports
+  routes/         org, custom, tasks, chat, clerical, reports
 public/           index.html, app.js (all views), style.css, manifest.json
 scripts/smoke-test.js
 docs/PROMPT.md    master prompt for an AI coding agent
+docs/             roadmap and feature demo guides
 ```
 
 ## Design rules to keep

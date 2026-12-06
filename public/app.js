@@ -12,6 +12,38 @@ const I18N = {
   en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', tickets: 'Fault Tickets', supply: 'Supply & Indents', fleet: 'Fleet & GPS', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', secops: 'Security Ops', handover: 'Shift handover', incidents: 'Incidents', panic: 'Panic alert', gateLog: 'Vehicle & material', equipment: 'Keys & equipment', clockIn: 'Clock in', clockOut: 'Clock out', clockQr: 'QR', clockGps: 'GPS', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
   ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', tickets: 'خرابی ٹکٹس', supply: 'اسٹور و انڈینٹ', fleet: 'گاڑیاں و جی پی ایس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', patrol: 'گشت', secops: 'سیکیورٹی آپریشنز', handover: 'شفٹ ہینڈ اوور', incidents: 'واقعات', panic: 'ہنگامی الرٹ', gateLog: 'گاڑی و سامان لاگ', equipment: 'چابیاں و سامان', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', clockQr: 'کیو آر', clockGps: 'جی پی ایس', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
+Object.assign(I18N.en, {
+  clerical: 'Documents & Dispatch', documents: 'Documents', templates: 'Templates', dispatch: 'Diary / Dispatch',
+  newDocument: 'New document', newTemplate: 'Create template', referenceNo: 'Reference no.', subject: 'Subject',
+  sender: 'From', recipient: 'To', direction: 'Direction', incoming: 'Incoming', outgoing: 'Outgoing',
+  status: 'Status', assignedTo: 'Assigned to', dueDate: 'Due date', save: 'Save', cancel: 'Cancel',
+  create: 'Create', edit: 'Edit', view: 'View', submitReview: 'Submit for review', approve: 'Approve',
+  returnForChanges: 'Return for changes', issue: 'Issue', uploadPdf: 'Upload PDF', printPreview: 'Print preview',
+  downloadPdf: 'Download PDF', docDraft: 'Draft', docReview: 'In review', docApproved: 'Approved',
+  docReturned: 'Returned', docIssued: 'Issued', printHelp: 'Print this preview to PDF, then upload the PDF for review.',
+  fieldSchema: 'Fields JSON', templateBody: 'Template body', templateExample: 'Example: Dear {{recipient}}, {{subject}}',
+  directionIncoming: 'Incoming', directionOutgoing: 'Outgoing', registered: 'Registered', inProgress: 'In progress',
+  replied: 'Replied', closed: 'Closed', filed: 'Filed', noDocuments: 'No documents yet.',
+  noDispatch: 'No dispatch entries yet.', noTemplates: 'No templates yet. A manager can create one.',
+  description: 'Description', archive: 'Archive',
+  reasonForReturn: 'Reason for return:',
+});
+Object.assign(I18N.ur, {
+  clerical: 'دستاویزات و ڈاک', documents: 'دستاویزات', templates: 'نمونے', dispatch: 'ڈائری / ڈاک',
+  newDocument: 'نئی دستاویز', newTemplate: 'نمونہ بنائیں', referenceNo: 'حوالہ نمبر', subject: 'موضوع',
+  sender: 'بھیجنے والا', recipient: 'وصول کنندہ', direction: 'قسم', incoming: 'موصولہ', outgoing: 'ارسال شدہ',
+  status: 'حالت', assignedTo: 'ذمہ دار', dueDate: 'آخری تاریخ', save: 'محفوظ کریں', cancel: 'منسوخ',
+  create: 'بنائیں', edit: 'ترمیم', view: 'دیکھیں', submitReview: 'جائزے کے لیے بھیجیں', approve: 'منظور',
+  returnForChanges: 'ترمیم کے لیے واپس', issue: 'جاری کریں', uploadPdf: 'پی ڈی ایف اپ لوڈ کریں', printPreview: 'پرنٹ پیش منظر',
+  downloadPdf: 'پی ڈی ایف ڈاؤن لوڈ', docDraft: 'مسودہ', docReview: 'جائزے میں', docApproved: 'منظور شدہ',
+  docReturned: 'واپس کیا گیا', docIssued: 'جاری شدہ', printHelp: 'اس پیش منظر کو پی ڈی ایف میں پرنٹ کریں، پھر جائزے کے لیے اپ لوڈ کریں۔',
+  fieldSchema: 'فیلڈز JSON', templateBody: 'نمونے کا متن', templateExample: 'مثال: محترم {{recipient}}، {{subject}}',
+  directionIncoming: 'موصولہ', directionOutgoing: 'ارسال شدہ', registered: 'درج', inProgress: 'جاری',
+  replied: 'جواب دیا', closed: 'بند', filed: 'محفوظ', noDocuments: 'ابھی کوئی دستاویز نہیں۔',
+  noDispatch: 'ابھی ڈاک کا کوئی اندراج نہیں۔', noTemplates: 'ابھی کوئی نمونہ نہیں۔ منتظم بنا سکتا ہے۔',
+  description: 'تفصیل', archive: 'غیر فعال کریں',
+  reasonForReturn: 'واپسی کی وجہ:',
+});
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
 const STATUS = { not_started: 'Not started', in_progress: 'In progress', paused: 'Paused', blocked: 'Blocked', review: 'Waiting review', done: 'Done' };
@@ -407,6 +439,7 @@ function navItems() {
   items.push(['#/tasks', '🗂️', t('tasks')]);
   items.push(['#/tickets', '🎫', t('tickets')]);
   items.push(['#/supply', '📦', t('supply')]);
+  if (dept() && dept().code === 'CLER') items.push(['#/clerical', '📄', t('clerical')]);
   items.push(['#/chat', '💬', t('chat')]);
   items.push(['#/attendance', '🕘', t('attendance')]);
   items.push(['#/roster', '📅', t('roster')]);
@@ -450,7 +483,7 @@ function layout() {
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
   const sel = $('#deptsel');
-  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|tickets|supply|chat|attendance|roster|leave|visitors|patrol|secops|fleet|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
+  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|tickets|supply|clerical|chat|attendance|roster|leave|visitors|patrol|secops|fleet|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
   refreshOfflineIndicator();
   refreshPanicBanner();
   $('#sync-status').onclick = () => syncOfflineQueue(true);
@@ -1536,6 +1569,297 @@ views.fleet = async (root) => {
   }
   state.onEvent = (ev) => { if (['vehicle:update', 'vehicle:geofence'].includes(ev)) guard(load)(); };
   await load();
+};
+
+views.clerical = async (root) => {
+  const isClerical = dept()?.code === 'CLER';
+  const canManage = state.user.role === 'owner'
+    || (['head', 'supervisor'].includes(state.user.role) && state.user.department_id === state.deptId && isClerical);
+  const canCreate = state.user.role !== 'auditor' && isClerical;
+  let tab = 'documents';
+  let selectedId = null;
+  let editingId = null;
+  let editingTemplateId = null;
+
+  const documentStatus = (status) => ({
+    draft: t('docDraft'), review: t('docReview'), approved: t('docApproved'), returned: t('docReturned'), issued: t('docIssued'),
+  }[status] || status);
+  const dispatchStatus = (status) => ({
+    registered: t('registered'), in_progress: t('inProgress'), replied: t('replied'), closed: t('closed'), filed: t('filed'),
+  }[status] || status);
+
+  function fieldInputs(fields, values = {}) {
+    return fields.map((field) => {
+      const value = values[field.key] === undefined || values[field.key] === null ? '' : values[field.key];
+      const required = field.required ? 'required' : '';
+      let input;
+      if (field.type === 'textarea') {
+        input = `<textarea name="${esc(field.key)}" maxlength="${field.max_length}" ${required}>${esc(value)}</textarea>`;
+      } else if (field.type === 'select') {
+        input = `<select name="${esc(field.key)}" ${required}><option value="">—</option>${field.options.map((option) => `<option value="${esc(option)}" ${String(value) === option ? 'selected' : ''}>${esc(option)}</option>`).join('')}</select>`;
+      } else {
+        const type = field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text';
+        input = `<input name="${esc(field.key)}" type="${type}" value="${esc(value)}" ${field.type === 'number' ? 'step="any"' : ''} ${field.type === 'text' ? `maxlength="${field.max_length}"` : ''} ${required}>`;
+      }
+      return `<label>${esc(field.label)}${field.required ? ' *' : ''}${input}</label>`;
+    }).join('');
+  }
+
+  async function downloadPdf(id) {
+    const url = `/api/clerical/documents/${id}/pdf`;
+    const request = () => fetch(url, { credentials: 'same-origin', headers: state.token ? { Authorization: `Bearer ${state.token}` } : {} });
+    let response = await request();
+    if (response.status === 401) {
+      await refreshAccessToken();
+      response = await request();
+    }
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || 'Could not download PDF');
+    }
+    const blob = await response.blob();
+    const link = document.createElement('a');
+    const objectUrl = URL.createObjectURL(blob);
+    link.href = objectUrl;
+    link.download = `clerical-${id}.pdf`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+
+  function printPreview(document) {
+    const text = document.version.template_body.replace(/\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g, (_match, key) => {
+      const value = document.version.data[key];
+      return value === undefined || value === null ? '' : String(value);
+    });
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) throw new Error('Allow pop-ups to print this document');
+    printWindow.document.open();
+    printWindow.document.write(`<!doctype html><html lang="${esc(state.lang)}" dir="auto"><head><meta charset="utf-8"><title>${esc(document.title)}</title>
+      <style>body{font-family:"Noto Nastaliq Urdu","Segoe UI",Tahoma,Arial,sans-serif;margin:24mm;color:#111}h1{font-size:20pt}p{font-size:11pt;color:#444}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12pt/1.8 inherit}</style>
+      </head><body><h1>${esc(document.title)}</h1><p>${esc(t('referenceNo'))}: ${esc(document.reference_no)}</p><pre>${esc(text)}</pre></body></html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => printWindow.print(), 250);
+  }
+
+  async function load() {
+    const [templateResult, documentResult] = await Promise.all([
+      api('GET', '/clerical/templates'),
+      api('GET', '/clerical/documents'),
+    ]);
+    const templates = templateResult.rows || [];
+    const documents = documentResult.rows || [];
+    const dispatchResult = tab === 'dispatch' ? await api('GET', '/clerical/dispatch') : { rows: [] };
+    const dispatchRows = dispatchResult.rows || [];
+    const editingDocument = editingId ? await api('GET', `/clerical/documents/${editingId}`) : null;
+    let selectedDocument = selectedId ? await api('GET', `/clerical/documents/${selectedId}`) : null;
+    if (selectedDocument && selectedId === editingId) selectedDocument = editingDocument;
+    const editingTemplate = editingTemplateId ? templates.find((item) => Number(item.id) === Number(editingTemplateId)) : null;
+
+    root.innerHTML = `<div class="row clerical-heading"><h2 class="grow">${t('clerical')}</h2>
+      <div class="tabs"><button class="${tab === 'documents' ? 'active' : ''}" data-clerical-tab="documents">${t('documents')}</button>
+      <button class="${tab === 'dispatch' ? 'active' : ''}" data-clerical-tab="dispatch">${t('dispatch')}</button>
+      ${canManage ? `<button class="${tab === 'templates' ? 'active' : ''}" data-clerical-tab="templates">${t('templates')}</button>` : ''}</div></div>`;
+
+    if (tab === 'templates') {
+      root.innerHTML += `<div class="card clerical-card"><h3>${editingTemplate ? t('edit') : t('newTemplate')}</h3>
+        <form id="clerical-template-form" class="form-grid">
+          <label>Code<input name="code" maxlength="40" required pattern="[A-Za-z0-9_-]{2,40}" value="${esc(editingTemplate?.code || '')}"></label>
+          <label>Name<input name="name" maxlength="120" required value="${esc(editingTemplate?.name || '')}"></label>
+          <label class="full">${t('description')}<input name="description" maxlength="500" value="${esc(editingTemplate?.description || '')}"></label>
+          <label class="full">${t('fieldSchema')}<textarea name="fields" rows="5" required>${esc(JSON.stringify(editingTemplate?.fields || [
+            { key: 'recipient', label: 'Recipient', type: 'text', required: true },
+            { key: 'subject', label: 'Subject', type: 'text', required: true },
+            { key: 'body', label: 'Body', type: 'textarea', required: true },
+          ], null, 2))}</textarea><span class="small muted">JSON field list; keys become {{placeholders}}.</span></label>
+          <label class="full">${t('templateBody')}<textarea name="body" rows="7" required placeholder="${esc(t('templateExample'))}">${esc(editingTemplate?.body || t('templateExample'))}</textarea></label>
+          <div class="row full"><button class="btn green">${editingTemplate ? t('save') : t('create')}</button>${editingTemplate ? `<button class="btn sec" type="button" id="clerical-template-cancel">${t('cancel')}</button>` : ''}</div>
+        </form></div>
+        <div class="grid cols clerical-template-list">${templates.map((template) => `<div class="card"><b>${esc(template.name)}</b><div class="small muted">${esc(template.code)} · v${template.version}</div>
+          <p>${esc(template.description || '')}</p><div class="small">${template.fields.map((field) => esc(field.label)).join(' · ')}</div>
+          <div class="row clerical-actions"><button class="btn sec sm" data-template-edit="${template.id}">${t('edit')}</button>${Number(template.active) ? `<button class="btn amber sm" data-template-archive="${template.id}">${t('archive')}</button>` : ''}</div></div>`).join('') || `<div class="card muted">${t('noTemplates')}</div>`}</div>`;
+      $('#clerical-template-form', root).onsubmit = guard(async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        let fields;
+        try { fields = JSON.parse(form.elements.fields.value); }
+        catch { throw new Error('Fields JSON is not valid'); }
+        const payload = {
+          code: form.elements.code.value,
+          name: form.elements.name.value,
+          description: form.elements.description.value,
+          fields,
+          body: form.elements.body.value,
+        };
+        if (editingTemplate) await api('PUT', `/clerical/templates/${editingTemplate.id}`, payload);
+        else await api('POST', '/clerical/templates', payload);
+        editingTemplateId = null;
+        toast(t('save'));
+        await load();
+      });
+      $('#clerical-template-cancel', root)?.addEventListener('click', () => { editingTemplateId = null; load(); });
+      $$('[data-template-edit]', root).forEach((button) => {
+        button.onclick = () => { editingTemplateId = Number(button.dataset.templateEdit); load(); };
+      });
+      $$('[data-template-archive]', root).forEach((button) => {
+        button.onclick = guard(async () => {
+          await api('POST', `/clerical/templates/${button.dataset.templateArchive}/archive`, {});
+          await load();
+        });
+      });
+    } else if (tab === 'dispatch') {
+      const clericalUsers = (state.users || []).filter((user) => Number(user.department_id) === Number(state.deptId) && user.role !== 'auditor');
+      root.innerHTML += `${canCreate ? `<div class="card clerical-card"><h3>${t('dispatch')}</h3><form id="clerical-dispatch-form" class="form-grid">
+        <label>${t('direction')}<select name="direction"><option value="incoming">${t('directionIncoming')}</option><option value="outgoing">${t('directionOutgoing')}</option></select></label>
+        <label>${t('referenceNo')}<input name="reference_no" maxlength="80" required></label>
+        <label class="full">${t('subject')}<input name="subject" maxlength="200" required></label>
+        <label>${t('sender')}<input name="sender" maxlength="160"></label><label>${t('recipient')}<input name="recipient" maxlength="160"></label>
+        ${canManage ? `<label>${t('assignedTo')}<select name="assigned_to"><option value="">—</option>${clericalUsers.map((user) => `<option value="${user.id}">${esc(user.full_name)}</option>`).join('')}</select></label>` : ''}
+        <label>${t('dueDate')}<input name="due_date" type="date"></label><button class="btn green">${t('create')}</button></form></div>` : ''}
+        <div class="grid cols clerical-dispatch-list">${dispatchRows.map((entry) => `<article class="card clerical-entry">
+          <div class="row"><b class="grow">${esc(entry.reference_no)} · ${esc(entry.subject)}</b><span class="pill ${esc(entry.status)}">${esc(dispatchStatus(entry.status))}</span></div>
+          <div class="small muted">${esc(entry.direction === 'incoming' ? t('directionIncoming') : t('directionOutgoing'))} · ${esc(entry.sender || '—')} → ${esc(entry.recipient || '—')}</div>
+          <div class="small muted">${t('assignedTo')}: ${esc(entry.assigned_name || '—')} · ${t('dueDate')}: ${esc(entry.due_date || '—')}</div>
+          ${entry.document_id ? `<div class="small">${t('documents')}: #${entry.document_id} ${esc(entry.document_title || '')}</div>` : ''}
+          ${canManage ? `<form class="row clerical-dispatch-update" data-dispatch-id="${entry.id}">
+            <select name="status">${[['registered','registered'],['in_progress','inProgress'],['replied','replied'],['closed','closed'],['filed','filed']].map(([value,key]) => `<option value="${value}" ${entry.status === value ? 'selected' : ''}>${t(key)}</option>`).join('')}</select>
+            <button class="btn sec sm">${t('save')}</button></form>` : ''}</article>`).join('') || `<div class="card muted">${t('noDispatch')}</div>`}</div>`;
+      const dispatchForm = $('#clerical-dispatch-form', root);
+      if (dispatchForm) dispatchForm.onsubmit = guard(async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        await api('POST', '/clerical/dispatch', {
+          direction: form.elements.direction.value,
+          reference_no: form.elements.reference_no.value,
+          subject: form.elements.subject.value,
+          sender: form.elements.sender.value,
+          recipient: form.elements.recipient.value,
+          assigned_to: form.elements.assigned_to?.value || null,
+          due_date: form.elements.due_date.value || null,
+        });
+        toast(t('create'));
+        await load();
+      });
+      $$('.clerical-dispatch-update', root).forEach((form) => {
+        form.onsubmit = guard(async (event) => {
+          event.preventDefault();
+          await api('PUT', `/clerical/dispatch/${form.dataset.dispatchId}`, { status: form.elements.status.value });
+          await load();
+        });
+      });
+    } else {
+      const editVersion = editingDocument && editingDocument.version;
+      const selectedTemplateId = editingDocument ? editingDocument.template_id : (templates[0] && templates[0].id);
+      const selectedTemplate = templates.find((template) => Number(template.id) === Number(selectedTemplateId));
+      const editorFields = editVersion ? editVersion.fields : (selectedTemplate ? selectedTemplate.fields : []);
+      const editorData = editVersion ? editVersion.data : {};
+      const documentForm = canCreate && (editingDocument || templates.length) ? `<div class="card clerical-card"><h3>${editingDocument ? t('edit') : t('newDocument')}</h3>
+        <form id="clerical-document-form" class="form-grid">
+          ${editingDocument ? `<div class="full small muted">${esc(editingDocument.reference_no)}</div>` : `<label class="full">${t('templates')}<select name="template_id" id="clerical-template-select" required>${templates.map((template) => `<option value="${template.id}" ${Number(template.id) === Number(selectedTemplateId) ? 'selected' : ''}>${esc(template.name)}</option>`).join('')}</select></label>`}
+          <label>${t('referenceNo')}<input name="reference_no" maxlength="80" required value="${esc(editingDocument?.reference_no || '')}"></label>
+          <label>${t('subject')}<input name="title" maxlength="200" required value="${esc(editingDocument?.title || '')}"></label>
+          <div id="clerical-document-fields" class="form-grid full">${fieldInputs(editorFields, editorData)}</div>
+          <div class="row full"><button class="btn green">${t('save')}</button>${editingDocument ? `<button class="btn sec" type="button" id="clerical-cancel-edit">${t('cancel')}</button>` : ''}</div>
+        </form></div>` : (!templates.length ? `<div class="card muted">${t('noTemplates')}</div>` : '');
+      root.innerHTML += `${documentForm}<div class="grid cols clerical-document-list">
+        ${documents.map((document) => `<article class="card clerical-entry"><div class="row"><b class="grow">${esc(document.reference_no)} · ${esc(document.title)}</b><span class="pill ${esc(document.status)}">${esc(documentStatus(document.status))}</span></div>
+          <div class="small muted">#${document.id} · v${document.current_version}</div>
+          <div class="row" style="margin-top:8px"><button class="btn sec sm" data-document-view="${document.id}">${t('view')}</button>
+          ${canCreate && ['draft','returned'].includes(document.status) && (canManage || Number(document.created_by) === Number(state.user.id)) ? `<button class="btn sec sm" data-document-edit="${document.id}">${t('edit')}</button>` : ''}</div></article>`).join('') || `<div class="card muted">${t('noDocuments')}</div>`}</div>
+        ${selectedDocument ? `<article class="card clerical-document-detail"><div class="row"><h3 class="grow">${esc(selectedDocument.title)}</h3><span class="pill ${esc(selectedDocument.status)}">${esc(documentStatus(selectedDocument.status))}</span></div>
+          <div class="small muted">${esc(selectedDocument.reference_no)} · v${selectedDocument.version.version} · ${t('referenceNo')}: ${esc(selectedDocument.version.content_sha256.slice(0, 12))}</div>
+          <pre class="clerical-preview">${esc(selectedDocument.version.template_body.replace(/\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g, (_match, key) => selectedDocument.version.data[key] ?? ''))}</pre>
+          <div class="row clerical-actions">
+            <button class="btn sec sm" id="clerical-print">${t('printPreview')}</button>
+            ${selectedDocument.version.has_pdf ? `<button class="btn sec sm" id="clerical-download">${t('downloadPdf')}</button>` : ''}
+            ${canCreate && ['draft','returned'].includes(selectedDocument.status) && (canManage || Number(selectedDocument.created_by) === Number(state.user.id)) && !selectedDocument.version.has_pdf ? `<form id="clerical-pdf-form" class="row"><input type="file" name="pdf" accept="application/pdf" required><button class="btn sec sm">${t('uploadPdf')}</button></form>` : ''}
+            ${canCreate && ['draft','returned'].includes(selectedDocument.status) && (canManage || Number(selectedDocument.created_by) === Number(state.user.id)) ? `<button class="btn amber sm" id="clerical-submit" ${selectedDocument.version.has_pdf ? '' : 'disabled'}>${t('submitReview')}</button>` : ''}
+            ${canManage && selectedDocument.status === 'review' ? `<button class="btn green sm" id="clerical-approve">${t('approve')}</button><button class="btn amber sm" id="clerical-return">${t('returnForChanges')}</button>` : ''}
+            ${canManage && selectedDocument.status === 'approved' ? `<button class="btn green sm" id="clerical-issue">${t('issue')}</button>` : ''}
+          </div>
+          ${selectedDocument.events.length ? `<details><summary>${t('status')}</summary><ul class="clerical-events">${selectedDocument.events.map((event) => `<li>${esc(event.event_type)} · ${esc(event.actor_name)} · ${dt(event.created_at)}${event.note ? ` · ${esc(event.note)}` : ''}</li>`).join('')}</ul></details>` : ''}</article>` : ''}`;
+
+      const templateSelect = $('#clerical-template-select', root);
+      if (templateSelect) templateSelect.onchange = () => {
+        const template = templates.find((item) => Number(item.id) === Number(templateSelect.value));
+        $('#clerical-document-fields', root).innerHTML = fieldInputs(template ? template.fields : []);
+      };
+      const form = $('#clerical-document-form', root);
+      if (form) form.onsubmit = guard(async (event) => {
+        event.preventDefault();
+        const selected = editingDocument
+          ? { fields: editVersion.fields }
+          : templates.find((item) => Number(item.id) === Number(form.elements.template_id.value));
+        if (!selected) throw new Error('Choose an active template');
+        const data = {};
+        for (const field of selected.fields) data[field.key] = form.elements[field.key].value;
+        const payload = { title: form.elements.title.value, reference_no: form.elements.reference_no.value, data };
+        const result = editingDocument
+          ? await api('PUT', `/clerical/documents/${editingDocument.id}`, payload)
+          : await api('POST', '/clerical/documents', { ...payload, template_id: Number(form.elements.template_id.value) });
+        selectedId = result.id;
+        editingId = null;
+        toast(t('save'));
+        await load();
+      });
+      const cancelEdit = $('#clerical-cancel-edit', root);
+      if (cancelEdit) cancelEdit.onclick = () => { editingId = null; load(); };
+      $$('[data-document-view]', root).forEach((button) => {
+        button.onclick = () => { selectedId = Number(button.dataset.documentView); editingId = null; load(); };
+      });
+      $$('[data-document-edit]', root).forEach((button) => {
+        button.onclick = () => { selectedId = Number(button.dataset.documentEdit); editingId = Number(button.dataset.documentEdit); load(); };
+      });
+      const pdfForm = $('#clerical-pdf-form', root);
+      if (pdfForm) pdfForm.onsubmit = guard(async (event) => {
+        event.preventDefault();
+        const file = pdfForm.elements.pdf.files[0];
+        if (!file || file.size > 3 * 1024 * 1024) throw new Error('Choose a PDF no larger than 3 MB');
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('Could not read the selected PDF'));
+          reader.readAsDataURL(file);
+        });
+        await api('POST', `/clerical/documents/${selectedDocument.id}/pdf`, { data_url: dataUrl });
+        await load();
+      });
+      const printButton = $('#clerical-print', root);
+      if (printButton) printButton.onclick = guard(() => printPreview(selectedDocument));
+      const downloadButton = $('#clerical-download', root);
+      if (downloadButton) downloadButton.onclick = guard(() => downloadPdf(selectedDocument.id));
+      const submitButton = $('#clerical-submit', root);
+      if (submitButton) submitButton.onclick = guard(async () => {
+        await api('POST', `/clerical/documents/${selectedDocument.id}/submit`, {});
+        await load();
+      });
+      const approveButton = $('#clerical-approve', root);
+      if (approveButton) approveButton.onclick = guard(async () => {
+        await api('POST', `/clerical/documents/${selectedDocument.id}/decision`, { decision: 'approved' });
+        await load();
+      });
+      const returnButton = $('#clerical-return', root);
+      if (returnButton) returnButton.onclick = guard(async () => {
+        const note = window.prompt(t('reasonForReturn'));
+        if (note === null) return;
+        await api('POST', `/clerical/documents/${selectedDocument.id}/decision`, { decision: 'returned', note });
+        await load();
+      });
+      const issueButton = $('#clerical-issue', root);
+      if (issueButton) issueButton.onclick = guard(async () => {
+        await api('POST', `/clerical/documents/${selectedDocument.id}/issue`, {});
+        await load();
+      });
+    }
+
+    $$('[data-clerical-tab]', root).forEach((button) => {
+      button.onclick = () => { tab = button.dataset.clericalTab; load(); };
+    });
+    state.onEvent = (event) => {
+      if (event === 'document:update' || event === 'dispatch:update') guard(load)();
+    };
+  }
+  return load();
 };
 
 // ===== Setup: custom fields, record types, trades, employees =====

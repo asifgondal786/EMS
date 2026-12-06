@@ -21,6 +21,7 @@ const idTables = new Set([
   'tech_tickets', 'tech_pm_schedules', 'ssr_camera_checks', 'ssr_call_logs',
   'supply_items', 'supply_indents', 'supply_ledger', 'supply_stock_takes',
   'vehicles', 'vehicle_positions', 'vehicle_geofences', 'vehicle_trips', 'vehicle_maintenance', 'audit_log',
+  'clerical_templates', 'clerical_documents', 'clerical_document_versions', 'clerical_document_events', 'clerical_dispatch',
 ]);
 
 function prepareSql(sql) {

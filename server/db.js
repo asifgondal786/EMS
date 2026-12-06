@@ -675,6 +675,95 @@ CREATE TABLE IF NOT EXISTS vehicle_maintenance (
   logged_by INTEGER NOT NULL REFERENCES users(id)
 );
 CREATE INDEX IF NOT EXISTS idx_vehicle_maint_veh ON vehicle_maintenance(vehicle_id, serviced_at);
+
+CREATE TABLE IF NOT EXISTS clerical_templates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT,
+  body TEXT NOT NULL,
+  fields_json TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(department_id, code)
+);
+CREATE INDEX IF NOT EXISTS idx_clerical_templates_dept ON clerical_templates(department_id, active, id);
+
+CREATE TABLE IF NOT EXISTS clerical_documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  template_id INTEGER NOT NULL REFERENCES clerical_templates(id),
+  reference_no TEXT NOT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','review','approved','returned','issued')),
+  current_version INTEGER NOT NULL DEFAULT 1,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  submitted_at TEXT,
+  approved_by INTEGER REFERENCES users(id),
+  approved_at TEXT,
+  issued_by INTEGER REFERENCES users(id),
+  issued_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(department_id, reference_no)
+);
+CREATE INDEX IF NOT EXISTS idx_clerical_documents_dept_status ON clerical_documents(department_id, status, updated_at);
+CREATE INDEX IF NOT EXISTS idx_clerical_documents_creator ON clerical_documents(created_by, updated_at);
+
+CREATE TABLE IF NOT EXISTS clerical_document_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  document_id INTEGER NOT NULL REFERENCES clerical_documents(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  template_version INTEGER NOT NULL,
+  template_snapshot TEXT NOT NULL,
+  fields_snapshot TEXT NOT NULL,
+  data_json TEXT NOT NULL,
+  content_sha256 TEXT NOT NULL,
+  pdf_object_key TEXT,
+  pdf_sha256 TEXT,
+  pdf_size INTEGER,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  UNIQUE(document_id, version)
+);
+CREATE INDEX IF NOT EXISTS idx_clerical_doc_versions_document ON clerical_document_versions(document_id, version);
+
+CREATE TABLE IF NOT EXISTS clerical_document_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  document_id INTEGER NOT NULL REFERENCES clerical_documents(id) ON DELETE CASCADE,
+  actor_id INTEGER NOT NULL REFERENCES users(id),
+  event_type TEXT NOT NULL,
+  from_status TEXT,
+  to_status TEXT,
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_clerical_doc_events_document ON clerical_document_events(document_id, id);
+
+CREATE TABLE IF NOT EXISTS clerical_dispatch (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  direction TEXT NOT NULL CHECK (direction IN ('incoming','outgoing')),
+  reference_no TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  sender TEXT,
+  recipient TEXT,
+  assigned_to INTEGER REFERENCES users(id),
+  document_id INTEGER REFERENCES clerical_documents(id),
+  status TEXT NOT NULL DEFAULT 'registered' CHECK (status IN ('registered','in_progress','replied','closed','filed')),
+  due_date TEXT,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(department_id, direction, reference_no)
+);
+CREATE INDEX IF NOT EXISTS idx_clerical_dispatch_dept_status ON clerical_dispatch(department_id, status, id);
+CREATE INDEX IF NOT EXISTS idx_clerical_dispatch_assigned ON clerical_dispatch(assigned_to, status, id);
 `);
 
 // Additive migration for existing SQLite databases created before password reset support.

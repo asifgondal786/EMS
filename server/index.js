@@ -25,6 +25,7 @@ app.use(helmet({
 // Photo proof gets a route-specific parser limit before the standard small JSON limit.
 app.use('/api/tasks/:id/proof', express.json({ limit: '3mb' }), require('./routes/task-proof'));
 app.use('/api/channels/:id/voice-notes', express.json({ limit: '3mb' }), require('./routes/voice-notes'));
+app.use('/api/clerical/documents/:id/pdf', express.json({ limit: '4.2mb' }));
 app.use(express.json({ limit: '256kb' }));
 app.use('/api/auth/login', rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -47,6 +48,7 @@ app.use('/api', require('./routes/technical'));
 app.use('/api', require('./routes/ssr'));
 app.use('/api', require('./routes/supply'));
 app.use('/api', require('./routes/vehicular'));
+app.use('/api', require('./routes/clerical'));
 app.use('/api', require('./routes/chat'));
 app.use('/api', require('./routes/reports'));
 app.get('/api/health', async (req, res, next) => {
