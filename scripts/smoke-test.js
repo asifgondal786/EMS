@@ -1,6 +1,8 @@
 // End-to-end smoke test: boots the server on a random port with an in-memory DB and exercises the main flows.
 process.env.DB_FILE = ':memory:';
 process.env.DB_BACKEND = 'sqlite';
+process.env.ALLOW_LOCAL_CAMERA_PROBE = '1';
+const http = require('http');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -294,6 +296,60 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('POST', `/api/security/equipment/${equipId}/return`, { return_note: 'All intact' }, 'sec.guard1')).status, 200);
     assert.equal((await api('POST', `/api/security/equipment/${equipId}/return`, {}, 'sec.guard1')).status, 409);
     ok('Security shift handover, incident auto-task, panic broadcast, vehicle/material gate log and key/equipment register');
+
+    // Phase D: Technical fault tickets, SLA, rating auto-reopen, Preventive Maintenance
+    assert.equal((await api('POST', '/api/tech/tickets', { title: 'x', location: 'y' }, 'auditor')).status, 403);
+    r = await api('POST', '/api/tech/tickets', { title: 'UPS beeping continuously', location: 'Accounts Hall', asset_code: 'UPS-02', priority: 'urgent', description: 'Battery fault light on' }, 'acc.head');
+    assert.equal(r.status, 201); const ticketId = r.data.id; assert(r.data.task_id && r.data.sla_due_at);
+    assert((await api('GET', '/api/tech/tickets', null, 'ssr.op1')).data.rows.every((x) => x.id !== ticketId));
+    assert((await api('GET', '/api/tech/tickets', null, 'acc.head')).data.rows.some((x) => x.id === ticketId));
+    assert.equal((await api('POST', `/api/tech/tickets/${ticketId}/status`, { status: 'fixed' }, 'acc.head')).status, 403);
+    r = await api('POST', `/api/tech/tickets/${ticketId}/status`, { status: 'working' }, 'tech.sup'); assert.equal(r.status, 200); assert.equal(r.data.status, 'working');
+    r = await api('POST', `/api/tech/tickets/${ticketId}/status`, { status: 'fixed' }, 'tech.sup'); assert.equal(r.status, 200); assert.equal(r.data.status, 'fixed');
+    r = await api('POST', `/api/tech/tickets/${ticketId}/feedback`, { rating: 2, comment: 'Still beeping' }, 'acc.head');
+    assert.equal(r.status, 200); assert.equal(r.data.status, 'reopened');
+    await api('POST', `/api/tech/tickets/${ticketId}/status`, { status: 'fixed' }, 'tech.sup');
+    r = await api('POST', `/api/tech/tickets/${ticketId}/feedback`, { rating: 5, comment: 'Fixed properly' }, 'acc.head');
+    assert.equal(r.status, 200); assert.equal(r.data.status, 'closed');
+    assert.equal((await api('POST', '/api/tech/tickets/check-sla', {}, 'acc.head')).status, 403);
+    assert.equal((await api('POST', '/api/tech/tickets/check-sla', {}, 'tech.sup')).status, 200);
+
+    assert.equal((await api('POST', '/api/tech/pm', { asset_name: 'Gen 1', frequency: 'weekly' }, 'tech.elec')).status, 403);
+    r = await api('POST', '/api/tech/pm', { asset_name: 'Main Generator', asset_code: 'GEN-01', location: 'Power Room', frequency: 'weekly', assignee_id: elec.id, checklist: 'Check oil & coolant' }, 'tech.head');
+    assert.equal(r.status, 201);
+    r = await api('POST', '/api/tech/pm/run', {}, 'tech.sup');
+    assert.equal(r.status, 200); assert(r.data.created_count >= 1);
+    ok('Technical fault tickets, live status, rating auto-reopen, SLA check and PM schedules');
+
+    // Phase D: SSR camera health check + PBX extension search & CDR import
+    const mockCamServer = http.createServer((req, res) => {
+      res.writeHead(req.url === '/ok' ? 200 : 500);
+      res.end(req.url === '/ok' ? 'ok' : 'fail');
+    });
+    await new Promise((resolve) => mockCamServer.listen(0, '127.0.0.1', resolve));
+    const camPort = mockCamServer.address().port;
+    try {
+      await api('POST', '/api/records', { record_type_id: cam.id, data: { camera_name: 'Probe OK Cam', stream_type: 'snapshot', stream_url: `http://127.0.0.1:${camPort}/ok`, status: 'Offline' } }, 'ssr.op1');
+      await api('POST', '/api/records', { record_type_id: cam.id, data: { camera_name: 'Probe Fail Cam', stream_type: 'snapshot', stream_url: `http://127.0.0.1:${camPort}/fail`, status: 'Online' } }, 'ssr.op1');
+      r = await api('POST', '/api/ssr/cameras/health-check', {}, 'ssr.op1');
+      assert.equal(r.status, 200);
+      assert(r.data.online >= 1 && r.data.offline >= 1);
+      const failResult = r.data.results.find((x) => x.camera_name === 'Probe Fail Cam');
+      assert(failResult && failResult.status === 'offline' && failResult.fault_task_id);
+      assert((await api('GET', '/api/ssr/cameras/health', null, 'ssr.head')).data.rows.length >= 2);
+    } finally { mockCamServer.close(); }
+
+    r = await api('GET', '/api/ssr/exchange/extensions?q=Gate', null, 'acc.head');
+    assert.equal(r.status, 200); assert(r.data.rows.some((x) => /Gate/i.test(x.name_office || '')));
+    const nowIso = new Date().toISOString();
+    const cdrCsv = `call_at,from_ext,to_ext,direction,duration_seconds,note,external_ref\n${nowIso},101,110,internal,90,Morning check,cdr-smoke-1\n${nowIso},110,200,incoming,45,Visitor confirm,cdr-smoke-2`;
+    r = await api('POST', '/api/ssr/exchange/cdr-import', { csv: cdrCsv }, 'ssr.op1');
+    assert.equal(r.status, 201); assert.equal(r.data.imported, 2);
+    r = await api('POST', '/api/ssr/exchange/cdr-import', { csv: cdrCsv }, 'ssr.op1');
+    assert.equal(r.status, 201); assert.equal(r.data.imported, 0); assert.equal(r.data.skipped, 2);
+    r = await api('GET', '/api/ssr/exchange/stats', null, 'ssr.op1');
+    assert.equal(r.status, 200); assert(r.data.total_calls >= 2);
+    ok('SSR camera health check, offline fault creation, extension directory search and PBX CDR import/stats');
     console.log('\nALL TESTS PASSED');
     sock.close();
   } catch (e) { console.error('\nFAILED:', e.message); process.exitCode = 1; }

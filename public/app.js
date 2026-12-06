@@ -9,8 +9,8 @@ const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [
 let refreshInFlight = null;
 
 const I18N = {
-  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', secops: 'Security Ops', handover: 'Shift handover', incidents: 'Incidents', panic: 'Panic alert', gateLog: 'Vehicle & material', equipment: 'Keys & equipment', clockIn: 'Clock in', clockOut: 'Clock out', clockQr: 'QR', clockGps: 'GPS', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
-  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', patrol: 'گشت', secops: 'سیکیورٹی آپریشنز', handover: 'شفٹ ہینڈ اوور', incidents: 'واقعات', panic: 'ہنگامی الرٹ', gateLog: 'گاڑی و سامان لاگ', equipment: 'چابیاں و سامان', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', clockQr: 'کیو آر', clockGps: 'جی پی ایس', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
+  en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', tickets: 'Fault Tickets', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', secops: 'Security Ops', handover: 'Shift handover', incidents: 'Incidents', panic: 'Panic alert', gateLog: 'Vehicle & material', equipment: 'Keys & equipment', clockIn: 'Clock in', clockOut: 'Clock out', clockQr: 'QR', clockGps: 'GPS', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
+  ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', tickets: 'خرابی ٹکٹس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', patrol: 'گشت', secops: 'سیکیورٹی آپریشنز', handover: 'شفٹ ہینڈ اوور', incidents: 'واقعات', panic: 'ہنگامی الرٹ', gateLog: 'گاڑی و سامان لاگ', equipment: 'چابیاں و سامان', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', clockQr: 'کیو آر', clockGps: 'جی پی ایس', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -346,7 +346,7 @@ function connectSocket() {
       if (!state.user || !navigator.onLine) return;
       refreshPanicBanner();
       if (!state.onEvent) return;
-      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update']) state.onEvent(ev, {});
+      for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update', 'ticket:update', 'pm:update', 'ssr:health', 'ssr:calls']) state.onEvent(ev, {});
     }, 10000);
     return;
   }
@@ -370,7 +370,7 @@ function connectSocket() {
       socket.connect();
     } catch { logout(); }
   });
-  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update', 'presence']) {
+  for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update', 'ticket:update', 'pm:update', 'ssr:health', 'ssr:calls', 'presence']) {
     state.socket.on(ev, (p) => {
       if (ev === 'panic:alert') {
         if (p && p.status === 'active') toast(`🚨 PANIC: ${p.triggered_by_name || 'Security'}${p.location ? ' @ ' + p.location : ''} — ${p.message || 'Emergency!'}`, true);
@@ -402,6 +402,7 @@ function navItems() {
   items.push(['#/my', '✅', t('my')]);
   if (!isField) items.push(['#/live', '📡', t('live')]);
   items.push(['#/tasks', '🗂️', t('tasks')]);
+  items.push(['#/tickets', '🎫', t('tickets')]);
   items.push(['#/chat', '💬', t('chat')]);
   items.push(['#/attendance', '🕘', t('attendance')]);
   items.push(['#/roster', '📅', t('roster')]);
@@ -444,7 +445,7 @@ function layout() {
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
   const sel = $('#deptsel');
-  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|chat|attendance|roster|leave|visitors|patrol|secops|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
+  if (sel) sel.onchange = async () => { state.deptId = Number(sel.value); await loadConfig(); layout(); if (!/^#\/(live|tasks|tickets|chat|attendance|roster|leave|visitors|patrol|secops|eod|admin|my)/.test(location.hash)) location.hash = '#/live'; route(); };
   refreshOfflineIndicator();
   refreshPanicBanner();
   $('#sync-status').onclick = () => syncOfflineQueue(true);
@@ -1146,11 +1147,14 @@ function renderRegister(root, rt, opts = {}) {
   async function load() { rows = await api('GET', `/records?record_type=${rt.id}&q=${encodeURIComponent(q)}`); draw(); }
   function draw() {
     const canEdit = state.user.role !== 'auditor';
+    const hasStock = rt.fields.some((f) => /^qty/.test(f.key)) && rt.fields.some((f) => f.key === 'min_qty');
+    const hasExpiry = rt.fields.some((f) => f.type === 'date' && /expiry|due_date|next_service/.test(f.key));
+    const legend = [hasStock ? 'Orange row = stock at or below minimum.' : '', hasExpiry ? 'Red date = expired, amber = within 30 days.' : ''].filter(Boolean).join(' ');
     root.innerHTML = `<div class="row" style="margin-bottom:10px">${opts.noTitle ? '' : `<h2 class="grow" style="margin:0">${esc(rt.icon || '')} ${esc(rt.name)}</h2>`}${opts.noTitle ? '<span class="grow"></span>' : ''}
       <input id="q" class="inline" placeholder="Search..." value="${esc(q)}" style="min-width:160px">${canEdit ? '<button class="btn" id="add">+ Add</button>' : ''}</div>
       <div class="tablewrap"><table><tr>${rt.fields.map((f) => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr>
       ${rows.map((r) => `<tr class="${lowStock(rt, r.data) ? 'low' : ''}">${rt.fields.map((f) => `<td class="${expiryClass(f, r.data[f.key])}">${showValue(f, r.data[f.key])}</td>`).join('')}<td style="white-space:nowrap">${canEdit && (state.user.role !== 'field') ? `<button class="btn sec sm" data-e="${r.id}">Edit</button>` : ''}${isMgr() ? ` <button class="btn sec sm" data-d="${r.id}">✕</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="${rt.fields.length + 1}" class="muted">No records yet.</td></tr>`}</table></div>
-      <div class="muted small" style="margin-top:6px">Orange row = stock at or below minimum. Red date = expired, amber = within 30 days.</div>`;
+      ${legend ? `<div class="muted small" style="margin-top:6px">${legend}</div>` : ''}`;
     let tm; $('#q', root).oninput = (e) => { q = e.target.value; clearTimeout(tm); tm = setTimeout(() => guard(load)(), 250); };
     const add = $('#add', root); if (add) add.onclick = () => edit();
     $$('[data-e]', root).forEach((b) => (b.onclick = () => edit(rows.find((r) => r.id === Number(b.dataset.e)))));
@@ -1174,24 +1178,125 @@ views.rec = async (root, id) => {
   await renderRegister(root, rt);
 };
 
+// ===== Technical Fault Tickets & Preventive Maintenance =====
+views.tickets = async (root) => {
+  const isTechDept = dept()?.code === 'TECH' || state.user.role === 'owner';
+  const canManageTech = isMgr() && (state.user.role === 'owner' || (dept()?.code === 'TECH' && state.user.department_id === state.deptId));
+  const canSubmit = state.user.role !== 'auditor';
+  let tab = 'tickets';
+  const ticketPill = { received: 'idle', assigned: 'assigned', on_the_way: 'working', working: 'working', fixed: 'review', closed: 'done', reopened: 'blocked' };
+
+  async function load() {
+    const [ticketsData, pmData, extData] = await Promise.all([
+      api('GET', '/tech/tickets'),
+      isTechDept ? api('GET', '/tech/pm').catch(() => ({ rows: [] })) : Promise.resolve({ rows: [] }),
+      api('GET', '/ssr/exchange/extensions').catch(() => ({ rows: [] })),
+    ]);
+    const tickets = ticketsData.rows || [];
+    const pmRows = pmData.rows || [];
+    const exts = extData.rows || [];
+    const techUsers = dept()?.code === 'TECH' ? state.users.filter((u) => u.role !== 'auditor') : [];
+
+    let bodyHtml = '';
+    if (tab === 'tickets') {
+      bodyHtml = `${canSubmit ? `<div class="card" style="margin-bottom:14px"><h3>Report fault (20-second request)</h3><form id="ticket-form" class="form-grid">
+        <label>Fault / problem *<input name="title" required maxlength="200" placeholder="e.g. Corridor lights flickering"></label>
+        <label>Location *<input name="location" required maxlength="120" placeholder="e.g. Block A, Room 204"></label>
+        <label>Asset code / QR<div class="row"><input name="asset_code" id="ticket-asset" maxlength="80" class="grow" placeholder="Optional asset tag"><button class="btn sec sm" type="button" id="scan-asset">📷 QR</button></div></label>
+        <label>Priority<select name="priority"><option value="normal">normal (8h SLA)</option><option value="high">high (4h SLA)</option><option value="urgent">urgent (1h SLA)</option><option value="low">low (24h SLA)</option></select></label>
+        ${canManageTech && techUsers.length ? `<label>Assign technician<select name="assigned_to"><option value="">Auto (Supervisor)</option>${techUsers.map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label>` : ''}
+        <label class="full">Details<textarea name="description" maxlength="2000" placeholder="Short description of the fault"></textarea></label>
+        <button class="btn green">Submit fault ticket</button></form></div>` : ''}
+        ${canManageTech ? `<div class="row" style="margin-bottom:10px"><button class="btn amber sm" id="check-sla">Check SLA &amp; escalate overdue</button></div>` : ''}
+        <div class="grid cols">${tickets.map((tk) => {
+          const isTechnician = tk.assigned_to === state.user.id || canManageTech;
+          const canRate = tk.requester_id === state.user.id && ['fixed', 'closed'].includes(tk.status) && state.user.role !== 'auditor';
+          const breached = !['fixed', 'closed'].includes(tk.status) && Date.parse(tk.sla_due_at) < Date.now();
+          return `<div class="card"><div class="row"><b class="grow">#${tk.id} ${esc(tk.title)}</b><span class="pill ${ticketPill[tk.status] || ''}">${esc(tk.status.replace(/_/g, ' '))}</span><span class="pill ${esc(tk.priority)}">${esc(tk.priority)}</span></div>
+            <div class="small">📍 ${esc(tk.location)}${tk.asset_code ? ` · Tag: <code>${esc(tk.asset_code)}</code>` : ''}</div>
+            ${tk.description ? `<div class="small muted" style="white-space:pre-wrap;margin-top:4px">${esc(tk.description)}</div>` : ''}
+            <div class="small muted" style="margin-top:4px">By ${esc(tk.requester_name)}${tk.assigned_to_name ? ` · Tech: <b>${esc(tk.assigned_to_name)}</b>` : ''} · SLA: ${dt(tk.sla_due_at)}${tk.escalated_at ? ' <b style="color:var(--red)">(Escalated)</b>' : breached ? ' <b style="color:var(--red)">(SLA Overdue)</b>' : ''}</div>
+            ${tk.rating ? `<div class="small" style="margin-top:4px">⭐ Rating: <b>${tk.rating}/5</b>${tk.feedback_comment ? ` — ${esc(tk.feedback_comment)}` : ''}</div>` : ''}
+            ${isTechnician && tk.status !== 'closed' ? `<div class="row" style="margin-top:8px">${['received', 'assigned', 'reopened'].includes(tk.status) ? `<button class="btn sm" data-tstat="on_the_way" data-tid="${tk.id}">On the way</button>` : ''}${['received', 'assigned', 'on_the_way', 'reopened'].includes(tk.status) ? `<button class="btn green sm" data-tstat="working" data-tid="${tk.id}">Working</button>` : ''}${tk.status !== 'fixed' ? `<button class="btn amber sm" data-tstat="fixed" data-tid="${tk.id}">Mark fixed</button>` : ''}${canManageTech ? `<button class="btn sec sm" data-tstat="closed" data-tid="${tk.id}">Close</button>` : ''}</div>` : ''}
+            ${canRate ? `<div class="row" style="margin-top:8px"><button class="btn green sm" data-rate-ticket="${tk.id}">Rate fix (1–5 ★)</button></div>` : ''}</div>`;
+        }).join('') || '<div class="card muted">No fault tickets yet.</div>'}</div>`;
+    } else if (tab === 'pm') {
+      bodyHtml = `${canManageTech ? `<div class="card" style="margin-bottom:14px"><div class="row"><h3 class="grow" style="margin:0">Preventive maintenance schedules</h3><button class="btn amber sm" id="run-pm">Run due PM tasks</button></div>
+        <form id="pm-form" class="form-grid" style="margin-top:8px"><label>Asset name *<input name="asset_name" required maxlength="120" placeholder="e.g. Main Generator 250kVA"></label>
+        <label>Asset code<input name="asset_code" maxlength="60"></label><label>Location<input name="location" maxlength="120"></label>
+        <label>Frequency *<select name="frequency"><option value="daily">daily</option><option value="weekly" selected>weekly</option><option value="monthly">monthly</option></select></label>
+        <label>Next run date *<input name="next_run_date" type="date" value="${localDate()}" required></label>
+        <label>Assign to<select name="assignee_id"><option value="">Supervisor / self</option>${techUsers.map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label>
+        <label class="full">Checklist<textarea name="checklist" maxlength="1000" placeholder="Oil level, coolant, battery voltage..."></textarea></label>
+        <button class="btn green">Add schedule</button></form></div>` : ''}
+        <div class="grid cols">${pmRows.map((p) => `<div class="card"><div class="row"><b class="grow">${esc(p.asset_name)}</b><span class="pill normal">${esc(p.frequency)}</span></div>
+          <div class="small muted">${p.location ? esc(p.location) + ' · ' : ''}Next due: <b>${esc(p.next_run_date)}</b>${p.assignee_name ? ` · ${esc(p.assignee_name)}` : ''}</div>
+          ${p.checklist ? `<div class="small" style="white-space:pre-wrap;margin-top:4px">${esc(p.checklist)}</div>` : ''}</div>`).join('') || '<div class="card muted">No PM schedules yet.</div>'}</div>`;
+    } else {
+      bodyHtml = `<div class="card" style="margin-bottom:14px"><input id="ext-q" placeholder="Search telephone extensions (name, office, number, department)..."></div>
+        <div class="tablewrap"><table id="ext-table"><tr><th>Extension</th><th>Name / Office</th><th>Department</th><th>Type</th><th>Location</th></tr>
+        ${exts.map((e) => `<tr><td><b>${esc(e.extension_no || '')}</b></td><td>${esc(e.name_office || '')}</td><td>${esc(e.department || '')}</td><td>${esc(e.line_type || '')}</td><td>${esc(e.location || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No extensions registered.</td></tr>'}</table></div>`;
+    }
+
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('tickets')}</h2></div>
+      <div class="tabs"><button data-tk-tab="tickets" class="${tab === 'tickets' ? 'active' : ''}">🎫 Fault Tickets</button>${isTechDept ? `<button data-tk-tab="pm" class="${tab === 'pm' ? 'active' : ''}">🗓 Preventive Maintenance</button>` : ''}<button data-tk-tab="dir" class="${tab === 'dir' ? 'active' : ''}">☎️ Extensions</button></div>${bodyHtml}`;
+    $$('[data-tk-tab]', root).forEach((b) => (b.onclick = guard(() => { tab = b.dataset.tkTab; return load(); })));
+    $('#scan-asset', root)?.addEventListener('click', guard(async () => { const code = await scanTextQr('Scan Asset QR', 'Point camera at equipment QR or enter tag', null, 'Enter asset tag:'); if (code) $('#ticket-asset', root).value = code; }));
+    $('#ticket-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/tech/tickets', f); toast('Fault ticket submitted'); await load(); }));
+    $('#check-sla', root)?.addEventListener('click', guard(async () => { const r = await api('POST', '/tech/tickets/check-sla'); toast(`SLA check complete: ${r.escalated_count} escalated`); await load(); }));
+    $('#pm-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/tech/pm', f); toast('PM schedule added'); await load(); }));
+    $('#run-pm', root)?.addEventListener('click', guard(async () => { const r = await api('POST', '/tech/pm/run'); toast(`Created ${r.created_count} PM task(s)`); await load(); }));
+    $('#ext-q', root)?.addEventListener('input', (e) => { const v = e.target.value.toLowerCase(); $$('#ext-table tr:not(:first-child)', root).forEach((tr) => { tr.style.display = tr.textContent.toLowerCase().includes(v) ? '' : 'none'; }); });
+    root.onclick = guard(async (ev) => {
+      const st = ev.target.closest('[data-tstat]');
+      if (st) { await api('POST', `/tech/tickets/${st.dataset.tid}/status`, { status: st.dataset.tstat }); toast('Ticket updated'); await load(); return; }
+      const rate = ev.target.closest('[data-rate-ticket]');
+      if (rate) {
+        const rating = Number(prompt('Rate the fix from 1 (poor, reopens ticket) to 5 (excellent):'));
+        if (!rating) return;
+        const comment = prompt('Optional feedback comment:') || '';
+        const res = await api('POST', `/tech/tickets/${rate.dataset.rateTicket}/feedback`, { rating, comment });
+        toast(res.status === 'reopened' ? 'Low rating reopened ticket for review' : 'Thank you for your feedback');
+        await load();
+      }
+    });
+  }
+  state.onEvent = (ev) => { if (['ticket:update', 'pm:update'].includes(ev)) guard(load)(); };
+  await load();
+};
+
 // ===== SSR: camera wall + exchange =====
 views.wall = async (root) => {
   const rts = state.config.recordTypes; const byCode = (c) => rts.find((r) => r.code === c);
-  const tabs = [['wall', '📹 Camera Wall'], ['extension', '☎️ Extensions'], ['call_log', '📞 Call Log'], ['camera', '🗃 Camera Register'], ['ssr_issue', '🛠 Faults']];
+  const tabs = [['wall', '📹 Camera Wall'], ['extension', '☎️ Extensions'], ['call_log', '📞 Call Log'], ['cdr', '📊 CDR Import & Stats'], ['camera', '🗃 Camera Register'], ['ssr_issue', '🛠 Faults']];
   let tab = 'wall'; let cols = 3; let refresh = null;
   async function draw() {
     if (refresh) clearInterval(refresh);
     root.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="tab"></div>`;
     $$('[data-t]', root).forEach((b) => (b.onclick = () => { tab = b.dataset.t; draw(); }));
     const box = $('#tab', root);
+    if (tab === 'cdr') {
+      const [stats, logs] = await Promise.all([api('GET', '/ssr/exchange/stats'), api('GET', '/ssr/exchange/call-logs')]);
+      box.innerHTML = `<div class="tiles"><div class="tile"><b>${stats.total_calls}</b><span>Calls today (${stats.date})</span></div>
+        <div class="tile"><b>${dur(stats.total_duration_seconds)}</b><span>Total duration</span></div>
+        <div class="tile"><b>${stats.by_direction.incoming || 0} / ${stats.by_direction.outgoing || 0}</b><span>In / Out</span></div></div>
+        ${state.user.role !== 'auditor' ? `<div class="card" style="margin-bottom:14px"><h3>Import PBX CDR CSV</h3><form id="cdr-form"><textarea name="csv" rows="4" placeholder="call_at,from_ext,to_ext,direction,duration_seconds,note,external_ref&#10;2026-12-06T09:00:00Z,101,110,internal,95,Gate check,cdr-001" required></textarea><div class="row end" style="margin-top:8px"><button class="btn green sm">Import CSV</button></div></form></div>` : ''}
+        <div class="tablewrap"><table><tr><th>Time</th><th>From</th><th>To</th><th>Direction</th><th>Duration</th><th>Note</th></tr>
+        ${(logs.rows || []).map((l) => `<tr><td class="small">${dt(l.call_at)}</td><td><b>${esc(l.from_ext)}</b></td><td><b>${esc(l.to_ext)}</b></td><td>${esc(l.direction)}</td><td>${dur(l.duration_seconds)}</td><td class="small muted">${esc(l.note || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No imported CDR call logs yet.</td></tr>'}</table></div>`;
+      $('#cdr-form', box)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const csv = new FormData(e.currentTarget).get('csv'); const r = await api('POST', '/ssr/exchange/cdr-import', { csv }); toast(`Imported ${r.imported}, skipped ${r.skipped}`); await draw(); }));
+      return;
+    }
     if (tab !== 'wall') { const rt = byCode(tab); return rt ? renderRegister(box, rt, { noTitle: true }) : (box.innerHTML = '<div class="card">Register missing.</div>'); }
-    const cams = (await api('GET', `/records?record_type=${byCode('camera').id}`)).filter((c) => c.data.camera_name);
+    const [camsRaw, health] = await Promise.all([api('GET', `/records?record_type=${byCode('camera').id}`), api('GET', '/ssr/cameras/health').catch(() => ({ rows: [] }))]);
+    const cams = camsRaw.filter((c) => c.data.camera_name);
     const online = cams.filter((c) => c.data.status === 'Online').length;
-    box.innerHTML = `<div class="row" style="margin-bottom:10px"><span class="pill Online">${online} online</span><span class="pill Offline">${cams.length - online} not online</span><span class="grow"></span>
+    box.innerHTML = `<div class="row" style="margin-bottom:10px"><span class="pill Online">${online} online</span><span class="pill Offline">${cams.length - online} not online</span>${state.user.role !== 'auditor' ? '<button class="btn sec sm" id="run-cam-health">🩺 Run health check</button>' : ''}<span class="grow"></span>
       <label style="margin:0">Columns</label><select id="cols" class="inline">${[1, 2, 3, 4].map((n) => `<option ${n === cols ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="wall" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cams.map((c) => tile(c.data)).join('') || '<div class="card">No cameras registered yet. Add them in Camera Register.</div>'}</div>
-      <div class="muted small" style="margin-top:10px">Snapshot cameras refresh every 5 seconds. Browsers cannot play RTSP directly: run a gateway (for example go2rtc or MediaMTX) and register its HLS / MJPEG / snapshot URL instead.</div>`;
+      <div class="muted small" style="margin-top:10px">Snapshot cameras refresh every 5 seconds. Browsers cannot play RTSP directly: run a gateway (for example go2rtc or MediaMTX) and register its HLS / MJPEG / snapshot URL instead.</div>
+      ${(health.rows || []).length ? `<h3>Recent health checks</h3><div class="tablewrap"><table><tr><th>Camera</th><th>Status</th><th>HTTP / Latency</th><th>Note</th><th>Checked</th></tr>${health.rows.slice(0, 15).map((h) => `<tr><td>${esc(h.camera_name)}</td><td><span class="pill ${h.status === 'online' ? 'Online' : 'Offline'}">${esc(h.status)}</span></td><td class="small">${h.http_status || '-'} / ${h.latency_ms ?? '-'}ms</td><td class="small muted">${esc(h.error_note || '')}${h.fault_task_id ? ` (Task #${h.fault_task_id})` : ''}</td><td class="small muted">${dt(h.checked_at)}</td></tr>`).join('')}</table></div>` : ''}`;
     $('#cols', box).onchange = (e) => { cols = Number(e.target.value); draw(); };
+    $('#run-cam-health', box)?.addEventListener('click', guard(async () => { const r = await api('POST', '/ssr/cameras/health-check'); toast(`Health check: ${r.online} online, ${r.offline} offline`); await draw(); }));
     refresh = setInterval(() => $$('img[data-snap]', box).forEach((img) => { img.src = img.dataset.snap + (img.dataset.snap.includes('?') ? '&' : '?') + '_=' + Date.now(); }), 5000);
   }
   function tile(c) {
@@ -1201,11 +1306,12 @@ views.wall = async (root) => {
     else if (!url) inner = '<div class="ph">No stream URL set</div>';
     else if (c.stream_type === 'rtsp') inner = `<div class="ph">RTSP stream.<br>Needs a gateway to show in the browser.<br><code>${esc(url)}</code></div>`;
     else if (c.stream_type === 'hls') inner = `<video src="${esc(url)}" autoplay muted playsinline controls></video>`;
-    else if (c.stream_type === 'mjpeg') inner = `<img src="${esc(url)}" alt="${esc(c.camera_name)}">`;
-    else inner = `<img data-snap="${esc(url)}" src="${esc(url)}" alt="${esc(c.camera_name)}">`;
+    else if (c.stream_type === 'mjpeg') inner = `<img src="${esc(url)}" alt="${esc(c.camera_name)}" onerror="this.outerHTML='<div class=ph>Stream unreachable</div>'">`;
+    else inner = `<img data-snap="${esc(url)}" src="${esc(url)}" alt="${esc(c.camera_name)}" onerror="this.style.display='none';this.insertAdjacentHTML('afterend','<div class=ph>Snapshot unavailable</div>')">`;
     return `<div class="cam">${inner}<div class="label"><span><b>${esc(c.camera_name)}</b> <span class="muted">${esc(c.location || '')}</span></span><span class="pill ${esc(c.status || '')}">${esc(c.status || '')}</span></div></div>`;
   }
   state.cleanup = () => refresh && clearInterval(refresh);
+  state.onEvent = (ev) => { if (['ssr:health', 'ssr:calls'].includes(ev)) guard(draw)(); };
   await draw();
 };
 

@@ -453,6 +453,81 @@ CREATE TABLE IF NOT EXISTS audit_log (
   detail TEXT,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS tech_tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  requester_id INTEGER NOT NULL REFERENCES users(id),
+  asset_code TEXT,
+  location TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT,
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('urgent','high','normal','low')),
+  sla_minutes INTEGER NOT NULL DEFAULT 480,
+  sla_due_at TEXT NOT NULL,
+  escalated_at TEXT,
+  status TEXT NOT NULL DEFAULT 'received'
+    CHECK (status IN ('received','assigned','on_the_way','working','fixed','closed','reopened')),
+  assigned_to INTEGER REFERENCES users(id),
+  task_id INTEGER REFERENCES tasks(id),
+  rating INTEGER CHECK (rating IS NULL OR (rating >= 1 AND rating <= 5)),
+  feedback_comment TEXT,
+  rated_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tech_tickets_dept_status ON tech_tickets(department_id, status, sla_due_at);
+CREATE INDEX IF NOT EXISTS idx_tech_tickets_requester ON tech_tickets(requester_id, created_at);
+
+CREATE TABLE IF NOT EXISTS tech_pm_schedules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  asset_name TEXT NOT NULL,
+  asset_code TEXT,
+  location TEXT,
+  checklist TEXT,
+  frequency TEXT NOT NULL CHECK (frequency IN ('daily','weekly','monthly')),
+  next_run_date TEXT NOT NULL,
+  assignee_id INTEGER REFERENCES users(id),
+  active INTEGER NOT NULL DEFAULT 1,
+  last_task_id INTEGER REFERENCES tasks(id),
+  last_run_at TEXT,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tech_pm_dept_due ON tech_pm_schedules(department_id, active, next_run_date);
+
+CREATE TABLE IF NOT EXISTS ssr_camera_checks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  camera_record_id INTEGER REFERENCES records(id) ON DELETE SET NULL,
+  camera_name TEXT NOT NULL,
+  stream_url TEXT,
+  status TEXT NOT NULL CHECK (status IN ('online','offline')),
+  http_status INTEGER,
+  latency_ms INTEGER,
+  error_note TEXT,
+  fault_task_id INTEGER REFERENCES tasks(id),
+  checked_by INTEGER REFERENCES users(id),
+  checked_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ssr_cam_checks_dept ON ssr_camera_checks(department_id, checked_at);
+
+CREATE TABLE IF NOT EXISTS ssr_call_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  department_id INTEGER NOT NULL REFERENCES departments(id),
+  call_at TEXT NOT NULL,
+  from_ext TEXT NOT NULL,
+  to_ext TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('incoming','outgoing','internal')),
+  duration_seconds INTEGER NOT NULL DEFAULT 0,
+  note TEXT,
+  external_ref TEXT,
+  imported_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  UNIQUE (department_id, external_ref)
+);
+CREATE INDEX IF NOT EXISTS idx_ssr_calls_dept_at ON ssr_call_logs(department_id, call_at);
 `);
 
 // Additive migration for existing SQLite databases created before password reset support.

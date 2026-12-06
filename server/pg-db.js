@@ -17,7 +17,8 @@ const transactionContext = new AsyncLocalStorage();
 const idTables = new Set([
   'departments', 'trades', 'record_types', 'users', 'field_defs', 'records', 'tasks',
   'task_events', 'channels', 'messages', 'daily_reports', 'attendance', 'shifts', 'shift_roster', 'leave_requests', 'visitors', 'patrol_checkpoints', 'patrol_rounds', 'patrol_scans', 'patrol_alerts',
-  'shift_handovers', 'security_incidents', 'panic_alerts', 'gate_logs', 'security_equipment_logs', 'audit_log',
+  'shift_handovers', 'security_incidents', 'panic_alerts', 'gate_logs', 'security_equipment_logs',
+  'tech_tickets', 'tech_pm_schedules', 'ssr_camera_checks', 'ssr_call_logs', 'audit_log',
 ]);
 
 function prepareSql(sql) {
