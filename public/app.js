@@ -1775,20 +1775,22 @@ views.clerical = async (root) => {
     registered: t('registered'), in_progress: t('inProgress'), replied: t('replied'), closed: t('closed'), filed: t('filed'),
   }[status] || status);
 
+  let clericalFieldInputId = 0;
   function fieldInputs(fields, values = {}) {
     return fields.map((field) => {
       const value = values[field.key] === undefined || values[field.key] === null ? '' : values[field.key];
       const required = field.required ? 'required' : '';
+      const id = `clerical_doc_field_${++clericalFieldInputId}`;
       let input;
       if (field.type === 'textarea') {
-        input = `<textarea name="${esc(field.key)}" maxlength="${field.max_length}" ${required}>${esc(value)}</textarea>`;
+        input = `<textarea id="${id}" name="${esc(field.key)}" maxlength="${field.max_length}" ${required}>${esc(value)}</textarea>`;
       } else if (field.type === 'select') {
-        input = `<select name="${esc(field.key)}" ${required}><option value="">—</option>${field.options.map((option) => `<option value="${esc(option)}" ${String(value) === option ? 'selected' : ''}>${esc(option)}</option>`).join('')}</select>`;
+        input = `<select id="${id}" name="${esc(field.key)}" ${required}><option value="">—</option>${field.options.map((option) => `<option value="${esc(option)}" ${String(value) === option ? 'selected' : ''}>${esc(option)}</option>`).join('')}</select>`;
       } else {
         const type = field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text';
-        input = `<input name="${esc(field.key)}" type="${type}" value="${esc(value)}" ${field.type === 'number' ? 'step="any"' : ''} ${field.type === 'text' ? `maxlength="${field.max_length}"` : ''} ${required}>`;
+        input = `<input id="${id}" name="${esc(field.key)}" type="${type}" value="${esc(value)}" ${field.type === 'number' ? 'step="any"' : ''} ${field.type === 'text' ? `maxlength="${field.max_length}"` : ''} ${required}>`;
       }
-      return `<label>${esc(field.label)}${field.required ? ' *' : ''}${input}</label>`;
+      return `<div><label for="${id}">${esc(field.label)}${field.required ? ' *' : ''}</label>${input}</div>`;
     }).join('');
   }
 
@@ -1942,9 +1944,9 @@ views.clerical = async (root) => {
       const editorData = editVersion ? editVersion.data : {};
       const documentForm = canCreate && (editingDocument || templates.length) ? `<div class="card clerical-card"><h3>${editingDocument ? t('edit') : t('newDocument')}</h3>
         <form id="clerical-document-form" class="form-grid">
-          ${editingDocument ? `<div class="full small muted">${esc(editingDocument.reference_no)}</div>` : `<label class="full">${t('templates')}<select name="template_id" id="clerical-template-select" required>${templates.map((template) => `<option value="${template.id}" ${Number(template.id) === Number(selectedTemplateId) ? 'selected' : ''}>${esc(template.name)}</option>`).join('')}</select></label>`}
-          <label>${t('referenceNo')}<input name="reference_no" maxlength="80" required value="${esc(editingDocument?.reference_no || '')}"></label>
-          <label>${t('subject')}<input name="title" maxlength="200" required value="${esc(editingDocument?.title || '')}"></label>
+          ${editingDocument ? `<div class="full small muted">${esc(editingDocument.reference_no)}</div>` : `<div class="full"><label for="clerical-template-select">${t('templates')}</label><select name="template_id" id="clerical-template-select" required>${templates.map((template) => `<option value="${template.id}" ${Number(template.id) === Number(selectedTemplateId) ? 'selected' : ''}>${esc(template.name)}</option>`).join('')}</select></div>`}
+          <div><label for="clerical-reference-no">${t('referenceNo')}</label><input id="clerical-reference-no" name="reference_no" maxlength="80" required value="${esc(editingDocument?.reference_no || '')}"></div>
+          <div><label for="clerical-document-title">${t('subject')}</label><input id="clerical-document-title" name="title" maxlength="200" required value="${esc(editingDocument?.title || '')}"></div>
           <div id="clerical-document-fields" class="form-grid full">${fieldInputs(editorFields, editorData)}</div>
           <div class="row full"><button class="btn green">${t('save')}</button>${editingDocument ? `<button class="btn sec" type="button" id="clerical-cancel-edit">${t('cancel')}</button>` : ''}</div>
         </form></div>` : (!templates.length ? `<div class="card muted">${t('noTemplates')}</div>` : '');
@@ -2376,8 +2378,8 @@ views.admin = async (root) => {
     const fieldForm = (scope, rtId) => `<form class="row addfield" data-scope="${scope}" data-rt="${rtId || ''}" style="margin-top:8px">
       <input name="label" placeholder="Field name" required class="inline"><select name="type" class="inline">${FT.map((x) => `<option>${x}</option>`).join('')}</select>
       <input name="options" placeholder="Options (a, b, c) for select" class="inline"><select name="lookup_register" class="inline"><option value="">Lookup register</option>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select><input name="formula" placeholder="Formula for calculated fields" class="inline">
-      ${scope === 'employee' ? '<label class="inline">Expiry alert days (date fields)<input name="expiry_alert_days" value="30" placeholder="30, 7, 1"></label>' : ''}
-      <label class="check" style="margin:0"><input type="checkbox" name="required"> required</label><button class="btn sm" type="submit">Add field</button></form>`;
+      ${scope === 'employee' ? '<label class="inline" for="employee-expiry-alert-days">Expiry alert days (date fields)</label><input id="employee-expiry-alert-days" name="expiry_alert_days" value="30" placeholder="30, 7, 1" class="inline">' : ''}
+      <label class="check" for="field-required-${scope}-${rtId || 'new'}" style="margin:0"><input id="field-required-${scope}-${rtId || 'new'}" type="checkbox" name="required"> required</label><button class="btn sm" type="submit">Add field</button></form>`;
     const fieldList = (defs) => defs.map((f) => `<span class="pill normal" style="margin:2px">${esc(f.label)} · ${f.type}${f.required ? '*' : ''}${f.scope === 'employee' && f.type === 'date' ? ` · alerts ${(f.rules?.expiry_alert_days || [30]).join(', ')}d` : ''} <a data-df="${f.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join(' ') || '<span class="muted small">none yet</span>';
     const expiryBadge = (row) => {
       if (row.status === 'expired') return `<span class="pill blocked">Expired ${Math.abs(row.days_until)}d ago</span>`;
