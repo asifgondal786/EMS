@@ -2361,13 +2361,21 @@ views.admin = async (root) => {
   async function load() {
     await loadConfig();
     const cfg = state.config; const d = dept();
-    const [employeeFields, presets, rules, expiryData] = await Promise.all([
+    const [employeeFields, presets, rules, expiryData, employeeExpiryData] = await Promise.all([
       api('GET', `/fields?dept=${state.deptId}&scope=employee`),
       api('GET', '/register-presets'),
       ['owner', 'head'].includes(state.user.role) ? api('GET', `/rules?dept=${state.deptId}`) : Promise.resolve([]),
       state.user.role === 'head' ? api('GET', `/employee-expiry?dept=${state.deptId}`) : Promise.resolve({ rows: [] }),
+      api('GET', `/employee-expiry/badges?dept=${state.deptId}`),
     ]);
     const expiryRows = expiryData.rows || [];
+    const employeeExpiryBadges = employeeExpiryData.badges || [];
+    const expiryBadgesByEmployee = new Map();
+    for (const badge of employeeExpiryBadges) {
+      const badges = expiryBadgesByEmployee.get(Number(badge.employee_id)) || [];
+      badges.push(badge);
+      expiryBadgesByEmployee.set(Number(badge.employee_id), badges);
+    }
     const canResetUsers = state.user.role === 'owner' || (['head', 'supervisor'].includes(state.user.role) && state.user.department_id === state.deptId);
     const canConfigure = ['owner', 'head'].includes(state.user.role) && (state.user.role === 'owner' || state.user.department_id === state.deptId);
     const ruleFields = (rt, predicate) => rt ? rt.fields.filter(predicate) : [];
@@ -2430,13 +2438,17 @@ views.admin = async (root) => {
         </form>
         ${rules.map((rule) => `<div class="row" style="padding:5px 0"><span class="grow">${esc(rule.name)} · ${esc(rule.trigger)}</span><button class="btn sec sm" data-rule-toggle="${rule.id}" data-active="${rule.active ? '1' : '0'}">${rule.active ? 'Disable' : 'Enable'}</button><button class="btn sec sm" data-rule-delete="${rule.id}">Archive</button></div>`).join('')}</div>` : ''}
       <div class="card"><h3 style="margin-top:0">👥 Employees</h3>
-        <div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trades</th>${canConfigure ? '<th>Direct supervisor</th><th>Employee data</th>' : ''}${canResetUsers ? '<th>Account</th>' : ''}</tr>${state.users.map((u) => {
+        <div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trades</th>${employeeExpiryBadges.length ? '<th>Expiry</th>' : ''}${canConfigure ? '<th>Direct supervisor</th><th>Employee data</th>' : ''}${canResetUsers ? '<th>Account</th>' : ''}</tr>${state.users.map((u) => {
         const supervisors = state.users.filter((candidate) => candidate.role === 'supervisor'
           && Number(candidate.department_id) === Number(u.department_id) && candidate.id !== u.id);
         const currentIsAvailable = supervisors.some((candidate) => Number(candidate.id) === Number(u.supervisor_id));
         const unavailableAssignment = u.supervisor_id && !currentIsAvailable
           ? `<option value="${u.supervisor_id}" selected disabled>Unavailable assignment</option>` : '';
-        return `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.trades || []).map((trade) => trade.name).join(', ') || u.trade || '')}${canConfigure ? ` <button class="btn sec sm" data-trades="${u.id}">Edit trades</button>` : ''}</td>${canConfigure ? `<td><select class="inline" data-supervisor="${u.id}" data-current-supervisor="${u.supervisor_id || ''}" aria-label="Direct supervisor for ${esc(u.full_name)}"><option value="">None</option>${unavailableAssignment}${supervisors.map((candidate) => `<option value="${candidate.id}" ${Number(candidate.id) === Number(u.supervisor_id) ? 'selected' : ''}>${esc(candidate.full_name)}</option>`).join('')}</select></td><td><button class="btn sec sm" data-ec="${u.id}">Edit fields</button></td>` : ''}${canResetUsers ? `<td>${u.id === state.user.id ? '<span class="muted">—</span>' : `<button class="btn sec sm" data-reset="${u.id}">Reset password</button>`}</td>` : ''}</tr>`;
+        const badges = expiryBadgesByEmployee.get(Number(u.id)) || [];
+        const expiryBadgeCells = employeeExpiryBadges.length
+          ? `<td>${badges.map((badge) => `<span class="pill ${badge.status === 'expired' ? 'blocked' : 'high'}">${badge.status === 'expired' ? 'Expired' : 'Expiring soon'} · ${esc(badge.field_label)}</span>`).join(' ') || '<span class="muted">—</span>'}</td>`
+          : '';
+        return `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.trades || []).map((trade) => trade.name).join(', ') || u.trade || '')}${canConfigure ? ` <button class="btn sec sm" data-trades="${u.id}">Edit trades</button>` : ''}</td>${expiryBadgeCells}${canConfigure ? `<td><select class="inline" data-supervisor="${u.id}" data-current-supervisor="${u.supervisor_id || ''}" aria-label="Direct supervisor for ${esc(u.full_name)}"><option value="">None</option>${unavailableAssignment}${supervisors.map((candidate) => `<option value="${candidate.id}" ${Number(candidate.id) === Number(u.supervisor_id) ? 'selected' : ''}>${esc(candidate.full_name)}</option>`).join('')}</select></td><td><button class="btn sec sm" data-ec="${u.id}">Edit fields</button></td>` : ''}${canResetUsers ? `<td>${u.id === state.user.id ? '<span class="muted">—</span>' : `<button class="btn sec sm" data-reset="${u.id}">Reset password</button>`}</td>` : ''}</tr>`;
       }).join('')}</table></div>
         <form class="row" id="uf" style="margin-top:10px"><input name="full_name" aria-label="Employee full name" placeholder="Full name" maxlength="120" required class="inline"><input name="username" aria-label="Employee username" placeholder="Username" maxlength="80" required class="inline"><input name="password" aria-label="Employee password" type="password" minlength="12" maxlength="128" placeholder="Password (min 12)" required class="inline">
           <select name="role" aria-label="Employee role" class="inline"><option value="field">Field worker</option><option value="staff">Staff</option><option value="supervisor">Supervisor</option>${state.user.role !== 'supervisor' ? '<option value="head">Head</option>' : ''}</select>

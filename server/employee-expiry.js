@@ -80,6 +80,17 @@ async function getDepartmentExpiryRows(departmentId, viewer, clock = () => new D
   return rows;
 }
 
+async function getDepartmentExpiryBadges(departmentId, viewer, clock = () => new Date()) {
+  const rows = await getDepartmentExpiryRows(departmentId, viewer, clock);
+  return rows
+    .filter((row) => row.status === 'expired' || row.status === 'due' || row.status === 'expiring')
+    .map((row) => ({
+      employee_id: row.employee_id,
+      field_label: row.field_label,
+      status: row.status === 'expired' ? 'expired' : 'expiring_soon',
+    }));
+}
+
 async function runEmployeeExpiryAlerts(clock = () => new Date()) {
   const timestamp = clockValue(clock).toISOString();
   const today = timestamp.slice(0, 10);
@@ -152,4 +163,4 @@ const expiryScheduler = setInterval(() => {
 }, 6 * 60 * 60 * 1000);
 if (typeof expiryScheduler.unref === 'function') expiryScheduler.unref();
 
-module.exports = { getDepartmentExpiryRows, runEmployeeExpiryAlerts, expiryThresholds, daysUntilExpiry };
+module.exports = { getDepartmentExpiryRows, getDepartmentExpiryBadges, runEmployeeExpiryAlerts, expiryThresholds, daysUntilExpiry };

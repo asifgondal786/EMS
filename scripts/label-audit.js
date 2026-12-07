@@ -207,6 +207,54 @@ async function saveScreenshot(page, name) {
     if (captureScreenshots) await saveScreenshot(page, 'import-wizard-mobile-390.png');
     await closeModal(page);
 
+    await page.evaluate(async () => {
+      const token = sessionStorage.getItem('ecmsToken');
+      const request = async (method, url, body) => {
+        const response = await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(`${method} ${url} failed (${response.status}): ${data.error || ''}`);
+        return data;
+      };
+      const departments = await request('GET', '/api/departments');
+      const technical = departments.find((department) => department.code === 'TECH');
+      const employees = await request('GET', `/api/users?dept=${technical.id}`);
+      const employee = employees.find((user) => user.username === 'tech.elec');
+      const definitions = [
+        { label: 'Browser audit expired', view_roles: ['owner', 'head'], offset: -1 },
+        { label: 'Browser audit soon', view_roles: ['owner', 'head'], offset: 7 },
+        { label: 'Browser audit head-only', view_roles: ['head'], offset: -1 },
+      ];
+      const values = {};
+      for (const definition of definitions) {
+        const field = await request('POST', '/api/fields', {
+          department_id: technical.id,
+          scope: 'employee',
+          label: definition.label,
+          type: 'date',
+          view_roles: definition.view_roles,
+        });
+        const expiryDate = new Date();
+        expiryDate.setUTCDate(expiryDate.getUTCDate() + definition.offset);
+        values[field.key] = expiryDate.toISOString().slice(0, 10);
+      }
+      await request('PUT', `/api/users/${employee.id}/custom`, { data: values });
+    });
+    await page.locator('#deptsel').selectOption({ label: 'Technical' });
+    await openNavigation(page, '#/admin');
+    const employeeRow = page.locator('table tr').filter({ hasText: 'tech.elec' }).last();
+    await employeeRow.waitFor();
+    const employeeRowText = (await employeeRow.innerText()).replace(/\s+/g, ' ');
+    if (!employeeRowText.includes('Expired · Browser audit expired')
+      || !employeeRowText.includes('Expiring soon · Browser audit soon')
+      || employeeRowText.includes('Browser audit head-only')) {
+      throw new Error(`Employee expiry badges did not respect field view permissions: ${employeeRowText}`);
+    }
+    console.log('  PASS employee expiry badges respect employee-field view permission');
+
     await page.locator('#deptsel').selectOption({ label: 'Clerical & Office' });
     await page.locator('#side a[href="#/clerical"]').waitFor();
     await page.evaluate(async () => {

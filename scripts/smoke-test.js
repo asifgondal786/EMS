@@ -203,9 +203,43 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(expiryList.data.rows.find((row) => row.field_id === expiryField.data.id && row.employee_id === expiryEmployee.id).alert_thresholds.length, 3);
     assert.equal((await api('GET', `/api/employee-expiry?dept=${tech.id}`, null, 'tech.sup')).status, 403);
     assert.equal((await api('GET', `/api/employee-expiry?dept=${tech.id}`, null, 'auditor')).status, 403);
+    const visibleExpiredBadgeField = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'employee', label: 'Visible expired badge', type: 'date',
+      view_roles: ['head', 'supervisor'],
+    }, 'tech.head');
+    const visibleSoonBadgeField = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'employee', label: 'Visible soon badge', type: 'date',
+      view_roles: ['head', 'supervisor'],
+    }, 'tech.head');
+    const headOnlyBadgeField = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'employee', label: 'Head-only badge', type: 'date',
+      view_roles: ['head'],
+    }, 'tech.head');
+    assert.equal(visibleExpiredBadgeField.status, 201);
+    assert.equal(visibleSoonBadgeField.status, 201);
+    assert.equal(headOnlyBadgeField.status, 201);
+    const badgeData = JSON.parse((await db.prepare('SELECT custom FROM users WHERE id=?').get(expiryEmployee.id)).custom || '{}');
+    badgeData[visibleExpiredBadgeField.data.key] = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    badgeData[visibleSoonBadgeField.data.key] = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    badgeData[headOnlyBadgeField.data.key] = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    await db.prepare('UPDATE users SET custom=? WHERE id=?').run(JSON.stringify(badgeData), expiryEmployee.id);
+    const headBadges = await api('GET', `/api/employee-expiry/badges?dept=${tech.id}`, null, 'tech.head');
+    assert.equal(headBadges.status, 200);
+    assert(headBadges.data.badges.some((badge) => badge.employee_id === expiryEmployee.id
+      && badge.field_label === 'Visible expired badge' && badge.status === 'expired'));
+    assert(headBadges.data.badges.some((badge) => badge.employee_id === expiryEmployee.id
+      && badge.field_label === 'Visible soon badge' && badge.status === 'expiring_soon'));
+    assert(headBadges.data.badges.some((badge) => badge.employee_id === expiryEmployee.id
+      && badge.field_label === 'Head-only badge'));
+    const supervisorBadges = await api('GET', `/api/employee-expiry/badges?dept=${tech.id}`, null, 'tech.sup');
+    assert.equal(supervisorBadges.status, 200);
+    assert(supervisorBadges.data.badges.some((badge) => badge.field_label === 'Visible soon badge'));
+    assert(!supervisorBadges.data.badges.some((badge) => badge.field_label === 'Head-only badge'));
+    assert(!Object.hasOwn(supervisorBadges.data.badges.find((badge) => badge.field_label === 'Visible soon badge'), 'expiry_date'));
+    assert.equal((await api('GET', `/api/employee-expiry/badges?dept=${tech.id}`, null, 'ssr.head')).status, 403);
     assert.equal((await db.prepare(`SELECT COUNT(*) AS count FROM employee_expiry_alerts
       WHERE employee_id=? AND field_id=? AND expiry_date=?`).get(expiryEmployee.id, expiryField.data.id, expiryDate)).count, 3);
-    ok('employee expiry thresholds use an injected clock, alert once per threshold, filter recipients by field visibility, validate supervisors and restrict the expiry list to department heads');
+    ok('employee expiry badges honor field visibility and expose expiring/expired states; alerts fire once per threshold and expiry list is head-only');
     const cfg = (await api('GET', `/api/departments/${tech.id}/config`, null, 'tech.sup')).data;
     assert(cfg.taskFields.length >= 3 && cfg.trades.length >= 5); ok('department config (custom task fields + trades)');
     const presets = await api('GET', '/api/register-presets', null, 'tech.sup');
