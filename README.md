@@ -64,9 +64,9 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 | Live dashboard (per employee: current task, progress, running timer, idle alert), employee day timeline | Done |
 | Department chat boards: typed messages (task, query, notice, status, suggestion, discussion), notice acknowledgement + "who has seen", message to task, realtime | Done |
 | End-of-Day: planned vs done, per-employee, blockers, overdue, time worked, tomorrow's ranked plan, reassign suggestions, close day and carry forward | Done |
-| Custom task fields per department (text, number, date, select, checkbox, ...) | Done |
-| Custom trades per department (Electrician, Welder, ... added by the head) | Done |
-| Custom registers per department (create your own record type + fields, use immediately) | Done |
+| Custom fields v2 | Task, employee, and register fields; conditional validation, role-filtered values, safe formulas, type-conversion preview, archive/history, English/Urdu metadata; secure custom-file uploads remain deferred |
+| Custom trades | Multiple employee trade assignments with a primary trade, edit/merge, department-scoped trade summaries and EOD reporting |
+| Custom registers | Paginated/searchable records, filters/sorting, saved views, record relations/history, CSV preview/import/export, bulk actions, ten presets, configuration export/import/clone and snapshot restore |
 | Clerical Phase F1 | Template library, versioned drafts, browser print-to-PDF upload, review/return/approve/issue lock, private PDF integrity checks, diary/dispatch register; SQLite local storage and private Supabase Storage adapter |
 | Accounts Phase F2 | Chart of accounts, balanced double-entry documents, monthly accounting periods, maker-checker approval, immutable posting and reversal journals, trial balance, PKR salary profiles and monthly payroll runs with roster-based absences and manual adjustments |
 | 8 departments with starter registers: Clerical, Accounts, Vehicular, Supply, Security, Admin, Technical, **SSR** | Starter (generic registers) |
@@ -81,7 +81,7 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
-Biometric attendance hardware integration; Asterisk/FreePBX AMI live call status; Word-like / Excel-like editors (OnlyOffice / Univer integration), WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests. Phase F1 intentionally uses browser-generated PDFs rather than rich document editing; Vercel deployments need server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before enabling private PDF storage. Phase F2 requires its additive Supabase migration before the Accounts APIs can be used in a Postgres deployment.
+Biometric attendance hardware integration; Asterisk/FreePBX AMI live call status; Word-like / Excel-like editors (OnlyOffice / Univer integration), WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests. Secure file/photo uploads for custom fields are not enabled. Phase F1 intentionally uses browser-generated PDFs rather than rich document editing; Vercel deployments need server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before enabling private PDF storage. The custom-fields v2 PostgreSQL migration is in the repository but has not been applied to Supabase; apply it before enabling v2 on PostgreSQL.
 
 ## Structure
 
@@ -91,14 +91,17 @@ server/
   db.js           SQLite schema (portable SQL)
   auth.js         JWT, roles, department permission helpers
   realtime.js     Socket.IO rooms per department
-  custom.js       custom-field validation
+  custom.js       custom-field validation and role rules
+  formula.js      safe calculated-field parser/evaluator
+  migrate.js      numbered SQLite schema upgrades and pre-rebuild backups
+  config-history.js configuration snapshots and restore
   time.js         local-day helpers (reports)
   seed.js         demo data (departments, SSR, registers, tasks)
-  routes/         org, custom, tasks, chat, clerical, accounts, reports
+  routes/         org, custom, custom-v2, tasks, chat, clerical, accounts, reports
 public/           index.html, app.js (all views), style.css, manifest.json
 scripts/smoke-test.js
 docs/PROMPT.md    master prompt for an AI coding agent
-docs/             roadmap and feature demo guides
+docs/             roadmap, feature guides, and [custom-fields reference](docs/CUSTOM-FIELDS.md)
 ```
 
 ## Design rules to keep

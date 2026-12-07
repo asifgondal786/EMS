@@ -122,13 +122,15 @@ r.post('/departments', auth, async (req, res) => {
 r.get('/departments/:id/config', auth, async (req, res) => {
   const id = Number(req.params.id);
   if (!canAccessDept(req.user, id)) return res.status(403).json({ error: 'No access to this department' });
-  const { loadDefs } = require('../custom');
+  const { loadDefs, fieldCanView } = require('../custom');
   const recordTypes = await db.prepare('SELECT * FROM record_types WHERE department_id=? AND active=1 ORDER BY id').all(id);
-  const recordTypesWithFields = await Promise.all(recordTypes.map(async (rt) => ({ ...rt, fields: await loadDefs({ recordTypeId: rt.id }) })));
+  const recordTypesWithFields = await Promise.all(recordTypes.map(async (rt) => ({
+    ...rt, fields: (await loadDefs({ recordTypeId: rt.id })).filter((field) => fieldCanView(req.user, field)),
+  })));
   res.json({
     trades: await db.prepare('SELECT * FROM trades WHERE department_id=? AND active=1 ORDER BY name').all(id),
-    taskFields: await loadDefs({ deptId: id, scope: 'task' }),
-    employeeFields: await loadDefs({ deptId: id, scope: 'employee' }),
+    taskFields: (await loadDefs({ deptId: id, scope: 'task' })).filter((field) => fieldCanView(req.user, field)),
+    employeeFields: (await loadDefs({ deptId: id, scope: 'employee' })).filter((field) => fieldCanView(req.user, field)),
     recordTypes: recordTypesWithFields,
   });
 });
@@ -141,7 +143,12 @@ r.get('/users', auth, async (req, res) => {
   if (!seesAllDepts(req.user)) { sql += ' AND u.department_id=?'; args.push(req.user.department_id); }
   else if (dept) { sql += ' AND u.department_id=?'; args.push(dept); }
   const rows = await db.prepare(sql + ' ORDER BY u.full_name').all(...args);
-  res.json(rows.map((u) => ({ ...u, online: isOnline(u.id) })));
+  res.json(await Promise.all(rows.map(async (u) => ({
+    ...u,
+    online: isOnline(u.id),
+    trades: await db.prepare(`SELECT t.id,t.name,et.level,et.primary_flag
+      FROM employee_trades et JOIN trades t ON t.id=et.trade_id WHERE et.user_id=? AND t.active=1 ORDER BY et.primary_flag DESC,t.name`).all(u.id),
+  }))));
 });
 
 r.post('/users', auth, async (req, res) => {
@@ -159,10 +166,20 @@ r.post('/users', auth, async (req, res) => {
   if (password.length < 12) return res.status(400).json({ error: 'Password must be at least 12 characters' });
   const role = ROLES.includes(b.role) ? b.role : 'staff';
   if (role === 'owner' && req.user.role !== 'owner') return res.status(403).json({ error: 'Only an owner can create an owner' });
+  const tradeId = b.trade_id ? Number(b.trade_id) : null;
+  if (b.trade_id && (!Number.isSafeInteger(tradeId)
+    || !await db.prepare('SELECT id FROM trades WHERE id=? AND department_id=? AND active=1').get(tradeId, deptId))) {
+    return res.status(400).json({ error: 'Trade must be active in the employee department' });
+  }
   try {
-    const info = await db.prepare('INSERT INTO users (username,password_hash,full_name,role,department_id,trade_id,phone,must_change_password,created_at) VALUES (?,?,?,?,?,?,?,?,?)')
-      .run(username, bcrypt.hashSync(password, 10), fullName, role, deptId || null, b.trade_id || null, phone || null, 1, now());
-    await audit(req.user.id, 'create', 'user', info.lastInsertRowid, { username, role });
+    let info;
+    await db.transaction(async () => {
+      info = await db.prepare('INSERT INTO users (username,password_hash,full_name,role,department_id,trade_id,phone,must_change_password,created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(username, bcrypt.hashSync(password, 10), fullName, role, deptId || null, tradeId, phone || null, 1, now());
+      if (tradeId) await db.prepare(`INSERT INTO employee_trades (user_id,trade_id,level,primary_flag,created_at)
+        VALUES (?,?,?,1,?)`).run(info.lastInsertRowid, tradeId, 'skilled', now());
+      await audit(req.user.id, 'create', 'user', info.lastInsertRowid, { username, role });
+    })();
     res.status(201).json({ id: info.lastInsertRowid });
   } catch (e) {
     res.status(400).json({ error: String(e.message).includes('UNIQUE') ? 'Username already exists' : e.message });

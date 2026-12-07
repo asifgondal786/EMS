@@ -1,7 +1,7 @@
 const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
-const { emitDept, emitOrg } = require('../realtime');
+const { emitDept, emitTaskUpdate, emitOrg } = require('../realtime');
 
 const r = asyncRouter();
 const INCIDENT_TYPES = new Set(['theft', 'trespass', 'fire', 'fight', 'suspicious', 'damage', 'other']);
@@ -177,7 +177,7 @@ r.post('/security/incidents', auth, async (req, res) => {
   const [task] = await db.prepare(`SELECT t.*, a.full_name AS assignee_name, s.full_name AS assigner_name
     FROM tasks t LEFT JOIN users a ON a.id=t.assignee_id LEFT JOIN users s ON s.id=t.assigner_id WHERE t.id=?`).all(taskId);
   if (task) task.custom = JSON.parse(task.custom || '{}');
-  emitDept(deptId, 'task:update', task);
+  await emitTaskUpdate(deptId, task);
   emitDept(deptId, 'live:update', { department_id: deptId });
   emitDept(deptId, 'notify', { user_id: assigneeId, text: `Incident task: ${taskTitle}` });
   emitDept(deptId, 'incident:update', { department_id: deptId, id: incidentId });

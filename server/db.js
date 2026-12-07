@@ -912,6 +912,8 @@ for (const [col, def] of [
   }
 }
 
+require('./migrate').run(db, file);
+
 const now = () => new Date().toISOString();
 const audit = (userId, action, entity, entityId, detail) =>
   db.prepare('INSERT INTO audit_log (user_id, action, entity, entity_id, detail, created_at) VALUES (?,?,?,?,?,?)')

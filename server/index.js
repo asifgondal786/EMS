@@ -36,6 +36,7 @@ app.use('/api/auth/login', rateLimit({
   handler: (_req, res) => res.status(429).json({ error: 'Too many failed login attempts. Try again in 15 minutes.' }),
 }));
 
+app.use('/api', require('./routes/custom-v2'));
 app.use('/api', require('./routes/org'));
 app.use('/api', require('./routes/custom'));
 app.use('/api', require('./routes/tasks'));

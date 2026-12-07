@@ -1,0 +1,60 @@
+[
+  {
+    "id": "tradesman-job-card",
+    "name": "Tradesman Job Card",
+    "name_ur": "کاریگر جاب کارڈ",
+    "category": "Workforce",
+    "icon": "🧰",
+    "fields": [
+      {"key":"job","label":"Job","label_ur":"کام","type":"text","required":true},
+      {"key":"trade","label":"Trade","label_ur":"ہنر","type":"lookup_trade"},
+      {"key":"location","label":"Location","label_ur":"مقام","type":"text"},
+      {"key":"status","label":"Status","label_ur":"حالت","type":"select","options":[{"value":"Open","label":"Open"},{"value":"Delayed","label":"Delayed"},{"value":"Closed","label":"Closed"}]},
+      {"key":"reason_for_delay","label":"Reason for delay","label_ur":"تاخیر کی وجہ","type":"textarea","visible_when":{"field":"status","op":"eq","value":"Delayed"},"required_when":{"field":"status","op":"eq","value":"Delayed"}},
+      {"key":"hours","label":"Hours","label_ur":"گھنٹے","type":"number","rules":{"min":0}},
+      {"key":"material_used","label":"Material used","label_ur":"استعمال شدہ سامان","type":"textarea"},
+      {"key":"rate","label":"Rate","label_ur":"فی گھنٹہ شرح","type":"currency","rules":{"min":0}},
+      {"key":"amount","label":"Amount","label_ur":"رقم","type":"calculated","formula":"hours*rate"},
+      {"key":"customer_rating","label":"Customer rating","label_ur":"صارف کی درجہ بندی","type":"rating"}
+    ],
+    "rules": [
+      {"name":"Open job older than 3 days","trigger":"date_passed","conditions":{"all":[{"field":"status","op":"eq","value":"Open"}],"date_field":"created_at","days_after":3},"actions":[{"type":"create_task","title":"Follow up: {{job}}","assignee":"supervisor"}]}
+    ]
+  },
+  {
+    "id":"garden-log","name":"Garden Log","name_ur":"باغ کا ریکارڈ","category":"Operations","icon":"🌿",
+    "fields":[{"key":"zone","label":"Zone","type":"text","required":true},{"key":"activity","label":"Activity","type":"select","options":["Watering","Mowing","Pruning","Fertilizing"]},{"key":"completed_on","label":"Completed on","type":"date"},{"key":"assigned_to","label":"Assigned to","type":"lookup_user"},{"key":"hours","label":"Hours","type":"number","rules":{"min":0}},{"key":"notes","label":"Notes","type":"textarea"}]
+  },
+  {
+    "id":"key-register","name":"Key Register","name_ur":"چابیوں کا رجسٹر","category":"Security","icon":"🔑",
+    "fields":[{"key":"key_tag","label":"Key tag","type":"text","required":true,"rules":{"unique":true}},{"key":"key_name","label":"Key / area","type":"text","required":true},{"key":"issued_to","label":"Issued to","type":"lookup_user"},{"key":"issued_at","label":"Issued at","type":"datetime"},{"key":"returned_at","label":"Returned at","type":"datetime"},{"key":"status","label":"Status","type":"select","options":["Available","Issued","Missing"]}]
+  },
+  {
+    "id":"vehicle-service-record","name":"Vehicle Service Record","name_ur":"گاڑی سروس ریکارڈ","category":"Fleet","icon":"🚌",
+    "fields":[{"key":"vehicle","label":"Vehicle","type":"text","required":true},{"key":"registration","label":"Registration no.","type":"text","rules":{"unique":true}},{"key":"service_date","label":"Service date","type":"date"},{"key":"odometer_km","label":"Odometer (km)","type":"number","rules":{"min":0}},{"key":"service_type","label":"Service type","type":"select","options":["Routine","Repair","Inspection"]},{"key":"cost","label":"Cost","type":"currency","rules":{"min":0}},{"key":"next_service","label":"Next service","type":"date"}]
+  },
+  {
+    "id":"visitor-pass","name":"Visitor Pass","name_ur":"ملاقاتی پاس","category":"Security","icon":"🚪",
+    "fields":[{"key":"visitor_name","label":"Visitor name","type":"text","required":true},{"key":"identity_no","label":"ID / CNIC","type":"text"},{"key":"host","label":"Host","type":"lookup_user","required":true},{"key":"purpose","label":"Purpose","type":"textarea","required":true},{"key":"arrived_at","label":"Arrived at","type":"datetime"},{"key":"left_at","label":"Left at","type":"datetime"},{"key":"vehicle_no","label":"Vehicle no.","type":"text"}]
+  },
+  {
+    "id":"material-gate-pass","name":"Material Gate Pass","name_ur":"سامان گیٹ پاس","category":"Supply","icon":"📦",
+    "fields":[{"key":"pass_no","label":"Pass no.","type":"text","required":true,"rules":{"unique":true}},{"key":"item","label":"Item","type":"text","required":true},{"key":"quantity","label":"Quantity","type":"number","rules":{"min":0.001}},{"key":"direction","label":"Direction","type":"select","options":["Incoming","Outgoing"]},{"key":"authorized_by","label":"Authorized by","type":"lookup_user"},{"key":"status","label":"Status","type":"select","options":["Pending","Approved","Released","Returned"]}]
+  },
+  {
+    "id":"camera-fault-report","name":"Camera Fault Report","name_ur":"کیمرہ خرابی رپورٹ","category":"SSR","icon":"📹",
+    "fields":[{"key":"camera","label":"Camera","type":"text","required":true},{"key":"location","label":"Location","type":"text"},{"key":"reported_at","label":"Reported at","type":"datetime"},{"key":"fault","label":"Fault","type":"textarea","required":true},{"key":"priority","label":"Priority","type":"select","options":["Low","Normal","High","Urgent"]},{"key":"status","label":"Status","type":"select","options":["Open","In repair","Resolved"]}]
+  },
+  {
+    "id":"extension-request","name":"Extension Request","name_ur":"ٹیلیفون ایکسٹینشن درخواست","category":"SSR","icon":"☎️",
+    "fields":[{"key":"requester","label":"Requester","type":"lookup_user"},{"key":"office","label":"Office","type":"text","required":true},{"key":"extension","label":"Extension no.","type":"text"},{"key":"request_type","label":"Request","type":"select","options":["New","Move","Repair","Disconnect"]},{"key":"requested_on","label":"Requested on","type":"date"},{"key":"status","label":"Status","type":"select","options":["Open","Assigned","Completed"]}]
+  },
+  {
+    "id":"daily-labour-muster","name":"Daily Labour Muster","name_ur":"روزانہ مزدور حاضری","category":"Workforce","icon":"👷",
+    "fields":[{"key":"worker","label":"Worker","type":"lookup_user","required":true},{"key":"work_date","label":"Work date","type":"date","required":true},{"key":"trade","label":"Trade","type":"lookup_trade"},{"key":"hours","label":"Hours","type":"number","rules":{"min":0,"max":24}},{"key":"attendance","label":"Attendance","type":"select","options":["Present","Absent","Leave"]},{"key":"work_note","label":"Work note","type":"textarea"}]
+  },
+  {
+    "id":"stock-issue-slip","name":"Stock Issue Slip","name_ur":"اسٹاک اجرا پرچی","category":"Supply","icon":"📝",
+    "fields":[{"key":"slip_no","label":"Slip no.","type":"text","required":true,"rules":{"unique":true}},{"key":"item","label":"Item","type":"text","required":true},{"key":"quantity","label":"Quantity","type":"number","rules":{"min":0.001}},{"key":"issued_to","label":"Issued to","type":"lookup_user"},{"key":"issued_on","label":"Issued on","type":"date"},{"key":"status","label":"Status","type":"select","options":["Requested","Approved","Issued","Returned"]}]
+  }
+]

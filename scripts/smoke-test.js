@@ -1,18 +1,44 @@
 // End-to-end smoke test: boots the server on a random port with an in-memory DB and exercises the main flows.
-process.env.DB_FILE = ':memory:';
-process.env.DB_BACKEND = 'sqlite';
+const usePostgres = process.env.DB_BACKEND === 'pg';
+if (usePostgres) {
+  if (process.env.ECMS_PG_SMOKE_LOCAL !== '1' || !process.env.DATABASE_URL) {
+    throw new Error('PostgreSQL smoke tests require ECMS_PG_SMOKE_LOCAL=1 and an explicit local DATABASE_URL.');
+  }
+  if ('SUPABASE_URL' in process.env || 'SUPABASE_SERVICE_ROLE_KEY' in process.env) {
+    throw new Error('PostgreSQL smoke tests refuse to start when Supabase URL or service-role credentials are set.');
+  }
+  const localUrl = new URL(process.env.DATABASE_URL);
+  if (!['localhost', '127.0.0.1', '::1'].includes(localUrl.hostname)) {
+    throw new Error('PostgreSQL smoke tests may only connect to a loopback host.');
+  }
+  for (const key of ['sslmode', 'ssl', 'sslcert', 'sslkey', 'sslrootcert']) localUrl.searchParams.delete(key);
+  const pgConfig = require('../server/pg-config');
+  pgConfig.poolOptions = (max = 10) => ({
+    connectionString: localUrl.toString(),
+    ssl: false,
+    max,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+  });
+  delete process.env.DB_FILE;
+  process.env.DB_BACKEND = 'pg';
+} else {
+  process.env.DB_FILE = ':memory:';
+  process.env.DB_BACKEND = 'sqlite';
+}
 process.env.ALLOW_LOCAL_CAMERA_PROBE = '1';
+const { spawnSync } = require('child_process');
 const http = require('http');
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const Database = require('better-sqlite3');
 const proofDir = path.join(os.tmpdir(), `ems-private-media-smoke-${process.pid}`);
 process.env.PRIVATE_MEDIA_DIR = proofDir;
 const privateDocumentDir = path.join(os.tmpdir(), `ems-private-documents-smoke-${process.pid}`);
 process.env.PRIVATE_DOCUMENT_DIR = privateDocumentDir;
 const { io } = require('socket.io-client');
-const { start } = require('../server');
 
 let base; const tokens = {};
 async function api(method, url, body, who, extraHeaders = {}) {
@@ -23,9 +49,57 @@ async function api(method, url, body, who, extraHeaders = {}) {
 const ok = (name) => console.log('  PASS', name);
 
 (async () => {
+  if (usePostgres) {
+    const setup = spawnSync(process.execPath, [path.join(__dirname, 'pg-smoke-setup.js')], {
+      cwd: path.join(__dirname, '..'),
+      env: process.env,
+      encoding: 'utf8',
+    });
+    if (setup.status !== 0) throw new Error(`Local PostgreSQL fixture setup failed: ${setup.stderr || setup.stdout}`);
+    if (setup.stdout) process.stdout.write(setup.stdout);
+  }
+  const { start } = require('../server');
+  const { db } = require('../server/db');
   const server = await start(0);
   base = `http://localhost:${server.address().port}`;
   try {
+    require('./custom-fields.test').run();
+    ok('custom-field formulas, conditions and validation including injection rejection');
+
+    const legacy = new Database(':memory:');
+    legacy.exec(`
+      CREATE TABLE departments (id INTEGER PRIMARY KEY, code TEXT, name TEXT);
+      CREATE TABLE users (id INTEGER PRIMARY KEY, trade_id INTEGER, created_at TEXT);
+      CREATE TABLE trades (id INTEGER PRIMARY KEY, department_id INTEGER, name TEXT, active INTEGER);
+      CREATE TABLE record_types (id INTEGER PRIMARY KEY, department_id INTEGER, active INTEGER);
+      CREATE TABLE field_defs (
+        id INTEGER PRIMARY KEY, department_id INTEGER, scope TEXT CHECK(scope IN ('task','record','employee')),
+        record_type_id INTEGER, key TEXT, label TEXT, type TEXT CHECK(type IN ('text','select')),
+        options TEXT, required INTEGER, sort INTEGER
+      );
+      CREATE TABLE records (
+        id INTEGER PRIMARY KEY, record_type_id INTEGER, department_id INTEGER, data TEXT,
+        created_by INTEGER, created_at TEXT, updated_at TEXT
+      );
+      INSERT INTO departments VALUES (1,'SSR','SSR');
+      INSERT INTO users VALUES (1,1,'2026-01-01T00:00:00.000Z');
+      INSERT INTO trades VALUES (1,1,'Operator',1);
+      INSERT INTO record_types VALUES (1,1,1);
+      INSERT INTO field_defs VALUES (1,1,'record',1,'camera_name','Camera name','text',NULL,1,0);
+      INSERT INTO records VALUES (1,1,1,'{"camera_name":"Gate camera"}',1,'2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');
+    `);
+    const { run: runMigrations } = require('../server/migrate');
+    runMigrations(legacy, ':memory:');
+    runMigrations(legacy, ':memory:');
+    assert.equal(legacy.prepare('SELECT data FROM records WHERE id=1').get().data, '{"camera_name":"Gate camera"}');
+    legacy.prepare("UPDATE field_defs SET type='multiselect' WHERE id=1").run();
+    assert.equal(legacy.prepare('SELECT type FROM field_defs WHERE id=1').get().type, 'multiselect');
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM employee_trades WHERE user_id=1 AND trade_id=1').get().n, 1);
+    assert.equal(legacy.prepare("SELECT COUNT(*) AS n FROM records_fts WHERE records_fts MATCH 'camera'").get().n, 1);
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 8);
+    legacy.close();
+    ok('custom-field migrations upgrade a legacy seeded database idempotently without losing records');
+
     for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['itadmin', 'ecms123'], ['cler.head', 'ecms123'], ['clerk1', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['tech.plumb', 'ecms123'], ['sec.head', 'ecms123'], ['sec.guard1', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123'], ['acct1', 'ecms123'], ['sup.head', 'ecms123'], ['store1', 'ecms123'], ['veh.head', 'ecms123'], ['driver1', 'ecms123']]) {
       const r = await api('POST', '/api/auth/login', { username: u, password: p });
       assert.equal(r.status, 200, 'login ' + u); tokens[u] = r.data.token;
@@ -49,6 +123,87 @@ const ok = (name) => console.log('  PASS', name);
     const tech = depts.find((d) => d.code === 'TECH'); const ssr = depts.find((d) => d.code === 'SSR');
     const cfg = (await api('GET', `/api/departments/${tech.id}/config`, null, 'tech.sup')).data;
     assert(cfg.taskFields.length >= 3 && cfg.trades.length >= 5); ok('department config (custom task fields + trades)');
+    const presets = await api('GET', '/api/register-presets', null, 'tech.sup');
+    assert.equal(presets.status, 200); assert(presets.data.some((preset) => preset.id === 'tradesman-job-card'));
+    const jobCard = await api('POST', '/api/register-presets/tradesman-job-card/apply', { department_id: tech.id }, 'tech.head');
+    assert.equal(jobCard.status, 201); assert.equal(jobCard.data.field_count, 10);
+    assert.equal((await api('POST', '/api/records', { record_type_id: jobCard.data.id, data: { job: 'Invalid delayed job', status: 'Delayed' } }, 'tech.head')).status, 400);
+    let agedJob = await api('POST', '/api/records', { record_type_id: jobCard.data.id, data: { job: 'Aging job', status: 'Open' } }, 'tech.head');
+    assert.equal(agedJob.status, 201);
+    await db.prepare('UPDATE records SET created_at=? WHERE id=?').run(new Date(Date.now() - 4 * 86400000).toISOString(), agedJob.data.id);
+    const followUpRule = (await api('GET', `/api/rules?dept=${tech.id}`, null, 'tech.head')).data.find((rule) => rule.record_type_id === jobCard.data.id);
+    assert(followUpRule); assert.equal((await api('POST', `/api/rules/${followUpRule.id}/run`, {}, 'tech.head')).data.matched, 1);
+    assert.equal((await api('POST', `/api/rules/${followUpRule.id}/run`, {}, 'tech.head')).data.matched, 1);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM rule_runs WHERE rule_id=?').get(followUpRule.id)).count, 1);
+    await api('PUT', `/api/rules/${followUpRule.id}`, { name: 'Restore Rule Baseline' }, 'tech.head');
+    const ruleVersions = await api('GET', `/api/schema-versions?dept=${tech.id}`, null, 'tech.head');
+    const ruleBaseline = ruleVersions.data.find((version) => version.note === 'Updated rule Restore Rule Baseline');
+    assert(ruleBaseline);
+    await api('PUT', `/api/rules/${followUpRule.id}`, { name: 'Changed Rule' }, 'tech.head');
+    assert.equal((await api('POST', `/api/schema-versions/${ruleBaseline.id}/restore`, {}, 'tech.head')).status, 200);
+    assert.equal((await api('GET', `/api/rules?dept=${tech.id}`, null, 'tech.head')).data.find((rule) => rule.id === followUpRule.id).name, 'Restore Rule Baseline');
+    const csvResponse = await fetch(`${base}/api/records/export?record_type=${jobCard.data.id}`, { headers: { Authorization: `Bearer ${tokens['tech.head']}` } });
+    assert.equal(csvResponse.status, 200);
+    const csv = await csvResponse.text();
+    const beforeImport = (await db.prepare('SELECT COUNT(*) AS count FROM records WHERE record_type_id=?').get(jobCard.data.id)).count;
+    assert.equal((await api('POST', '/api/records/import/preview', { record_type_id: jobCard.data.id, csv }, 'tech.head')).data.valid, 1);
+    assert.equal((await api('POST', '/api/records/import/apply', { record_type_id: jobCard.data.id, csv }, 'tech.head')).data.imported, 1);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM records WHERE record_type_id=?').get(jobCard.data.id)).count, beforeImport + 1);
+    let view = await api('POST', '/api/saved-views', { record_type_id: jobCard.data.id, name: 'Open jobs', config: { columns: ['job', 'status'], filters: { status: 'Open' }, sort: 'job', direction: 'asc' } }, 'tech.head');
+    assert.equal(view.status, 201);
+    const sharedView = await api('POST', '/api/saved-views', { record_type_id: jobCard.data.id, name: 'Shared jobs', shared: true, config: { columns: ['job'], filters: {}, sort: 'job' } }, 'tech.head');
+    assert.equal(sharedView.status, 201);
+    const workerViews = await api('GET', `/api/saved-views?record_type=${jobCard.data.id}`, null, 'tech.sup');
+    assert.equal(workerViews.data.length, 1); assert.equal(workerViews.data[0].name, 'Shared jobs');
+    const fieldForRestore = await api('POST', '/api/fields', { department_id: tech.id, scope: 'employee', label: 'Restore Check', type: 'text' }, 'tech.head');
+    const fieldsAfterCreate = await api('GET', `/api/fields?dept=${tech.id}&scope=employee`, null, 'tech.head');
+    const originalField = fieldsAfterCreate.data.find((field) => field.id === fieldForRestore.data.id);
+    await api('PUT', `/api/fields/${originalField.id}`, { label: 'Changed Restore Check' }, 'tech.head');
+    const versions = await api('GET', `/api/schema-versions?dept=${tech.id}`, null, 'tech.head');
+    const originalVersion = versions.data.find((version) => version.note === 'Added field restore_check');
+    assert(originalVersion);
+    assert.equal((await api('POST', `/api/schema-versions/${originalVersion.id}/restore`, {}, 'tech.head')).status, 200);
+    const restoredFields = await api('GET', `/api/fields?dept=${tech.id}&scope=employee`, null, 'tech.head');
+    assert.equal(restoredFields.data.find((field) => field.id === originalField.id).label, 'Restore Check');
+    const exportedConfig = await api('GET', `/api/configuration/export?dept=${tech.id}`, null, 'tech.head');
+    assert.equal(exportedConfig.data.format, 'ecms-custom-config-v2');
+    assert.equal((await api('POST', '/api/configuration/import/preview', { department_id: tech.id, configuration: exportedConfig.data.configuration }, 'tech.head')).data.valid, true);
+    assert.equal((await api('POST', '/api/configuration/import/apply', { department_id: tech.id, configuration: exportedConfig.data.configuration }, 'tech.head')).status, 200);
+    ok('register presets, conditional fields, scheduled rule idempotency, CSV round-trip, saved views and schema restore');
+    const parentType = await api('POST', '/api/record-types', { department_id: tech.id, name: 'Smoke Parent Register' }, 'tech.head');
+    const childType = await api('POST', '/api/record-types', { department_id: tech.id, name: 'Smoke Linked Register' }, 'tech.head');
+    assert.equal(parentType.status, 201); assert.equal(childType.status, 201);
+    await api('POST', '/api/fields', { department_id: tech.id, scope: 'record', record_type_id: parentType.data.id, key: 'parent_label', label: 'Parent label', type: 'text', required: true }, 'tech.head');
+    await api('POST', '/api/fields', { department_id: tech.id, scope: 'record', record_type_id: childType.data.id, key: 'parent_link', label: 'Parent', type: 'lookup_record', lookup: { register_id: parentType.data.id } }, 'tech.head');
+    const parentRecord = await api('POST', '/api/records', { record_type_id: parentType.data.id, data: { parent_label: 'Linked parent' } }, 'tech.head');
+    const childRecord = await api('POST', '/api/records', { record_type_id: childType.data.id, data: { parent_link: parentRecord.data.id } }, 'tech.head');
+    assert.equal(parentRecord.status, 201); assert.equal(childRecord.status, 201);
+    assert.equal((await api('GET', `/api/records/${childRecord.data.id}/links`, null, 'tech.head')).data.links.length, 1);
+    assert.equal((await api('DELETE', `/api/records/${parentRecord.data.id}`, null, 'tech.head')).status, 409);
+    assert.equal((await api('POST', '/api/records/bulk', { action: 'archive', ids: [childRecord.data.id] }, 'tech.head')).status, 200);
+    assert.equal((await api('POST', '/api/records/bulk', { action: 'restore', ids: [childRecord.data.id] }, 'tech.head')).status, 200);
+    ok('record relations, linked-delete protection and atomic bulk archive/restore');
+    const seedPerf = db.transaction(async () => {
+      for (let index = 0; index < 5000; index++) {
+        const title = `Perf marker ${index}`;
+        const data = JSON.stringify({ job: title, status: 'Open' });
+        const stamp = new Date(Date.now() - index * 1000).toISOString();
+        const info = await db.prepare(`INSERT INTO records
+          (record_type_id,department_id,data,title,status,search_text,created_by,created_at,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?)`).run(jobCard.data.id, tech.id, data, title, 'Open', title, 1, stamp, stamp);
+        if (!usePostgres) {
+          await db.prepare('INSERT INTO records_fts (record_id,title,search_text) VALUES (?,?,?)').run(info.lastInsertRowid, title, title);
+        }
+      }
+    });
+    await seedPerf();
+    const perfStarted = Date.now();
+    const perfPage = await api('GET', `/api/records?record_type=${jobCard.data.id}&page=20&page_size=100`, null, 'tech.head');
+    assert.equal(perfPage.status, 200); assert.equal(perfPage.data.rows.length, 100); assert(perfPage.data.total >= 5001);
+    const perfSearch = await api('GET', `/api/records?record_type=${jobCard.data.id}&q=Perf%20marker%204999&page_size=100`, null, 'tech.head');
+    assert.equal(perfSearch.status, 200); assert.equal(perfSearch.data.total, 1);
+    assert(Date.now() - perfStarted < 3000, '5,000-record page and search exceeded 3 seconds');
+    ok('5,000-record pagination and full-text search under 3 seconds');
 
     // realtime
     const events = [];
@@ -59,9 +214,51 @@ const ok = (name) => console.log('  PASS', name);
     // custom field on tasks (head adds), then a task uses it
     let r = await api('POST', '/api/fields', { department_id: tech.id, scope: 'task', label: 'Job Card No', type: 'text', required: true }, 'tech.head');
     assert.equal(r.status, 201); ok('head adds custom task field');
+    const restrictedField = await api('POST', '/api/fields', { department_id: tech.id, scope: 'task', key: 'supervisor_note', label: 'Supervisor note', type: 'text', view_roles: ['head'], edit_roles: ['head'] }, 'tech.head');
+    assert.equal(restrictedField.status, 201);
     assert.equal((await api('POST', '/api/fields', { department_id: tech.id, scope: 'task', label: 'X', type: 'text' }, 'tech.elec')).status, 403); ok('field worker cannot add fields');
+    const privateTask = await api('POST', '/api/tasks', { department_id: tech.id, title: 'Field visibility check', custom: { job_card_no: 'FC-1', supervisor_note: 'private' } }, 'tech.head');
+    assert.equal(privateTask.status, 201);
+    const supervisorTask = await api('GET', `/api/tasks/${privateTask.data.id}`, null, 'tech.sup');
+    assert.equal(Object.hasOwn(supervisorTask.data.custom, 'supervisor_note'), false);
+    assert.equal((await api('PUT', `/api/tasks/${privateTask.data.id}`, { custom: { job_card_no: 'FC-1', supervisor_note: 'changed' } }, 'tech.sup')).status, 403);
+    assert.equal(Object.hasOwn(events.find((task) => task.id === privateTask.data.id)?.custom || {}, 'supervisor_note'), false);
+    ok('task custom field role filtering across API and realtime payloads');
     const users = (await api('GET', `/api/users?dept=${tech.id}`, null, 'tech.sup')).data;
     const elec = users.find((u) => u.username === 'tech.elec');
+    const conversionField = await api('POST', '/api/fields', { department_id: tech.id, scope: 'employee', key: 'conversion_check', label: 'Conversion check', type: 'text' }, 'tech.head');
+    assert.equal(conversionField.status, 201);
+    assert.equal((await api('PUT', `/api/users/${elec.id}/custom`, { data: { conversion_check: 'not-a-number' } }, 'tech.head')).status, 200);
+    const failedPreview = await api('POST', `/api/fields/${conversionField.data.id}/type-change/preview`, { type: 'number' }, 'tech.head');
+    assert.equal(failedPreview.data.failed, 1);
+    assert.equal((await api('POST', `/api/fields/${conversionField.data.id}/type-change/apply`, { type: 'number', confirm: true }, 'tech.head')).status, 409);
+    assert.equal((await api('GET', `/api/users/${elec.id}/custom`, null, 'tech.head')).data.data.conversion_check, 'not-a-number');
+    await api('PUT', `/api/users/${elec.id}/custom`, { data: { conversion_check: '42' } }, 'tech.head');
+    const goodPreview = await api('POST', `/api/fields/${conversionField.data.id}/type-change/preview`, { type: 'number' }, 'tech.head');
+    assert.equal(goodPreview.data.convertible, 1);
+    assert.equal((await api('POST', `/api/fields/${conversionField.data.id}/type-change/apply`, { type: 'number', confirm: true }, 'tech.head')).status, 200);
+    assert.equal((await api('GET', `/api/users/${elec.id}/custom`, null, 'tech.head')).data.data.conversion_check, 42);
+    ok('field type conversion preview rejects incompatible data and preserves values');
+    let sourceTrade = await api('POST', '/api/trades', { department_id: tech.id, name: 'Smoke Merge Source', color: '#336699' }, 'tech.head');
+    let targetTrade = await api('POST', '/api/trades', { department_id: tech.id, name: 'Smoke Merge Target' }, 'tech.head');
+    assert.equal(sourceTrade.status, 201); assert.equal(targetTrade.status, 201);
+    assert.equal((await api('PUT', `/api/users/${elec.id}/trades`, { trades: [
+      { trade_id: sourceTrade.data.id, level: 'skilled' },
+      { trade_id: targetTrade.data.id, level: 'master', primary: true },
+    ] }, 'tech.head')).status, 200);
+    let employee = (await api('GET', `/api/users?dept=${tech.id}`, null, 'tech.sup')).data.find((u) => u.id === elec.id);
+    assert.equal(employee.trades.length, 2); assert.equal(employee.trades.find((t) => t.primary_flag).id, targetTrade.data.id);
+    assert.equal((await api('GET', `/api/trades/summary?dept=${tech.id}`, null, 'tech.sup')).data.find((t) => t.id === targetTrade.data.id).employee_count, 1);
+    assert.equal((await api('GET', `/api/trades/summary?dept=${tech.id}`, null, 'ssr.head')).status, 403);
+    assert.equal((await api('PUT', `/api/users/${elec.id}/trades`, { trades: [{ trade_id: sourceTrade.data.id, primary: true }] }, 'tech.elec')).status, 403);
+    assert.equal((await api('POST', '/api/trades/merge', { source_trade_id: sourceTrade.data.id, target_trade_id: targetTrade.data.id }, 'tech.head')).status, 200);
+    employee = (await api('GET', `/api/users?dept=${tech.id}`, null, 'tech.sup')).data.find((u) => u.id === elec.id);
+    assert.equal(employee.trades.length, 1); assert.equal(employee.trades[0].id, targetTrade.data.id);
+    assert(!(await api('GET', `/api/trades?dept=${tech.id}`, null, 'tech.sup')).data.some((t) => t.id === sourceTrade.data.id));
+    assert.equal((await api('PUT', `/api/trades/${targetTrade.data.id}`, { name: 'Smoke Edited Target' }, 'tech.head')).status, 200);
+    const ssrTrade = (await api('GET', `/api/trades?dept=${ssr.id}`, null, 'ssr.head')).data[0];
+    assert.equal((await api('POST', '/api/users', { department_id: tech.id, username: 'cross-trade-user', full_name: 'Cross Trade', password: 'a-secure-test-password', trade_id: ssrTrade.id }, 'tech.head')).status, 400);
+    ok('employee multi-trade assignments, trade summaries, scoped access, edit and merge');
     assert.equal((await api('GET', `/api/attendance?dept=${tech.id}&date=2026-99-99`, null, 'tech.sup')).status, 400);
     assert.equal((await api('GET', `/api/attendance?dept=${tech.id}`, null, 'ssr.op1')).status, 403);
     let attendance = await api('GET', `/api/attendance?dept=${tech.id}`, null, 'tech.elec');
@@ -118,7 +315,7 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('POST', '/api/leave', { leave_type: 'other', starts_on: '2026-12-25', ends_on: '2026-12-25', reason: 'x' }, 'auditor')).status, 403);
     ok('leave requests, overlap protection, department approvals, rejection notes and pending cancellation');
     r = await api('POST', '/api/tasks', { title: 'Replace breaker', department_id: tech.id, assignee_id: elec.id, custom: {} }, 'tech.sup');
-    assert.equal(r.status, 400); assert(/Job Card No/.test(r.data.error)); ok('required custom field enforced');
+    assert.equal(r.status, 400); assert(/Job Card No/.test(r.data.error), r.data.error); ok('required custom field enforced');
     r = await api('POST', '/api/tasks', { title: 'Replace breaker', department_id: tech.id, assignee_id: elec.id, priority: 'urgent', custom: { job_card_no: 'JC-77', location: 'Block B' } }, 'tech.sup');
     assert.equal(r.status, 201); const taskId = r.data.id; assert.equal(r.data.custom.job_card_no, 'JC-77'); ok('task created with custom fields');
     const proofData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxioAAAAASUVORK5CYII=';
@@ -183,27 +380,27 @@ const ok = (name) => console.log('  PASS', name);
     r = await api('POST', `/api/messages/${noticeId}/ack`, null, 'tech.elec'); assert.equal(r.data.acks, 1); ok('notice acknowledged');
     r = await api('POST', `/api/channels/${board.id}/messages`, { kind: 'query', body: 'Where is the ladder?' }, 'tech.elec'); const q = r.data;
     r = await api('POST', `/api/messages/${q.id}/to-task`, { assignee_id: elec.id, custom: {} }, 'tech.sup');
-    assert.equal(r.status, 201); assert.equal(r.data.source_message_id, q.id); ok('chat message converted to task');
+    assert.equal(r.status, 201, r.data.error); assert.equal(r.data.source_message_id, q.id); ok('chat message converted to task');
     r = await api('POST', `/api/channels/${board.id}/messages`, { kind: 'task', body: 'Inspect generator room', assignee_id: elec.id }, 'tech.sup');
     assert.equal(r.status, 201); assert(r.data.id || true); ok('task assigned directly from chat');
 
     // records / SSR
     const rts = (await api('GET', `/api/record-types?dept=${ssr.id}`, null, 'ssr.op1')).data;
     const cam = rts.find((x) => x.code === 'camera'); assert(cam && cam.fields.length >= 5); ok('SSR record types: ' + rts.map((x) => x.code).join(', '));
-    r = await api('POST', '/api/records', { record_type_id: cam.id, data: { camera_name: 'Roof', stream_type: 'snapshot', status: 'Online' } }, 'ssr.op1'); assert.equal(r.status, 201); ok('camera record added');
+    r = await api('POST', '/api/records', { record_type_id: cam.id, data: { camera_name: 'Roof', stream_type: 'snapshot', status: 'Online' } }, 'ssr.op1'); assert.equal(r.status, 201, r.data.error); ok('camera record added');
     r = await api('POST', '/api/records', { record_type_id: cam.id, data: { stream_type: 'snapshot' } }, 'ssr.op1'); assert.equal(r.status, 400); ok('record validation (required name)');
     r = await api('POST', '/api/records', { record_type_id: cam.id, data: { camera_name: 'x', stream_type: 'bogus' } }, 'ssr.op1'); assert.equal(r.status, 400); ok('select option validation');
     assert.equal((await api('GET', `/api/records?record_type=${cam.id}`, null, 'tech.elec')).status, 403); ok('records protected across departments');
 
     // custom record type created by a department head (the "own functionality" feature)
-    r = await api('POST', '/api/record-types', { department_id: tech.id, name: 'Tradesman Job Card', icon: '🧰' }, 'tech.head'); assert.equal(r.status, 201); const rtId = r.data.id;
+    r = await api('POST', '/api/record-types', { department_id: tech.id, name: 'Smoke Tradesman Job Card', icon: '🧰' }, 'tech.head'); assert.equal(r.status, 201); const rtId = r.data.id;
     for (const f of [['Tradesman Name', 'text', true], ['Trade', 'select', false, 'Welder,Painter,Mason'], ['Hours', 'number']])
       assert.equal((await api('POST', '/api/fields', { department_id: tech.id, scope: 'record', record_type_id: rtId, label: f[0], type: f[1], required: !!f[2], options: f[3] }, 'tech.head')).status, 201);
     r = await api('POST', '/api/records', { record_type_id: rtId, data: { tradesman_name: 'Ali', trade: 'Welder', hours: '6.5' } }, 'tech.sup'); assert.equal(r.status, 201); assert.equal(r.data.data.hours, 6.5); ok('department-defined record type + fields + record');
     r = await api('POST', '/api/trades', { department_id: tech.id, name: 'Welder' }, 'tech.head'); assert.equal(r.status, 201); ok('department adds its own trade');
 
     // end of day
-    r = await api('GET', `/api/eod?dept=${tech.id}`, null, 'tech.head'); assert(r.data.totals.planned >= 4); assert(r.data.tomorrow.plan.length >= 1);
+    r = await api('GET', `/api/eod?dept=${tech.id}`, null, 'tech.head'); assert(r.data.totals.planned >= 4); assert(r.data.tomorrow.plan.length >= 1); assert(Array.isArray(r.data.per_trade));
     ok(`EOD report: planned ${r.data.totals.planned}, done ${r.data.totals.done}, worked ${r.data.totals.worked_seconds}s, plan ${r.data.tomorrow.plan.length}`);
     r = await api('POST', '/api/eod/close', { dept: tech.id }, 'tech.head'); assert.equal(r.status, 200); assert(r.data.carried >= 1); ok('day closed, carried ' + r.data.carried);
     assert.equal((await api('POST', '/api/eod/close', { dept: tech.id }, 'tech.head')).status, 400); ok('cannot close twice');

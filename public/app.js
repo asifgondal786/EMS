@@ -197,22 +197,32 @@ function modal(title, html, onMount) {
 }
 
 // ---------------------------------------------------------------- custom field rendering (used everywhere)
+let customFieldInputId = 0;
 function fieldInput(f, value) {
-  const id = 'cf_' + f.key; const req = f.required ? ' <b style="color:#d33c3c">*</b>' : '';
+  const name = 'cf_' + f.key; const id = `${name}_${++customFieldInputId}`; const req = f.required ? ' <b style="color:#d33c3c">*</b>' : '';
   const v = value === undefined || value === null ? '' : value;
+  const options = (f.options || []).map((option) => typeof option === 'string' ? { value: option, label: option } : option);
   let input;
   switch (f.type) {
-    case 'textarea': input = `<textarea name="${id}">${esc(v)}</textarea>`; break;
-    case 'number': input = `<input type="number" step="any" name="${id}" value="${esc(v)}">`; break;
-    case 'date': input = `<input type="date" name="${id}" value="${esc(String(v).slice(0, 10))}">`; break;
-    case 'datetime': input = `<input type="datetime-local" name="${id}" value="${esc(v ? new Date(v).toLocaleString('sv').replace(' ', 'T').slice(0, 16) : '')}">`; break;
-    case 'select': input = `<select name="${id}"><option value=""></option>${(f.options || []).map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`; break;
-    case 'checkbox': return `<div class="check"><input type="checkbox" name="${id}" ${v ? 'checked' : ''}><span>${esc(f.label)}</span></div>`;
-    case 'phone': input = `<input type="tel" name="${id}" value="${esc(v)}">`; break;
-    case 'url': input = `<input type="url" name="${id}" value="${esc(v)}" placeholder="https://...">`; break;
-    default: input = `<input type="text" name="${id}" value="${esc(v)}">`;
+    case 'textarea': input = `<textarea id="${esc(id)}" name="${esc(name)}">${esc(v)}</textarea>`; break;
+    case 'number': input = `<input id="${esc(id)}" type="number" step="any" name="${esc(name)}" value="${esc(v)}">`; break;
+    case 'date': input = `<input id="${esc(id)}" type="date" name="${esc(name)}" value="${esc(String(v).slice(0, 10))}">`; break;
+    case 'datetime': input = `<input id="${esc(id)}" type="datetime-local" name="${esc(name)}" value="${esc(v ? new Date(v).toLocaleString('sv').replace(' ', 'T').slice(0, 16) : '')}">`; break;
+    case 'time': input = `<input id="${esc(id)}" type="time" name="${esc(name)}" value="${esc(v)}">`; break;
+    case 'email': input = `<input id="${esc(id)}" type="email" name="${esc(name)}" value="${esc(v)}">`; break;
+    case 'currency': case 'percent': case 'rating':
+      input = `<input id="${esc(id)}" type="number" step="${f.type === 'rating' ? '1' : 'any'}" name="${esc(name)}" value="${esc(v)}">`; break;
+    case 'select': input = `<select id="${esc(id)}" name="${esc(name)}"><option value=""></option>${options.filter((o) => o.active !== false).map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(v) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`; break;
+    case 'multiselect': input = `<select id="${esc(id)}" name="${esc(name)}" multiple>${options.filter((o) => o.active !== false).map((o) => `<option value="${esc(o.value)}" ${(Array.isArray(v) && v.map(String).includes(String(o.value))) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`; break;
+    case 'checkbox': return `<div class="check"><input id="${esc(id)}" type="checkbox" name="${esc(name)}" ${v ? 'checked' : ''}><label for="${esc(id)}">${esc(f.label)}${req}</label></div>`;
+    case 'phone': input = `<input id="${esc(id)}" type="tel" name="${esc(name)}" value="${esc(v)}">`; break;
+    case 'url': input = `<input id="${esc(id)}" type="url" name="${esc(name)}" value="${esc(v)}" placeholder="https://...">`; break;
+    case 'calculated': input = `<input id="${esc(id)}" type="text" name="${esc(name)}" value="${esc(v)}" readonly>`; break;
+    case 'section': return `<div class="full"><h3>${esc(f.label)}</h3></div>`;
+    case 'file': case 'photo': input = `<input id="${esc(id)}" type="text" value="${esc(v)}" disabled placeholder="Secure upload is not available yet">`; break;
+    default: input = `<input id="${esc(id)}" type="text" name="${esc(name)}" value="${esc(v)}">`;
   }
-  return `<div class="${f.type === 'textarea' ? 'full' : ''}"><label>${esc(f.label)}${req}</label>${input}</div>`;
+  return `<div class="${f.type === 'textarea' ? 'full' : ''}"><label for="${esc(id)}">${esc(f.label)}${req}</label>${input}</div>`;
 }
 function readFields(root, defs) {
   const out = {};
@@ -220,6 +230,7 @@ function readFields(root, defs) {
     const el = $(`[name="cf_${f.key}"]`, root); if (!el) continue;
     if (f.type === 'checkbox') out[f.key] = el.checked;
     else if (f.type === 'datetime') out[f.key] = el.value ? new Date(el.value).toISOString() : '';
+    else if (f.type === 'multiselect') out[f.key] = Array.from(el.selectedOptions).map((option) => option.value);
     else out[f.key] = el.value;
   }
   return out;
@@ -229,6 +240,11 @@ const showValue = (f, v) => {
   if (f.type === 'checkbox') return v ? 'Yes' : 'No';
   if (f.type === 'datetime') return dt(v);
   if (f.type === 'url') return `<a href="${esc(v)}" target="_blank" rel="noopener">link</a>`;
+  if (f.type === 'select' || f.type === 'multiselect') {
+    const options = (f.options || []).map((option) => typeof option === 'string' ? { value: option, label: option } : option);
+    const values = Array.isArray(v) ? v : [v];
+    return values.map((value) => esc((options.find((option) => String(option.value) === String(value)) || {}).label || value)).join(', ');
+  }
   return esc(v);
 };
 
@@ -1193,6 +1209,8 @@ views.eod = async (root) => {
         <div class="tile"><b>${dur(T.worked_seconds)}</b><span>Time worked</span></div></div>
       <h3>By employee</h3><div class="tablewrap"><table><tr><th>Employee</th><th>Assigned</th><th>Done</th><th>Open</th><th>Blocked</th><th>Overdue</th><th>Avg progress</th><th>Time worked</th></tr>
       ${r.per_employee.map((p) => `<tr><td>${esc(p.name)}</td><td>${p.assigned}</td><td>${p.done}</td><td>${p.open}</td><td>${p.blocked}</td><td>${p.overdue}</td><td>${p.avg_progress}%</td><td>${dur(p.worked_seconds)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No data for this day.</td></tr>'}</table></div>
+      <h3>By trade</h3><div class="tablewrap"><table><tr><th>Trade</th><th>Assigned</th><th>Done</th><th>Open</th><th>Blocked</th><th>Overdue</th><th>Time worked</th></tr>
+      ${(r.per_trade || []).map((trade) => `<tr><td>${esc(trade.name)}</td><td>${trade.assigned}</td><td>${trade.done}</td><td>${trade.open}</td><td>${trade.blocked}</td><td>${trade.overdue}</td><td>${dur(trade.worked_seconds)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No trade data for this day.</td></tr>'}</table></div>
       ${r.blockers.length ? `<h3>⛔ Blockers needing a decision</h3><div class="tablewrap"><table><tr><th>Task</th><th>Who</th><th>Reason</th></tr>${r.blockers.map((b) => `<tr><td>${esc(b.title)}</td><td>${esc(b.assignee)}</td><td>${esc(b.reason)}</td></tr>`).join('')}</table></div>` : ''}
       ${r.overdue.length ? `<h3>⏰ Overdue</h3><div class="tablewrap"><table><tr><th>Task</th><th>Who</th><th>Was due</th></tr>${r.overdue.map((b) => `<tr><td>${esc(b.title)}</td><td>${esc(b.assignee)}</td><td>${dt(b.due_at)}</td></tr>`).join('')}</table></div>` : ''}
       <h3>🗓 Suggested plan for ${r.tomorrow.date}</h3>
@@ -1218,19 +1236,79 @@ function expiryClass(f, v) {
   return days < 0 ? 'expired' : days <= 30 ? 'warn' : '';
 }
 function renderRegister(root, rt, opts = {}) {
-  let rows = []; let q = '';
-  async function load() { rows = await api('GET', `/records?record_type=${rt.id}&q=${encodeURIComponent(q)}`); draw(); }
+  let rows = []; let q = ''; let page = 1; let result = { total: 0, pages: 0 }; let savedViews = null; let activeView = null;
+  async function load() {
+    if (savedViews === null) savedViews = await api('GET', `/saved-views?record_type=${rt.id}`);
+    const params = new URLSearchParams({ record_type: rt.id, q, page, page_size: 50 });
+    const config = activeView && activeView.config || {};
+    for (const [key, value] of Object.entries(config.filters || {})) params.set(`filter[${key}]`, String(value));
+    if (config.sort) params.set('sort', config.sort);
+    if (config.direction) params.set('direction', config.direction);
+    result = await api('GET', `/records?${params.toString()}`);
+    rows = result.rows || []; page = result.page || 1; draw();
+  }
   function draw() {
     const canEdit = state.user.role !== 'auditor';
+    const fields = activeView && activeView.config.columns && activeView.config.columns.length
+      ? rt.fields.filter((field) => activeView.config.columns.includes(field.key)) : rt.fields;
     const hasStock = rt.fields.some((f) => /^qty/.test(f.key)) && rt.fields.some((f) => f.key === 'min_qty');
     const hasExpiry = rt.fields.some((f) => f.type === 'date' && /expiry|due_date|next_service/.test(f.key));
     const legend = [hasStock ? 'Orange row = stock at or below minimum.' : '', hasExpiry ? 'Red date = expired, amber = within 30 days.' : ''].filter(Boolean).join(' ');
     root.innerHTML = `<div class="row" style="margin-bottom:10px">${opts.noTitle ? '' : `<h2 class="grow" style="margin:0">${esc(rt.icon || '')} ${esc(rt.name)}</h2>`}${opts.noTitle ? '<span class="grow"></span>' : ''}
-      <input id="q" class="inline" placeholder="Search..." value="${esc(q)}" style="min-width:160px">${canEdit ? '<button class="btn" id="add">+ Add</button>' : ''}</div>
-      <div class="tablewrap"><table><tr>${rt.fields.map((f) => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr>
-      ${rows.map((r) => `<tr class="${lowStock(rt, r.data) ? 'low' : ''}">${rt.fields.map((f) => `<td class="${expiryClass(f, r.data[f.key])}">${showValue(f, r.data[f.key])}</td>`).join('')}<td style="white-space:nowrap">${canEdit && (state.user.role !== 'field') ? `<button class="btn sec sm" data-e="${r.id}">Edit</button>` : ''}${isMgr() ? ` <button class="btn sec sm" data-d="${r.id}">✕</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="${rt.fields.length + 1}" class="muted">No records yet.</td></tr>`}</table></div>
+      <select id="saved-view" class="inline"><option value="">All records</option>${(savedViews || []).map((view) => `<option value="${view.id}" ${activeView && activeView.id === view.id ? 'selected' : ''}>${esc(view.name)}${view.shared ? ' · shared' : ''}</option>`).join('')}</select>
+      <input id="q" class="inline" placeholder="Search..." value="${esc(q)}" style="min-width:160px">${canEdit ? '<button class="btn" id="add">+ Add</button><button class="btn sec sm" id="save-view">Save view</button>' : ''}
+      ${isMgr() ? '<button class="btn sec sm" id="export-csv">Export CSV</button><button class="btn sec sm" id="import-csv">Import CSV</button>' : ''}</div>
+      <div class="tablewrap"><table><tr>${isMgr() ? '<th><input id="select-all" type="checkbox" aria-label="Select records"></th>' : ''}${fields.map((f) => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr>
+      ${rows.map((r) => `<tr class="${lowStock(rt, r.data) ? 'low' : ''}">${isMgr() ? `<td><input class="record-select" type="checkbox" value="${r.id}"></td>` : ''}${fields.map((f) => `<td class="${expiryClass(f, r.data[f.key])}">${showValue(f, r.data[f.key])}</td>`).join('')}<td style="white-space:nowrap">${canEdit && (state.user.role !== 'field') ? `<button class="btn sec sm" data-e="${r.id}">Edit</button>` : ''}${isMgr() ? ` <button class="btn sec sm" data-d="${r.id}">✕</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="${fields.length + 1 + (isMgr() ? 1 : 0)}" class="muted">No records yet.</td></tr>`}</table></div>
+      ${isMgr() ? '<div class="row" style="margin-top:8px"><button class="btn sec sm" id="bulk-archive">Archive selected</button></div>' : ''}
+      <div class="row" style="margin-top:8px"><span class="muted small">${result.total || 0} records · page ${page} of ${Math.max(1, result.pages || 0)}</span><span class="grow"></span><button class="btn sec sm" id="prev" ${page <= 1 ? 'disabled' : ''}>Previous</button><button class="btn sec sm" id="next" ${page >= (result.pages || 0) ? 'disabled' : ''}>Next</button></div>
       ${legend ? `<div class="muted small" style="margin-top:6px">${legend}</div>` : ''}`;
-    let tm; $('#q', root).oninput = (e) => { q = e.target.value; clearTimeout(tm); tm = setTimeout(() => guard(load)(), 250); };
+    let tm; $('#q', root).oninput = (e) => { q = e.target.value; page = 1; clearTimeout(tm); tm = setTimeout(() => guard(load)(), 250); };
+    $('#saved-view', root).onchange = guard(async (e) => {
+      activeView = (savedViews || []).find((view) => String(view.id) === e.target.value) || null;
+      q = activeView && activeView.config.search || ''; page = 1; await load();
+    });
+    $('#prev', root).onclick = guard(async () => { if (page > 1) { page--; await load(); } });
+    $('#next', root).onclick = guard(async () => { if (page < result.pages) { page++; await load(); } });
+    const saveView = $('#save-view', root);
+    if (saveView) saveView.onclick = () => modal('Save register view', `<form id="save-register-view"><label>Name</label><input name="name" maxlength="80" required>${['owner', 'head'].includes(state.user.role) ? '<label class="check"><input name="shared" type="checkbox"> Share with department</label>' : ''}<div class="row end" style="margin-top:14px"><button class="btn">Save view</button></div></form>`, (body, close) => {
+      $('#save-register-view', body).onsubmit = guard(async (event) => {
+        event.preventDefault(); const form = event.currentTarget;
+        const sharedInput = form.elements.shared;
+        const config = { columns: fields.map((field) => field.key), filters: {}, sort: 'id', direction: 'desc', search: q };
+        const saved = await api('POST', '/saved-views', { record_type_id: rt.id, name: form.elements.name.value, shared: Boolean(sharedInput && sharedInput.checked), config });
+        close(); savedViews = null; activeView = saved; await load();
+      });
+    });
+    const exportCsv = $('#export-csv', root);
+    if (exportCsv) exportCsv.onclick = guard(async () => {
+      const response = await fetch(`/api/records/export?record_type=${rt.id}`, { headers: { Authorization: `Bearer ${state.token}` } });
+      if (!response.ok) throw new Error('Could not export register records');
+      const blob = await response.blob(); const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob); link.download = `${rt.code || 'register'}-records.csv`; link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+    const importCsv = $('#import-csv', root);
+    if (importCsv) importCsv.onclick = () => modal('Import CSV records', '<form id="register-import"><input name="file" type="file" accept=".csv,text/csv" required><div class="row end" style="margin-top:14px"><button class="btn">Preview and import</button></div></form>', (body, close) => {
+      $('#register-import', body).onsubmit = guard(async (event) => {
+        event.preventDefault(); const file = event.currentTarget.elements.file.files[0]; if (!file) return;
+        const csv = await file.text();
+        const preview = await api('POST', '/records/import/preview', { record_type_id: rt.id, csv });
+        if (preview.errors.length) throw new Error(`CSV has ${preview.errors.length} invalid row(s); no records were imported`);
+        if (!confirm(`Import ${preview.valid} records?`)) return;
+        const applied = await api('POST', '/records/import/apply', { record_type_id: rt.id, csv });
+        close(); toast(`Imported ${applied.imported} records`); await load();
+      });
+    });
+    const selectAll = $('#select-all', root);
+    if (selectAll) selectAll.onchange = () => $$('.record-select', root).forEach((input) => { input.checked = selectAll.checked; });
+    const bulkArchive = $('#bulk-archive', root);
+    if (bulkArchive) bulkArchive.onclick = guard(async () => {
+      const ids = $$('.record-select:checked', root).map((input) => Number(input.value));
+      if (!ids.length) return toast('Select at least one record.', true);
+      if (!confirm(`Archive ${ids.length} selected record(s)?`)) return;
+      await api('POST', '/records/bulk', { action: 'archive', ids }); await load();
+    });
     const add = $('#add', root); if (add) add.onclick = () => edit();
     $$('[data-e]', root).forEach((b) => (b.onclick = () => edit(rows.find((r) => r.id === Number(b.dataset.e)))));
     $$('[data-d]', root).forEach((b) => (b.onclick = guard(async () => { if (confirm('Delete this record?')) { await api('DELETE', `/records/${b.dataset.d}`); load(); } })));
@@ -1362,8 +1440,8 @@ views.wall = async (root) => {
       return;
     }
     if (tab !== 'wall') { const rt = byCode(tab); return rt ? renderRegister(box, rt, { noTitle: true }) : (box.innerHTML = '<div class="card">Register missing.</div>'); }
-    const [camsRaw, health] = await Promise.all([api('GET', `/records?record_type=${byCode('camera').id}`), api('GET', '/ssr/cameras/health').catch(() => ({ rows: [] }))]);
-    const cams = camsRaw.filter((c) => c.data.camera_name);
+    const [camsRaw, health] = await Promise.all([api('GET', `/records?record_type=${byCode('camera').id}&page_size=100`), api('GET', '/ssr/cameras/health').catch(() => ({ rows: [] }))]);
+    const cams = (camsRaw.rows || []).filter((c) => c.data.camera_name);
     const online = cams.filter((c) => c.data.status === 'Online').length;
     box.innerHTML = `<div class="row" style="margin-bottom:10px"><span class="pill Online">${online} online</span><span class="pill Offline">${cams.length - online} not online</span>${state.user.role !== 'auditor' ? '<button class="btn sec sm" id="run-cam-health">🩺 Run health check</button>' : ''}<span class="grow"></span>
       <label style="margin:0">Columns</label><select id="cols" class="inline">${[1, 2, 3, 4].map((n) => `<option ${n === cols ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
@@ -2205,38 +2283,152 @@ views.accounts = async (root) => {
 
 // ===== Setup: custom fields, record types, trades, employees =====
 views.admin = async (root) => {
-  const FT = ['text', 'textarea', 'number', 'date', 'datetime', 'select', 'checkbox', 'phone', 'url'];
+  const FT = ['text', 'textarea', 'number', 'date', 'datetime', 'time', 'select', 'multiselect', 'checkbox', 'phone', 'url', 'email', 'currency', 'percent', 'rating', 'lookup_user', 'lookup_trade', 'lookup_record', 'calculated', 'section', 'signature_text', 'geo', 'qr_code'];
   async function load() {
-    await loadConfig(); const cfg = state.config; const d = dept();
+    await loadConfig();
+    const cfg = state.config; const d = dept();
+    const [employeeFields, presets, rules] = await Promise.all([
+      api('GET', `/fields?dept=${state.deptId}&scope=employee`),
+      api('GET', '/register-presets'),
+      ['owner', 'head'].includes(state.user.role) ? api('GET', `/rules?dept=${state.deptId}`) : Promise.resolve([]),
+    ]);
     const canResetUsers = state.user.role === 'owner' || (['head', 'supervisor'].includes(state.user.role) && state.user.department_id === state.deptId);
+    const canConfigure = ['owner', 'head'].includes(state.user.role) && (state.user.role === 'owner' || state.user.department_id === state.deptId);
     const fieldForm = (scope, rtId) => `<form class="row addfield" data-scope="${scope}" data-rt="${rtId || ''}" style="margin-top:8px">
       <input name="label" placeholder="Field name" required class="inline"><select name="type" class="inline">${FT.map((x) => `<option>${x}</option>`).join('')}</select>
-      <input name="options" placeholder="Options (a, b, c) for select" class="inline"><label class="check" style="margin:0"><input type="checkbox" name="required"> required</label><button class="btn sm" type="submit">Add field</button></form>`;
+      <input name="options" placeholder="Options (a, b, c) for select" class="inline"><select name="lookup_register" class="inline"><option value="">Lookup register</option>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select><input name="formula" placeholder="Formula for calculated fields" class="inline">
+      <label class="check" style="margin:0"><input type="checkbox" name="required"> required</label><button class="btn sm" type="submit">Add field</button></form>`;
     const fieldList = (defs) => defs.map((f) => `<span class="pill normal" style="margin:2px">${esc(f.label)} · ${f.type}${f.required ? '*' : ''} <a data-df="${f.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join(' ') || '<span class="muted small">none yet</span>';
     root.innerHTML = `<h2>Setup: ${esc(d.name)}</h2>
       <div class="muted small" style="margin-bottom:12px">Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.</div>
+      ${canConfigure ? '<div class="row" style="margin-bottom:10px"><button class="btn sec sm" data-config-export>Export configuration</button><button class="btn sec sm" data-config-import>Import configuration</button><button class="btn sec sm" data-config-history>History / restore</button></div>' : ''}
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 Trades / tradesman types</h3>
-        <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || '<span class="muted">none</span>'}</div>
+        <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} ${canConfigure ? `<button class="btn sec sm" data-et="${x.id}">Edit</button><button class="btn sec sm" data-mt="${x.id}">Merge</button>` : ''} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || '<span class="muted">none</span>'}</div>
         <form class="row" id="tf" style="margin-top:8px"><input name="name" placeholder="New trade (e.g. Welder, Painter, Mason)" required class="inline" style="min-width:260px"><button class="btn sm">Add trade</button></form></div>
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🗂 Extra fields on every task</h3><div>${fieldList(cfg.taskFields)}</div>${fieldForm('task')}</div>
+      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🧾 Employee custom fields</h3><div>${fieldList(employeeFields)}</div>${fieldForm('employee')}</div>
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">📋 Registers (your own functionalities)</h3>
-        ${cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b><button class="btn sec sm" data-drt="${rt.id}">Remove register</button></div><div>${fieldList(rt.fields)}</div>${fieldForm('record', rt.id)}</div>`).join('')}
+        ${cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b>${canConfigure ? `<button class="btn sec sm" data-clone="${rt.id}">Clone</button>` : ''}<button class="btn sec sm" data-drt="${rt.id}">Archive</button></div><div>${fieldList(rt.fields)}</div>${fieldForm('record', rt.id)}</div>`).join('')}
         <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" value="📋" class="inline" style="width:60px"><input name="name" placeholder="New register name (e.g. Tradesman Job Card, Garden Log)" required class="inline" style="min-width:300px"><button class="btn sm">Create register</button></form>
+        <form class="row" id="presetForm" style="border-top:1px solid var(--line);padding-top:10px"><select name="preset" class="inline">${presets.map((p) => `<option value="${esc(p.id)}">${esc(p.category || '')} · ${esc(p.name)} (${p.fields} fields)</option>`).join('')}</select><button class="btn sec sm">Apply preset</button></form>
         <div class="muted small">After creating a register, add its fields above, then use it from the Registers menu.</div></div>
+      ${canConfigure && rules.length ? `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">⚙️ Register rules</h3>${rules.map((rule) => `<div class="row" style="padding:5px 0"><span class="grow">${esc(rule.name)} · ${esc(rule.trigger)}</span><button class="btn sec sm" data-rule-toggle="${rule.id}" data-active="${rule.active ? '1' : '0'}">${rule.active ? 'Disable' : 'Enable'}</button><button class="btn sec sm" data-rule-delete="${rule.id}">Archive</button></div>`).join('')}</div>` : ''}
       <div class="card"><h3 style="margin-top:0">👥 Employees</h3>
-        <div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trade</th>${canResetUsers ? '<th>Account</th>' : ''}</tr>${state.users.map((u) => `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${u.role}</td><td>${esc(u.trade || '')}</td>${canResetUsers ? `<td>${u.id === state.user.id ? '<span class="muted">—</span>' : `<button class="btn sec sm" data-reset="${u.id}">Reset password</button>`}</td>` : ''}</tr>`).join('')}</table></div>
+        <div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trades</th>${canConfigure ? '<th>Employee data</th>' : ''}${canResetUsers ? '<th>Account</th>' : ''}</tr>${state.users.map((u) => `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.trades || []).map((trade) => trade.name).join(', ') || u.trade || '')}${canConfigure ? ` <button class="btn sec sm" data-trades="${u.id}">Edit trades</button>` : ''}</td>${canConfigure ? `<td><button class="btn sec sm" data-ec="${u.id}">Edit fields</button></td>` : ''}${canResetUsers ? `<td>${u.id === state.user.id ? '<span class="muted">—</span>' : `<button class="btn sec sm" data-reset="${u.id}">Reset password</button>`}</td>` : ''}</tr>`).join('')}</table></div>
         <form class="row" id="uf" style="margin-top:10px"><input name="full_name" placeholder="Full name" maxlength="120" required class="inline"><input name="username" placeholder="Username" maxlength="80" required class="inline"><input name="password" type="password" minlength="12" maxlength="128" placeholder="Password (min 12)" required class="inline">
           <select name="role" class="inline"><option value="field">Field worker</option><option value="staff">Staff</option><option value="supervisor">Supervisor</option>${state.user.role !== 'supervisor' ? '<option value="head">Head</option>' : ''}</select>
           <select name="trade_id" class="inline"><option value="">No trade</option>${cfg.trades.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn sm">Add employee</button></form></div>`;
     $('#tf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/trades', { department_id: state.deptId, name: e.target.elements.name.value }); await refreshAll(); });
     $('#rtf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/record-types', { department_id: state.deptId, name: e.target.elements.name.value, icon: e.target.elements.icon.value }); await refreshAll(); });
+    $('#presetForm', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', `/register-presets/${encodeURIComponent(e.target.elements.preset.value)}/apply`, { department_id: state.deptId }); await refreshAll(); toast('Register preset applied'); });
     $('#uf', root).onsubmit = guard(async (e) => { e.preventDefault(); const f = e.target; await api('POST', '/users', { department_id: state.deptId, full_name: f.elements.full_name.value, username: f.elements.username.value, password: f.elements.password.value, role: f.elements.role.value, trade_id: f.elements.trade_id.value || null }); await refreshAll(); toast('Employee added'); });
     $$('.addfield', root).forEach((f) => (f.onsubmit = guard(async (e) => {
       e.preventDefault();
-      await api('POST', '/fields', { department_id: state.deptId, scope: f.dataset.scope, record_type_id: f.dataset.rt ? Number(f.dataset.rt) : undefined, label: f.elements.label.value, type: f.elements.type.value, options: f.elements.options.value, required: f.elements.required.checked });
+      await api('POST', '/fields', { department_id: state.deptId, scope: f.dataset.scope, record_type_id: f.dataset.rt ? Number(f.dataset.rt) : undefined, label: f.elements.label.value, type: f.elements.type.value, options: f.elements.options.value, lookup: f.elements.lookup_register.value ? { register_id: Number(f.elements.lookup_register.value) } : undefined, formula: f.elements.formula.value, required: f.elements.required.checked });
       await refreshAll();
     })));
     root.onclick = guard(async (e) => {
+      const editTrade = e.target.closest('button[data-et]');
+      if (editTrade) {
+        const trade = cfg.trades.find((item) => item.id === Number(editTrade.dataset.et));
+        if (!trade) return;
+        modal(`Edit trade - ${esc(trade.name)}`, `<form id="tradeEdit"><label>Name</label><input name="name" maxlength="100" required value="${esc(trade.name)}"><label>Description</label><input name="description" maxlength="1000" value="${esc(trade.description || '')}"><label>Color</label><input name="color" type="color" value="${/^#[0-9a-f]{6}$/i.test(trade.color || '') ? trade.color : '#2563eb'}"><div class="row end" style="margin-top:14px"><button class="btn">Save</button></div></form>`, (body, close) => {
+          $('#tradeEdit', body).onsubmit = guard(async (submitEvent) => { submitEvent.preventDefault(); const form = submitEvent.currentTarget; await api('PUT', `/trades/${trade.id}`, { name: form.elements.name.value, description: form.elements.description.value, color: form.elements.color.value }); close(); await refreshAll(); });
+        });
+        return;
+      }
+      const mergeTrade = e.target.closest('button[data-mt]');
+      if (mergeTrade) {
+        const source = cfg.trades.find((item) => item.id === Number(mergeTrade.dataset.mt));
+        const targets = cfg.trades.filter((item) => item.id !== Number(mergeTrade.dataset.mt));
+        if (!source || !targets.length) return toast('Add another trade before merging.', true);
+        modal(`Merge ${esc(source.name)}`, `<form id="tradeMerge"><label>Merge into</label><select name="target">${targets.map((item) => `<option value="${item.id}">${esc(item.name)}</option>`).join('')}</select><div class="row end" style="margin-top:14px"><button class="btn">Merge</button></div></form>`, (body, close) => {
+          $('#tradeMerge', body).onsubmit = guard(async (submitEvent) => { submitEvent.preventDefault(); if (!confirm(`Move assignments and records from ${source.name} into the selected trade?`)) return; await api('POST', '/trades/merge', { source_trade_id: source.id, target_trade_id: Number(submitEvent.currentTarget.elements.target.value) }); close(); await refreshAll(); });
+        });
+        return;
+      }
+      const editAssignments = e.target.closest('button[data-trades]');
+      if (editAssignments) {
+        const employee = state.users.find((item) => item.id === Number(editAssignments.dataset.trades));
+        if (!employee) return;
+        const current = new Map((employee.trades || []).map((item) => [item.id, item]));
+        modal(`Trades - ${esc(employee.full_name)}`, `<form id="employeeTrades"><div class="form-grid">${cfg.trades.map((trade) => {
+          const assignment = current.get(trade.id); const level = assignment && assignment.level || 'skilled';
+          return `<div class="card"><label class="check"><input type="checkbox" name="trade" value="${trade.id}" ${assignment ? 'checked' : ''}>${esc(trade.name)}</label><label>Level</label><select name="level_${trade.id}"><option ${level === 'apprentice' ? 'selected' : ''}>apprentice</option><option ${level === 'skilled' ? 'selected' : ''}>skilled</option><option ${level === 'master' ? 'selected' : ''}>master</option></select><label class="check"><input type="radio" name="primary" value="${trade.id}" ${assignment && assignment.primary_flag ? 'checked' : ''}>Primary trade</label></div>`;
+        }).join('')}</div><div class="row end" style="margin-top:14px"><button class="btn">Save trades</button></div></form>`, (body, close) => {
+          $('#employeeTrades', body).onsubmit = guard(async (submitEvent) => {
+            submitEvent.preventDefault();
+            const form = submitEvent.currentTarget;
+            const primary = form.querySelector('input[name="primary"]:checked')?.value;
+            const trades = Array.from(form.querySelectorAll('input[name="trade"]:checked')).map((input) => ({
+              trade_id: Number(input.value), level: form.elements[`level_${input.value}`].value, primary: input.value === primary,
+            }));
+            await api('PUT', `/users/${employee.id}/trades`, { trades });
+            close(); await refreshAll();
+          });
+        });
+        return;
+      }
+      const editEmployeeFields = e.target.closest('button[data-ec]');
+      if (editEmployeeFields) {
+        const employee = state.users.find((item) => item.id === Number(editEmployeeFields.dataset.ec));
+        if (!employee) return;
+        const response = await api('GET', `/users/${employee.id}/custom`);
+        modal(`Employee fields - ${esc(employee.full_name)}`, `<form id="employeeCustom"><div class="form-grid">${employeeFields.map((field) => fieldInput(field, response.data.data[field.key])).join('')}</div><div class="row end" style="margin-top:14px"><button class="btn">Save</button></div></form>`, (body, close) => {
+          $('#employeeCustom', body).onsubmit = guard(async (submitEvent) => { submitEvent.preventDefault(); await api('PUT', `/users/${employee.id}/custom`, { data: readFields(submitEvent.currentTarget, employeeFields) }); close(); toast('Employee fields saved'); });
+        });
+        return;
+      }
+      const clone = e.target.closest('button[data-clone]');
+      if (clone) {
+        const source = cfg.recordTypes.find((item) => item.id === Number(clone.dataset.clone));
+        if (!source) return;
+        const name = prompt('Name for the cloned register:', `${source.name} copy`);
+        if (name) { await api('POST', `/record-types/${source.id}/clone`, { name }); await refreshAll(); }
+        return;
+      }
+      const toggleRule = e.target.closest('button[data-rule-toggle]');
+      if (toggleRule) { await api('PUT', `/rules/${toggleRule.dataset.ruleToggle}`, { active: toggleRule.dataset.active !== '1' }); await refreshAll(); return; }
+      const deleteRule = e.target.closest('button[data-rule-delete]');
+      if (deleteRule) { if (confirm('Archive this automation rule?')) { await api('DELETE', `/rules/${deleteRule.dataset.ruleDelete}`); await refreshAll(); } return; }
+      const exportConfig = e.target.closest('button[data-config-export]');
+      if (exportConfig) {
+        const response = await fetch(`/api/configuration/export?dept=${state.deptId}`, { headers: { Authorization: `Bearer ${state.token}` } });
+        if (!response.ok) throw new Error('Could not export department configuration');
+        const blob = new Blob([JSON.stringify(await response.json(), null, 2)], { type: 'application/json' });
+        const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `${d.code}-configuration.json`; link.click(); URL.revokeObjectURL(link.href);
+        return;
+      }
+      const importConfig = e.target.closest('button[data-config-import]');
+      if (importConfig) {
+        modal('Import department configuration', `<form id="configImport"><p class="muted small">Imports merge configuration by trade name, register code and field key. Existing record data is preserved.</p><input name="file" type="file" accept="application/json" required><div class="row end" style="margin-top:14px"><button class="btn">Preview and apply</button></div></form>`, (body, close) => {
+          $('#configImport', body).onsubmit = guard(async (submitEvent) => {
+            submitEvent.preventDefault();
+            const file = submitEvent.currentTarget.elements.file.files[0];
+            if (!file) return;
+            const document = JSON.parse(await file.text());
+            const configuration = document.configuration || document;
+            const preview = await api('POST', '/configuration/import/preview', { department_id: state.deptId, configuration });
+            if (!confirm(`Apply ${preview.counts.registers} registers and ${preview.counts.trades} trades? This is a merge and does not delete existing data.`)) return;
+            await api('POST', '/configuration/import/apply', { department_id: state.deptId, configuration });
+            close(); await refreshAll(); toast('Configuration imported');
+          });
+        });
+        return;
+      }
+      const configHistory = e.target.closest('button[data-config-history]');
+      if (configHistory) {
+        const versions = await api('GET', `/schema-versions?dept=${state.deptId}`);
+        modal('Configuration history', `<div class="tablewrap"><table><tr><th>Changed</th><th>Scope</th><th>Note</th><th></th></tr>${versions.map((version) => `<tr><td>${dt(version.created_at)}</td><td>${esc(version.scope)}</td><td>${esc(version.note || '')}</td><td><button class="btn sec sm" data-restore-version="${version.id}">Restore</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">No configuration versions yet.</td></tr>'}</table></div>`, (body, close) => {
+          body.onclick = guard(async (event) => {
+            const restore = event.target.closest('button[data-restore-version]');
+            if (!restore || !confirm('Restore this configuration snapshot? Existing records will be preserved.')) return;
+            await api('POST', `/schema-versions/${restore.dataset.restoreVersion}/restore`, {});
+            close(); await refreshAll(); toast('Configuration restored');
+          });
+        });
+        return;
+      }
       const reset = e.target.closest('button[data-reset]');
       if (reset) {
         const employee = state.users.find((u) => u.id === Number(reset.dataset.reset));

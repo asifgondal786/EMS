@@ -2,6 +2,7 @@
 const { Server } = require('socket.io');
 const { userFromToken, seesAllDepts } = require('./auth');
 const { db } = require('./db');
+const { loadDefs, fieldCanView } = require('./custom');
 
 let io = null;
 const online = new Map(); // userId -> number of open sockets
@@ -34,8 +35,22 @@ function init(httpServer) {
 }
 
 const emitDept = (deptId, event, payload) => { if (io && deptId) io.to('dept:' + deptId).emit(event, payload); };
+async function emitTaskUpdate(deptId, task) {
+  if (!io || !deptId || !task) return;
+  const sockets = await io.in('dept:' + deptId).fetchSockets();
+  if (!sockets.length) return;
+  const definitions = await loadDefs({ deptId, scope: 'task' });
+  const custom = task.custom && typeof task.custom === 'object' ? task.custom : {};
+  for (const socket of sockets) {
+    const visible = Object.fromEntries(Object.entries(custom).filter(([key]) => {
+      const field = definitions.find((definition) => definition.key === key);
+      return !field || fieldCanView(socket.data.user, field);
+    }));
+    socket.emit('task:update', { ...task, custom: visible });
+  }
+}
 const emitOrg = (event, payload) => { if (io) io.to('org').emit(event, payload); };
 const isOnline = (userId) => online.has(userId);
 const disconnectUser = (userId) => { if (io) io.in('user:' + userId).disconnectSockets(true); };
 
-module.exports = { init, emitDept, emitOrg, isOnline, disconnectUser };
+module.exports = { init, emitDept, emitTaskUpdate, emitOrg, isOnline, disconnectUser };
