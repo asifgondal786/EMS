@@ -1,3 +1,5 @@
+BEGIN;
+
 ALTER TABLE public.users
   ADD COLUMN IF NOT EXISTS supervisor_id BIGINT REFERENCES public.users(id);
 CREATE INDEX IF NOT EXISTS idx_users_supervisor ON public.users(supervisor_id);
@@ -12,3 +14,5 @@ CREATE TABLE IF NOT EXISTS public.employee_expiry_alerts (
 );
 CREATE INDEX IF NOT EXISTS idx_employee_expiry_field ON public.employee_expiry_alerts(field_id,expiry_date);
 ALTER TABLE public.employee_expiry_alerts ENABLE ROW LEVEL SECURITY;
+
+COMMIT;
