@@ -1,9 +1,15 @@
 // End-to-end smoke test: boots the server on a random port with an in-memory DB and exercises the main flows.
 require('../server/config');
-const usePostgres = process.env.DB_BACKEND === 'pg';
-if (process.env.ECMS_PG_SMOKE_LOCAL === '1' && (process.env.SUPABASE_URL || process.env.SUPABASE_SERVICE_ROLE_KEY)) {
-  throw new Error('PostgreSQL smoke tests refuse to start when Supabase URL or service-role credentials are set.');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+for (const key of Object.keys(process.env)) {
+  if (key.startsWith('SUPABASE_')) process.env[key] = '';
 }
+const privateDocumentDir = fs.mkdtempSync(path.join(os.tmpdir(), `ems-private-documents-smoke-${process.pid}-`));
+process.env.PRIVATE_DOCUMENT_DIR = privateDocumentDir;
+console.log('  Smoke-test safety: SUPABASE_* variables cleared; private documents isolated in a temp directory.');
+const usePostgres = process.env.DB_BACKEND === 'pg';
 if (usePostgres) {
   if (process.env.ECMS_PG_SMOKE_LOCAL !== '1' || !process.env.DATABASE_URL) {
     throw new Error('PostgreSQL smoke tests require ECMS_PG_SMOKE_LOCAL=1 and an explicit local DATABASE_URL.');
@@ -31,14 +37,9 @@ process.env.ALLOW_LOCAL_CAMERA_PROBE = '1';
 const { spawnSync } = require('child_process');
 const http = require('http');
 const assert = require('assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const Database = require('better-sqlite3');
 const proofDir = path.join(os.tmpdir(), `ems-private-media-smoke-${process.pid}`);
 process.env.PRIVATE_MEDIA_DIR = proofDir;
-const privateDocumentDir = path.join(os.tmpdir(), `ems-private-documents-smoke-${process.pid}`);
-process.env.PRIVATE_DOCUMENT_DIR = privateDocumentDir;
 const { io } = require('socket.io-client');
 
 let base; const tokens = {};
