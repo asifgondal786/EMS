@@ -271,11 +271,11 @@ function loginScreen() {
   $('#app').innerHTML = `<div class="login-wrap"><div class="login-card">
     <h1>ECMS</h1><p>Enterprise Command &amp; Management System</p>
     <div class="tabs"><button class="active" id="password-tab">${t('passwordLogin')}</button><button id="kiosk-tab">${t('kiosk')}</button></div>
-    <form id="lf"><label>${t('username')}</label><input name="u" autocomplete="username" autofocus required>
-      <label>${t('password')}</label><input name="p" type="password" autocomplete="current-password" required>
+    <form id="lf"><label for="login-username">${t('username')}</label><input id="login-username" name="u" autocomplete="username" autofocus required>
+      <label for="login-password">${t('password')}</label><input id="login-password" name="p" type="password" autocomplete="current-password" required>
       <div class="row" style="margin-top:16px"><button class="btn grow" type="submit">${t('login')}</button></div></form>
-    <form id="kiosk-login" hidden><label>${t('employeeId')}</label><div class="row"><input id="kiosk-user" class="grow" autocomplete="username" required><button class="btn sec" type="button" id="scan-id">📷 ${t('scanId')}</button></div>
-      <label>${t('pin')}</label><input id="kiosk-pin" type="password" inputmode="numeric" pattern="[0-9]{6,8}" maxlength="8" autocomplete="one-time-code" required>
+    <form id="kiosk-login" hidden><label for="kiosk-user">${t('employeeId')}</label><div class="row"><input id="kiosk-user" class="grow" autocomplete="username" required><button class="btn sec" type="button" id="scan-id">📷 ${t('scanId')}</button></div>
+      <label for="kiosk-pin">${t('pin')}</label><input id="kiosk-pin" type="password" inputmode="numeric" pattern="[0-9]{6,8}" maxlength="8" autocomplete="one-time-code" required>
       <div class="pin-pad">${'1234567890'.split('').map((n) => `<button class="btn sec" type="button" data-pin="${n}">${n}</button>`).join('')}<button class="btn sec" type="button" data-pin="clear">⌫</button></div>
       <button class="btn green big grow" type="submit">🪪 ${t('login')}</button></form>
     <div class="row end" style="margin-top:14px"><button class="btn sec" type="button" id="lang">${state.lang === 'en' ? 'اردو' : 'English'}</button></div>
@@ -543,7 +543,7 @@ function layout() {
     <div class="main"><div class="top">
       <button class="btn sec menu-btn" id="menu">☰</button>
       <div class="title">${d ? esc(d.icon || '') + ' ' + esc(d.name) : 'ECMS'}</div>
-      ${allDepts() ? `<select id="deptsel">${state.depts.map((x) => `<option value="${x.id}" ${x.id === state.deptId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+      ${allDepts() ? `<select id="deptsel" aria-label="Department">${state.depts.map((x) => `<option value="${x.id}" ${x.id === state.deptId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
       <span class="muted small">${esc(state.user.full_name)} · ${esc(state.user.role)}</span><button id="sync-status" class="sync-status" type="button" aria-live="polite"></button></div>
       <div id="panic-banner"></div><div id="view"></div></div></div>`;
   $('#logout').onclick = logout;
@@ -1305,8 +1305,8 @@ function renderRegister(root, rt, opts = {}) {
       : `<div class="tablewrap"><table><tr>${isMgr() ? '<th><input id="select-all" type="checkbox" aria-label="Select records"></th>' : ''}${fields.map((f) => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr>
         ${rows.map((r) => `<tr class="${lowStock(rt, r.data) ? 'low' : ''}">${isMgr() ? `<td><input class="record-select" type="checkbox" value="${r.id}"></td>` : ''}${fields.map((f) => `<td class="${expiryClass(f, r.data[f.key])}">${showValue(f, r.data[f.key])}</td>`).join('')}<td style="white-space:nowrap">${canEdit && (state.user.role !== 'field') ? `<button class="btn sec sm" data-e="${r.id}">Edit</button>` : ''}${isMgr() ? ` <button class="btn sec sm" data-d="${r.id}">✕</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="${fields.length + 1 + (isMgr() ? 1 : 0)}" class="muted">No records yet.</td></tr>`}</table></div>`;
     root.innerHTML = `<div class="row" style="margin-bottom:10px">${opts.noTitle ? '' : `<h2 class="grow" style="margin:0">${esc(rt.icon || '')} ${esc(rt.name)}</h2>`}${opts.noTitle ? '<span class="grow"></span>' : ''}
-      <select id="saved-view" class="inline"><option value="">All records</option>${(savedViews || []).map((view) => `<option value="${view.id}" ${activeView && activeView.id === view.id ? 'selected' : ''}>${esc(view.name)}${view.shared ? ' · shared' : ''}</option>`).join('')}</select>
-      <input id="q" class="inline" placeholder="Search..." value="${esc(q)}" style="min-width:160px">${canEdit ? '<button class="btn" id="add">+ Add</button><button class="btn sec sm" id="save-view">Save view</button>' : ''}
+      <select id="saved-view" class="inline" aria-label="Saved register view"><option value="">All records</option>${(savedViews || []).map((view) => `<option value="${view.id}" ${activeView && activeView.id === view.id ? 'selected' : ''}>${esc(view.name)}${view.shared ? ' · shared' : ''}</option>`).join('')}</select>
+      <input id="q" class="inline" aria-label="Search register records" placeholder="Search..." value="${esc(q)}" style="min-width:160px">${canEdit ? '<button class="btn" id="add">+ Add</button><button class="btn sec sm" id="save-view">Save view</button>' : ''}
       ${canBoard ? `<button class="btn sec sm" id="toggle-board">${boardMode ? 'Table' : 'Board'}</button>` : ''}
       ${isMgr() ? '<button class="btn sec sm" id="export-csv">Export CSV</button><button class="btn sec sm" id="import-csv">Import CSV</button>' : ''}</div>
       ${recordList}
@@ -1322,7 +1322,7 @@ function renderRegister(root, rt, opts = {}) {
     $('#prev', root).onclick = guard(async () => { if (page > 1) { page--; await load(); } });
     $('#next', root).onclick = guard(async () => { if (page < result.pages) { page++; await load(); } });
     const saveView = $('#save-view', root);
-    if (saveView) saveView.onclick = () => modal('Save register view', `<form id="save-register-view"><label>Name</label><input name="name" maxlength="80" required>${['owner', 'head'].includes(state.user.role) ? '<label class="check"><input name="shared" type="checkbox"> Share with department</label>' : ''}<div class="row end" style="margin-top:14px"><button class="btn">Save view</button></div></form>`, (body, close) => {
+    if (saveView) saveView.onclick = () => modal('Save register view', `<form id="save-register-view"><label for="saved-register-view-name">Name</label><input id="saved-register-view-name" name="name" maxlength="80" required>${['owner', 'head'].includes(state.user.role) ? '<label class="check"><input name="shared" type="checkbox"> Share with department</label>' : ''}<div class="row end" style="margin-top:14px"><button class="btn">Save view</button></div></form>`, (body, close) => {
       $('#save-register-view', body).onsubmit = guard(async (event) => {
         event.preventDefault(); const form = event.currentTarget;
         const sharedInput = form.elements.shared;
@@ -1340,7 +1340,7 @@ function renderRegister(root, rt, opts = {}) {
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     });
     const importCsv = $('#import-csv', root);
-    if (importCsv) importCsv.onclick = () => modal('Import CSV records', '<form id="register-import"><input name="file" type="file" accept=".csv,text/csv" required><div class="row end" style="margin-top:14px"><button class="btn">Preview and import</button></div></form>', (body, close) => {
+    if (importCsv) importCsv.onclick = () => modal('Import CSV records', '<form id="register-import"><input name="file" type="file" accept=".csv,text/csv" aria-label="CSV file to import" required><div class="row end" style="margin-top:14px"><button class="btn">Preview and import</button></div></form>', (body, close) => {
       $('#register-import', body).onsubmit = guard(async (event) => {
         event.preventDefault(); const file = event.currentTarget.elements.file.files[0]; if (!file) return;
         const csv = await file.text();
@@ -2375,9 +2375,9 @@ views.admin = async (root) => {
     const initialRuleType = cfg.recordTypes[0];
     const initialStatusFields = ruleFields(initialRuleType, (field) => ['select', 'text'].includes(field.type));
     const initialDateFields = ruleFields(initialRuleType, (field) => ['date', 'datetime'].includes(field.type));
-    const fieldForm = (scope, rtId) => `<form class="row addfield" data-scope="${scope}" data-rt="${rtId || ''}" style="margin-top:8px">
-      <input name="label" placeholder="Field name" required class="inline"><select name="type" class="inline">${FT.map((x) => `<option>${x}</option>`).join('')}</select>
-      <input name="options" placeholder="Options (a, b, c) for select" class="inline"><select name="lookup_register" class="inline"><option value="">Lookup register</option>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select><input name="formula" placeholder="Formula for calculated fields" class="inline">
+    const fieldForm = (scope, rtId) => `    <form class="row addfield" data-scope="${scope}" data-rt="${rtId || ''}" style="margin-top:8px">
+    <input name="label" aria-label="Field name" placeholder="Field name" required class="inline"><select name="type" aria-label="Field type" class="inline">${FT.map((x) => `<option>${x}</option>`).join('')}</select>
+    <input name="options" aria-label="Field options" placeholder="Options (a, b, c) for select" class="inline"><select name="lookup_register" aria-label="Lookup register" class="inline"><option value="">Lookup register</option>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select><input name="formula" aria-label="Field formula" placeholder="Formula for calculated fields" class="inline">
       ${scope === 'employee' ? '<label class="inline" for="employee-expiry-alert-days">Expiry alert days (date fields)</label><input id="employee-expiry-alert-days" name="expiry_alert_days" value="30" placeholder="30, 7, 1" class="inline">' : ''}
       <label class="check" for="field-required-${scope}-${rtId || 'new'}" style="margin:0"><input id="field-required-${scope}-${rtId || 'new'}" type="checkbox" name="required"> required</label><button class="btn sm" type="submit">Add field</button></form>`;
     const fieldList = (defs) => defs.map((f) => `<span class="pill normal" style="margin:2px">${esc(f.label)} · ${f.type}${f.required ? '*' : ''}${f.scope === 'employee' && f.type === 'date' ? ` · alerts ${(f.rules?.expiry_alert_days || [30]).join(', ')}d` : ''} <a data-df="${f.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join(' ') || '<span class="muted small">none yet</span>';
@@ -2397,13 +2397,13 @@ views.admin = async (root) => {
       ${canConfigure ? '<div class="row" style="margin-bottom:10px"><button class="btn sec sm" data-config-export>Export configuration</button><button class="btn sec sm" data-config-import>Import configuration</button><button class="btn sec sm" data-config-history>History / restore</button></div>' : ''}
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 Trades / tradesman types</h3>
         <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} ${canConfigure ? `<button class="btn sec sm" data-et="${x.id}">Edit</button><button class="btn sec sm" data-mt="${x.id}">Merge</button>` : ''} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || '<span class="muted">none</span>'}</div>
-        <form class="row" id="tf" style="margin-top:8px"><input name="name" placeholder="New trade (e.g. Welder, Painter, Mason)" required class="inline" style="min-width:260px"><button class="btn sm">Add trade</button></form></div>
+        <form class="row" id="tf" style="margin-top:8px"><input name="name" aria-label="New trade name" placeholder="New trade (e.g. Welder, Painter, Mason)" required class="inline" style="min-width:260px"><button class="btn sm">Add trade</button></form></div>
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🗂 Extra fields on every task</h3><div>${fieldList(cfg.taskFields)}</div>${fieldForm('task')}</div>
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🧾 Employee custom fields</h3><div>${fieldList(employeeFields)}</div>${fieldForm('employee')}</div>
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">📋 Registers (your own functionalities)</h3>
         ${cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b>${canConfigure ? `<button class="btn sec sm" data-clone="${rt.id}">Clone</button>` : ''}<button class="btn sec sm" data-drt="${rt.id}">Archive</button></div><div>${fieldList(rt.fields)}</div>${fieldForm('record', rt.id)}</div>`).join('')}
-        <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" value="📋" class="inline" style="width:60px"><input name="name" placeholder="New register name (e.g. Tradesman Job Card, Garden Log)" required class="inline" style="min-width:300px"><button class="btn sm">Create register</button></form>
-        <form class="row" id="presetForm" style="border-top:1px solid var(--line);padding-top:10px"><select name="preset" class="inline">${presets.map((p) => `<option value="${esc(p.id)}">${esc(p.category || '')} · ${esc(p.name)} (${p.fields} fields)</option>`).join('')}</select><button class="btn sec sm">Apply preset</button></form>
+        <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" aria-label="New register icon" value="📋" class="inline" style="width:60px"><input name="name" aria-label="New register name" placeholder="New register name (e.g. Tradesman Job Card, Garden Log)" required class="inline" style="min-width:300px"><button class="btn sm">Create register</button></form>
+        <form class="row" id="presetForm" style="border-top:1px solid var(--line);padding-top:10px"><select name="preset" aria-label="Register preset" class="inline">${presets.map((p) => `<option value="${esc(p.id)}">${esc(p.category || '')} · ${esc(p.name)} (${p.fields} fields)</option>`).join('')}</select><button class="btn sec sm">Apply preset</button></form>
         <div class="muted small">After creating a register, add its fields above, then use it from the Registers menu.</div></div>
       ${canConfigure ? `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">⚙️ Register rules</h3>
         <form id="ruleBuilder" class="form-grid" style="margin-bottom:12px">
@@ -2438,9 +2438,9 @@ views.admin = async (root) => {
           ? `<option value="${u.supervisor_id}" selected disabled>Unavailable assignment</option>` : '';
         return `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.trades || []).map((trade) => trade.name).join(', ') || u.trade || '')}${canConfigure ? ` <button class="btn sec sm" data-trades="${u.id}">Edit trades</button>` : ''}</td>${canConfigure ? `<td><select class="inline" data-supervisor="${u.id}" data-current-supervisor="${u.supervisor_id || ''}" aria-label="Direct supervisor for ${esc(u.full_name)}"><option value="">None</option>${unavailableAssignment}${supervisors.map((candidate) => `<option value="${candidate.id}" ${Number(candidate.id) === Number(u.supervisor_id) ? 'selected' : ''}>${esc(candidate.full_name)}</option>`).join('')}</select></td><td><button class="btn sec sm" data-ec="${u.id}">Edit fields</button></td>` : ''}${canResetUsers ? `<td>${u.id === state.user.id ? '<span class="muted">—</span>' : `<button class="btn sec sm" data-reset="${u.id}">Reset password</button>`}</td>` : ''}</tr>`;
       }).join('')}</table></div>
-        <form class="row" id="uf" style="margin-top:10px"><input name="full_name" placeholder="Full name" maxlength="120" required class="inline"><input name="username" placeholder="Username" maxlength="80" required class="inline"><input name="password" type="password" minlength="12" maxlength="128" placeholder="Password (min 12)" required class="inline">
-          <select name="role" class="inline"><option value="field">Field worker</option><option value="staff">Staff</option><option value="supervisor">Supervisor</option>${state.user.role !== 'supervisor' ? '<option value="head">Head</option>' : ''}</select>
-          <select name="trade_id" class="inline"><option value="">No trade</option>${cfg.trades.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn sm">Add employee</button></form></div>${expiryList}`;
+        <form class="row" id="uf" style="margin-top:10px"><input name="full_name" aria-label="Employee full name" placeholder="Full name" maxlength="120" required class="inline"><input name="username" aria-label="Employee username" placeholder="Username" maxlength="80" required class="inline"><input name="password" aria-label="Employee password" type="password" minlength="12" maxlength="128" placeholder="Password (min 12)" required class="inline">
+          <select name="role" aria-label="Employee role" class="inline"><option value="field">Field worker</option><option value="staff">Staff</option><option value="supervisor">Supervisor</option>${state.user.role !== 'supervisor' ? '<option value="head">Head</option>' : ''}</select>
+          <select name="trade_id" aria-label="Employee trade" class="inline"><option value="">No trade</option>${cfg.trades.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn sm">Add employee</button></form></div>${expiryList}`;
     $('#tf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/trades', { department_id: state.deptId, name: e.target.elements.name.value }); await refreshAll(); });
     $('#rtf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/record-types', { department_id: state.deptId, name: e.target.elements.name.value, icon: e.target.elements.icon.value }); await refreshAll(); });
     $('#presetForm', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', `/register-presets/${encodeURIComponent(e.target.elements.preset.value)}/apply`, { department_id: state.deptId }); await refreshAll(); toast('Register preset applied'); });
