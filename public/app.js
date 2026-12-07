@@ -241,11 +241,14 @@ function syncConditionalFields(form, defs) {
   const values = readFields(form, defs);
   for (const wrapper of form.querySelectorAll('[data-custom-field]')) {
     const definition = defs.find((field) => field.key === wrapper.dataset.customField);
-    if (!definition || !definition.visible_when) continue;
-    const visible = window.ECMSFieldConditions.matches(definition.visible_when, values);
+    if (!definition) continue;
+    const visible = !definition.visible_when || window.ECMSFieldConditions.matches(definition.visible_when, values);
+    const required = definition.required || (definition.required_when
+      && window.ECMSFieldConditions.matches(definition.required_when, values));
     wrapper.hidden = !visible;
     for (const control of wrapper.querySelectorAll('input,select,textarea')) {
       control.disabled = !visible || control.dataset.alwaysDisabled === '1';
+      control.required = Boolean(required && visible);
     }
   }
 }
@@ -1250,7 +1253,7 @@ function expiryClass(f, v) {
   return days < 0 ? 'expired' : days <= 30 ? 'warn' : '';
 }
 function renderRegister(root, rt, opts = {}) {
-  let rows = []; let q = ''; let page = 1; let result = { total: 0, pages: 0 }; let savedViews = null; let activeView = null;
+  let rows = []; let q = ''; let page = 1; let result = { total: 0, pages: 0 }; let savedViews = null; let activeView = null; let boardMode = false;
   async function load() {
     if (savedViews === null) savedViews = await api('GET', `/saved-views?record_type=${rt.id}`);
     const params = new URLSearchParams({ record_type: rt.id, q, page, page_size: 50 });
@@ -1265,18 +1268,52 @@ function renderRegister(root, rt, opts = {}) {
     const canEdit = state.user.role !== 'auditor';
     const fields = activeView && activeView.config.columns && activeView.config.columns.length
       ? rt.fields.filter((field) => activeView.config.columns.includes(field.key)) : rt.fields;
+    const statusKey = rt.status_field_key || (rt.fields.some((field) => field.key === 'status') ? 'status' : '');
+    const statusField = rt.fields.find((field) => field.key === statusKey && field.type === 'select');
+    const statusOptions = statusField ? (statusField.options || []).map((option) => typeof option === 'string'
+      ? { value: option, label: option, active: true }
+      : { ...option, value: String(option.value), label: String(option.label ?? option.value) }).filter((option) => option.active !== false) : [];
+    const registerEditRoles = rt.config?.permissions?.edit || ['owner', 'head', 'supervisor', 'staff'];
+    const canChangeStatus = Boolean(statusField && state.user.role !== 'auditor' && registerEditRoles.includes(state.user.role)
+      && (!statusField.edit_roles?.length || statusField.edit_roles.includes(state.user.role)));
+    const canBoard = Boolean(statusField && statusOptions.length);
     const hasStock = rt.fields.some((f) => /^qty/.test(f.key)) && rt.fields.some((f) => f.key === 'min_qty');
     const hasExpiry = rt.fields.some((f) => f.type === 'date' && /expiry|due_date|next_service/.test(f.key));
     const legend = [hasStock ? 'Orange row = stock at or below minimum.' : '', hasExpiry ? 'Red date = expired, amber = within 30 days.' : ''].filter(Boolean).join(' ');
+    const recordList = boardMode && canBoard
+      ? `<div class="kanban-board">${(() => {
+        const buckets = statusOptions.map((option) => ({
+          value: option.value, label: option.label,
+          records: rows.filter((record) => String(record.data[statusKey] ?? '') === String(option.value)),
+        }));
+        const otherRecords = rows.filter((record) => !statusOptions.some((option) => String(option.value) === String(record.data[statusKey] ?? '')));
+        if (otherRecords.length) buckets.push({ value: null, label: 'Other / unset', records: otherRecords });
+        return buckets.map((bucket) => `<section class="kanban-column"><div class="row"><b class="grow">${esc(bucket.label)}</b><span class="pill">${bucket.records.length}</span></div>
+          <div class="kanban-cards">${bucket.records.map((record) => {
+            const currentStatus = String(record.data[statusKey] ?? '');
+            const optionIsKnown = statusOptions.some((option) => String(option.value) === currentStatus);
+            const summary = fields.filter((field) => field.key !== statusKey && field.type !== 'section'
+              && record.data[field.key] !== undefined && record.data[field.key] !== null && record.data[field.key] !== '')
+              .slice(0, 3).map((field) => `<div class="small muted">${esc(field.label)}: ${showValue(field, record.data[field.key])}</div>`).join('');
+            return `<article class="kanban-card"><div class="row"><b class="grow">${esc(record.title || `Record #${record.id}`)}</b>${canEdit && state.user.role !== 'field' ? `<button class="btn sec sm" data-e="${record.id}">Edit</button>` : ''}</div>
+              ${summary}${canChangeStatus ? `<select data-board-status="${record.id}" aria-label="Status for ${esc(record.title || `record ${record.id}`)}">
+                ${!optionIsKnown ? `<option value="${esc(currentStatus)}" selected>${esc(currentStatus || 'No status')}</option>` : ''}
+                ${statusOptions.map((option) => `<option value="${esc(option.value)}" ${String(option.value) === currentStatus ? 'selected' : ''}>${esc(option.label)}</option>`).join('')}
+              </select>` : `<span class="pill">${esc(currentStatus || 'No status')}</span>`}</article>`;
+          }).join('') || '<div class="muted small">No records</div>'}</div></section>`).join('');
+      })()}</div>`
+      : `<div class="tablewrap"><table><tr>${isMgr() ? '<th><input id="select-all" type="checkbox" aria-label="Select records"></th>' : ''}${fields.map((f) => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr>
+        ${rows.map((r) => `<tr class="${lowStock(rt, r.data) ? 'low' : ''}">${isMgr() ? `<td><input class="record-select" type="checkbox" value="${r.id}"></td>` : ''}${fields.map((f) => `<td class="${expiryClass(f, r.data[f.key])}">${showValue(f, r.data[f.key])}</td>`).join('')}<td style="white-space:nowrap">${canEdit && (state.user.role !== 'field') ? `<button class="btn sec sm" data-e="${r.id}">Edit</button>` : ''}${isMgr() ? ` <button class="btn sec sm" data-d="${r.id}">✕</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="${fields.length + 1 + (isMgr() ? 1 : 0)}" class="muted">No records yet.</td></tr>`}</table></div>`;
     root.innerHTML = `<div class="row" style="margin-bottom:10px">${opts.noTitle ? '' : `<h2 class="grow" style="margin:0">${esc(rt.icon || '')} ${esc(rt.name)}</h2>`}${opts.noTitle ? '<span class="grow"></span>' : ''}
       <select id="saved-view" class="inline"><option value="">All records</option>${(savedViews || []).map((view) => `<option value="${view.id}" ${activeView && activeView.id === view.id ? 'selected' : ''}>${esc(view.name)}${view.shared ? ' · shared' : ''}</option>`).join('')}</select>
       <input id="q" class="inline" placeholder="Search..." value="${esc(q)}" style="min-width:160px">${canEdit ? '<button class="btn" id="add">+ Add</button><button class="btn sec sm" id="save-view">Save view</button>' : ''}
+      ${canBoard ? `<button class="btn sec sm" id="toggle-board">${boardMode ? 'Table' : 'Board'}</button>` : ''}
       ${isMgr() ? '<button class="btn sec sm" id="export-csv">Export CSV</button><button class="btn sec sm" id="import-csv">Import CSV</button>' : ''}</div>
-      <div class="tablewrap"><table><tr>${isMgr() ? '<th><input id="select-all" type="checkbox" aria-label="Select records"></th>' : ''}${fields.map((f) => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr>
-      ${rows.map((r) => `<tr class="${lowStock(rt, r.data) ? 'low' : ''}">${isMgr() ? `<td><input class="record-select" type="checkbox" value="${r.id}"></td>` : ''}${fields.map((f) => `<td class="${expiryClass(f, r.data[f.key])}">${showValue(f, r.data[f.key])}</td>`).join('')}<td style="white-space:nowrap">${canEdit && (state.user.role !== 'field') ? `<button class="btn sec sm" data-e="${r.id}">Edit</button>` : ''}${isMgr() ? ` <button class="btn sec sm" data-d="${r.id}">✕</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="${fields.length + 1 + (isMgr() ? 1 : 0)}" class="muted">No records yet.</td></tr>`}</table></div>
+      ${recordList}
       ${isMgr() ? '<div class="row" style="margin-top:8px"><button class="btn sec sm" id="bulk-archive">Archive selected</button></div>' : ''}
       <div class="row" style="margin-top:8px"><span class="muted small">${result.total || 0} records · page ${page} of ${Math.max(1, result.pages || 0)}</span><span class="grow"></span><button class="btn sec sm" id="prev" ${page <= 1 ? 'disabled' : ''}>Previous</button><button class="btn sec sm" id="next" ${page >= (result.pages || 0) ? 'disabled' : ''}>Next</button></div>
       ${legend ? `<div class="muted small" style="margin-top:6px">${legend}</div>` : ''}`;
+    $('#toggle-board', root)?.addEventListener('click', () => { boardMode = !boardMode; draw(); });
     let tm; $('#q', root).oninput = (e) => { q = e.target.value; page = 1; clearTimeout(tm); tm = setTimeout(() => guard(load)(), 250); };
     $('#saved-view', root).onchange = guard(async (e) => {
       activeView = (savedViews || []).find((view) => String(view.id) === e.target.value) || null;
@@ -1316,6 +1353,23 @@ function renderRegister(root, rt, opts = {}) {
     });
     const selectAll = $('#select-all', root);
     if (selectAll) selectAll.onchange = () => $$('.record-select', root).forEach((input) => { input.checked = selectAll.checked; });
+    $$('[data-board-status]', root).forEach((select) => {
+      select.onchange = guard(async (event) => {
+        const record = rows.find((item) => item.id === Number(event.currentTarget.dataset.boardStatus));
+        if (!record || !statusField) return;
+        const data = { ...record.data, [statusKey]: event.currentTarget.value };
+        const revealsRequiredField = rt.fields.some((field) => field.required_when
+          && window.ECMSFieldConditions.matches(field.required_when, data)
+          && !window.ECMSFieldConditions.matches(field.required_when, record.data));
+        if (revealsRequiredField) {
+          event.currentTarget.value = String(record.data[statusKey] ?? '');
+          edit(record, { [statusKey]: data[statusKey] });
+          return;
+        }
+        await api('PUT', `/records/${record.id}`, { data });
+        toast('Status updated'); await load();
+      });
+    });
     const bulkArchive = $('#bulk-archive', root);
     if (bulkArchive) bulkArchive.onclick = guard(async () => {
       const ids = $$('.record-select:checked', root).map((input) => Number(input.value));
@@ -1327,8 +1381,8 @@ function renderRegister(root, rt, opts = {}) {
     $$('[data-e]', root).forEach((b) => (b.onclick = () => edit(rows.find((r) => r.id === Number(b.dataset.e)))));
     $$('[data-d]', root).forEach((b) => (b.onclick = guard(async () => { if (confirm('Delete this record?')) { await api('DELETE', `/records/${b.dataset.d}`); load(); } })));
   }
-  function edit(rec) {
-    modal(`${rec ? 'Edit' : 'Add'} - ${esc(rt.name)}`, `<form id="rf"><div class="form-grid">${rt.fields.map((f) => fieldInput(f, rec && rec.data[f.key])).join('')}</div><div class="row end" style="margin-top:14px"><button class="btn" type="submit">Save</button></div></form>`, (body, close) => {
+  function edit(rec, overrides = {}) {
+    modal(`${rec ? 'Edit' : 'Add'} - ${esc(rt.name)}`, `<form id="rf"><div class="form-grid">${rt.fields.map((f) => fieldInput(f, Object.hasOwn(overrides, f.key) ? overrides[f.key] : rec && rec.data[f.key])).join('')}</div><div class="row end" style="margin-top:14px"><button class="btn" type="submit">Save</button></div></form>`, (body, close) => {
       const form = $('#rf', body);
       const syncFields = () => syncConditionalFields(form, rt.fields);
       form.addEventListener('input', syncFields); form.addEventListener('change', syncFields);

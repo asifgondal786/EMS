@@ -148,6 +148,22 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(hiddenEdit.status, 400);
     assert.equal((await api('DELETE', `/api/records/${delayedJob.data.id}`, null, 'tech.head')).status, 200);
     ok('conditional fields are hidden, optional, and not editable through record APIs');
+    const kanbanRecord = await api('POST', '/api/records', {
+      record_type_id: jobCard.data.id, data: { job: 'Kanban status change', status: 'Open' },
+    }, 'tech.head');
+    assert.equal(kanbanRecord.status, 201);
+    const deniedStatusChange = await api('PUT', `/api/records/${kanbanRecord.data.id}`, {
+      data: { ...kanbanRecord.data.data, status: 'Delayed', reason_for_delay: 'Wait for parts' },
+    }, 'tech.elec');
+    assert.equal(deniedStatusChange.status, 403);
+    const statusChange = await api('PUT', `/api/records/${kanbanRecord.data.id}`, {
+      data: { ...kanbanRecord.data.data, status: 'Delayed', reason_for_delay: 'Wait for parts' },
+    }, 'tech.head');
+    assert.equal(statusChange.status, 200); assert.equal(statusChange.data.data.status, 'Delayed');
+    const statusEvent = await db.prepare("SELECT changes FROM record_events WHERE record_id=? AND type='updated' ORDER BY id DESC LIMIT 1").get(kanbanRecord.data.id);
+    assert.deepEqual(JSON.parse(statusEvent.changes).status, { from: 'Open', to: 'Delayed' });
+    await api('DELETE', `/api/records/${kanbanRecord.data.id}`, null, 'tech.head');
+    ok('register status changes use record authorization, validation and event history');
     let agedJob = await api('POST', '/api/records', { record_type_id: jobCard.data.id, data: { job: 'Aging job', status: 'Open' } }, 'tech.head');
     assert.equal(agedJob.status, 201);
     await db.prepare('UPDATE records SET created_at=? WHERE id=?').run(new Date(Date.now() - 4 * 86400000).toISOString(), agedJob.data.id);
