@@ -40,6 +40,8 @@ if (!executablePath) {
 const privateDocumentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecms-label-audit-documents-'));
 process.env.PRIVATE_DOCUMENT_DIR = privateDocumentDir;
 process.env.PRIVATE_MEDIA_DIR = path.join(os.tmpdir(), `ecms-label-audit-media-${process.pid}`);
+const captureScreenshots = process.argv.includes('--screenshots');
+const screenshotDir = path.join(__dirname, '..', 'docs', 'screenshots');
 
 function auditPage(page, screen) {
   return page.evaluate((screenName) => {
@@ -63,7 +65,7 @@ function auditPage(page, screen) {
         });
         return !hasLabel && !hasAriaLabel && !hasAriaLabelledby;
       })
-      .map((control) => `${control.tagName.toLowerCase()}${control.id ? `#${control.id}` : ''}${control.name ? `[name="${control.name}"]` : ''} has no accessible label`);
+      .map((control) => `${control.tagName.toLowerCase()}${control.id ? `#${control.id}` : ''}${control.name ? `[name="${control.name}"]` : ''} ${control.outerHTML.slice(0, 240)} has no accessible label`);
     return { screenName, labelsWithoutControls, controlsWithoutNames };
   }, screen).then((result) => {
     const issues = [...result.labelsWithoutControls, ...result.controlsWithoutNames];
@@ -77,11 +79,38 @@ async function closeModal(page) {
   if (await closeButton.count()) await closeButton.last().click();
 }
 
+async function scrollBelowHeader(locator) {
+  await locator.evaluate((element) => {
+    element.scrollIntoView({ block: 'start' });
+    const headerHeight = document.querySelector('.top')?.getBoundingClientRect().height || 0;
+    window.scrollBy(0, -headerHeight);
+  });
+}
+
 async function openNavigation(page, href) {
   const link = page.locator(`#side a[href="${href}"]`).first();
-  if (!(await link.isVisible())) await page.locator('#menu').click();
+  const menu = page.locator('#menu');
+  if (await menu.isVisible()) {
+    const sideIsOpen = await page.locator('#side').evaluate((side) => side.classList.contains('open'));
+    if (!sideIsOpen) await menu.click();
+  }
   await link.click();
   await page.waitForTimeout(100);
+}
+
+async function saveScreenshot(page, name) {
+  const destination = path.join(screenshotDir, name);
+  await page.evaluate(() => {
+    document.activeElement?.blur();
+    document.querySelector('#toasts')?.replaceChildren();
+  });
+  await page.screenshot({ path: destination, animations: 'disabled' });
+  const png = await fs.promises.readFile(destination);
+  if (png.toString('ascii', 1, 4) !== 'PNG'
+    || png.readUInt32BE(16) !== 780 || png.readUInt32BE(20) !== 1688) {
+    throw new Error(`${name} must be a 780×1688 PNG (390×844, device scale factor 2).`);
+  }
+  console.log(`  PASS mobile screenshot: ${name} (780×1688)`);
 }
 
 (async () => {
@@ -91,7 +120,11 @@ async function openNavigation(page, href) {
   let browser;
   try {
     browser = await chromium.launch({ executablePath, headless: true });
-    const context = await browser.newContext({ viewport: { width: 1360, height: 800 } });
+    const context = await browser.newContext({
+      viewport: captureScreenshots ? { width: 390, height: 844 } : { width: 1360, height: 800 },
+      isMobile: captureScreenshots,
+      deviceScaleFactor: captureScreenshots ? 2 : 1,
+    });
     const page = await context.newPage();
     const base = `http://127.0.0.1:${server.address().port}`;
     await page.goto(base);
@@ -108,6 +141,10 @@ async function openNavigation(page, href) {
     await auditPage(page, 'Setup');
     await auditPage(page, 'field editor');
     await auditPage(page, 'rule builder');
+    if (captureScreenshots) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await saveScreenshot(page, 'setup-mobile-390.png');
+    }
 
     const presetForm = page.locator('#presetForm');
     await presetForm.locator('select').selectOption('tradesman-job-card');
@@ -115,9 +152,38 @@ async function openNavigation(page, href) {
     const presetLink = page.locator('#side a[href^="#/rec/"]').filter({ hasText: 'Tradesman Job Card' }).first();
     await presetLink.waitFor();
     const registerHref = await presetLink.getAttribute('href');
-    await presetLink.click();
+    if (captureScreenshots) {
+      const ruleBuilder = page.locator('#ruleBuilder');
+      await ruleBuilder.locator('[name="record_type_id"]').selectOption(registerHref.split('/').pop());
+      await ruleBuilder.locator('[name="name"]').fill('Open job 3-day follow-up');
+      await ruleBuilder.locator('[name="status_field"]').selectOption('status');
+      await ruleBuilder.locator('[name="status_value"]').fill('Open');
+      await ruleBuilder.locator('[name="days"]').fill('3');
+      await ruleBuilder.locator('[name="action_text"]').fill('Follow up: {{job}}');
+      const presetEditor = page.locator('.addfield[data-scope="record"]').last();
+      await presetEditor.waitFor();
+      await presetEditor.evaluate((form) => form.parentElement.scrollIntoView({ block: 'start' }));
+      await saveScreenshot(page, 'tradesman-job-card-preset-mobile-390.png');
+      await presetEditor.scrollIntoViewIfNeeded();
+      await saveScreenshot(page, 'field-editor-mobile-390.png');
+      await scrollBelowHeader(ruleBuilder);
+      await saveScreenshot(page, 'rule-builder-mobile-390.png');
+    }
+    await openNavigation(page, registerHref);
     await page.locator('#saved-view').waitFor();
     await auditPage(page, 'register list');
+
+    await page.locator('#add').click();
+    await page.locator('#rf').waitFor();
+    await auditPage(page, 'record form');
+    if (captureScreenshots) await saveScreenshot(page, 'record-page-mobile-390.png');
+    await page.locator('#rf [name="cf_job"]').fill('Label audit sample job');
+    await page.locator('#rf [name="cf_status"]').selectOption({ label: 'Open' });
+    await page.locator('#rf [name="cf_hours"]').fill('8');
+    await page.locator('#rf [name="cf_rate"]').fill('25');
+    await page.locator('#rf button[type="submit"]').click();
+    await page.locator('.modal-bg').waitFor({ state: 'detached' });
+    await page.locator('[data-e]').first().waitFor();
 
     await page.locator('#save-view').click();
     await page.locator('#save-register-view').waitFor();
@@ -125,10 +191,12 @@ async function openNavigation(page, href) {
     await page.locator('#saved-register-view-name').fill('Label audit view');
     await page.locator('#save-register-view button[type="submit"],#save-register-view button:not([type])').click();
     await page.locator('#saved-view option').filter({ hasText: 'Label audit view' }).waitFor({ state: 'attached' });
-
+    if (captureScreenshots) await saveScreenshot(page, 'register-list-saved-view-mobile-390.png');
     await page.locator('#toggle-board').click();
     await auditPage(page, 'register board');
-    await page.locator('#add').click();
+    if (captureScreenshots) await saveScreenshot(page, 'register-board-mobile-390.png');
+
+    await page.locator('[data-e]').first().click();
     await page.locator('#rf').waitFor();
     await auditPage(page, 'record form');
     await closeModal(page);
@@ -136,6 +204,7 @@ async function openNavigation(page, href) {
     await page.locator('#import-csv').click();
     await page.locator('#register-import').waitFor();
     await auditPage(page, 'import wizard');
+    if (captureScreenshots) await saveScreenshot(page, 'import-wizard-mobile-390.png');
     await closeModal(page);
 
     await page.locator('#deptsel').selectOption({ label: 'Clerical & Office' });
