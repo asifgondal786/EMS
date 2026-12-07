@@ -5,7 +5,7 @@ const {
   loadDefs, validate, slugKey, fieldCanView, fieldCanEdit, validateFormulaDefinitions, optionList, conditionsMatch,
 } = require('../../custom');
 const { writeSchemaSnapshot, restoreSnapshot } = require('../../config-history');
-const { emitDept } = require('../../realtime');
+const { emitDept, emitUser } = require('../../realtime');
 const { createTask } = require('../tasks');
 const PRESETS = require('../../presets/registers.json');
 
@@ -502,7 +502,7 @@ async function writeRecordV2(req, res, rt, existing = null, options = {}) {
   return response;
 }
 
-const RULE_TRIGGERS = new Set(['record_created', 'record_updated', 'record_saved', 'date_passed']);
+const RULE_TRIGGERS = new Set(['record_created', 'record_updated', 'record_saved', 'date_passed', 'status_for', 'date_within']);
 const RULE_OPERATORS = new Set(['eq', 'ne', 'in', 'not_in', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty', 'contains']);
 
 function validateRuleCondition(condition, fieldKeys) {
@@ -530,6 +530,29 @@ function normalizeRule(body, definitions, user) {
     const days = Number(conditions.days_after || 0);
     if (!Number.isInteger(days) || days < 0 || days > 3650) throw httpErr(400, 'Date rule days_after must be between 0 and 3650');
   }
+  if (trigger === 'status_for') {
+    const statusField = definitions.find((field) => field.key === String(conditions.status_field || 'status'));
+    if (!statusField || !['select', 'text'].includes(statusField.type)) throw httpErr(400, 'Status-duration rules need a text or select status field');
+    const statusValue = String(conditions.status_value || '').trim();
+    const days = Number(conditions.days);
+    if (!statusValue || !Number.isInteger(days) || days < 1 || days > 3650) throw httpErr(400, 'Status-duration rules need a status value and 1 to 3650 days');
+    if (statusField.options && !optionList(statusField).some((option) => String(option.value) === statusValue && option.active !== false)) {
+      throw httpErr(400, 'Status-duration rule value is not an active option');
+    }
+    conditions.status_field = statusField.key;
+    conditions.status_value = statusValue;
+    conditions.days = days;
+  }
+  if (trigger === 'date_within') {
+    const dateField = String(conditions.date_field || '');
+    const dateDefinition = definitions.find((field) => field.key === dateField && ['date', 'datetime'].includes(field.type));
+    const days = Number(conditions.days_before);
+    if (!dateDefinition || !Number.isInteger(days) || days < 0 || days > 3650) {
+      throw httpErr(400, 'Date-window rules need a date field and 0 to 3650 days_before');
+    }
+    conditions.date_field = dateField;
+    conditions.days_before = days;
+  }
   const normalizedActions = actions.map((action) => {
     if (!action || typeof action !== 'object' || Array.isArray(action)) throw httpErr(400, 'Rule actions must be objects');
     if (action.type === 'create_task') {
@@ -537,6 +560,11 @@ function normalizeRule(body, definitions, user) {
       if (!title || title.length > 200) throw httpErr(400, 'Create-task actions need a title up to 200 characters');
       if (action.assignee !== undefined && action.assignee !== 'supervisor') throw httpErr(400, 'Rule-created tasks may only be assigned to a department supervisor');
       return { type: 'create_task', title, assignee: 'supervisor' };
+    }
+    if (action.type === 'alert') {
+      const message = String(action.message || '').trim();
+      if (!message || message.length > 300) throw httpErr(400, 'Alert actions need a message up to 300 characters');
+      return { type: 'alert', message };
     }
     if (action.type === 'set_field') {
       const field = definitions.find((definition) => definition.key === action.key && definition.type !== 'calculated' && !definition.archived);
@@ -582,6 +610,14 @@ async function runRule(rule, rt, record, runKey) {
           department_id: rt.department_id, assignee_id: assignee.id,
           title: ruleTitle(action.title, data, record), description: `Automatically created by register rule: ${rule.name}`,
         }, { relax: true });
+      } else if (action.type === 'alert') {
+        const owner = rule.created_by
+          ? await db.prepare('SELECT id,department_id,role,active FROM users WHERE id=?').get(rule.created_by) : null;
+        const recipient = owner && owner.active && canConfigure(owner, rt.department_id) ? owner : actor;
+        emitUser(recipient.id, 'notify', {
+          user_id: recipient.id,
+          text: ruleTitle(action.message, data, record),
+        });
       } else if (action.type === 'set_field') {
         data = { ...data, [action.key]: action.value };
         await writeRecordV2({ user: actor, body: { data } }, null, rt, record, { skipRules: true });
@@ -623,32 +659,85 @@ async function runRecordRules(rt, record, event) {
   return warnings;
 }
 
-async function runDateRule(rule) {
+function clockMillis(clock) {
+  const value = typeof clock === 'function' ? clock() : Date.now();
+  const time = value instanceof Date ? value.getTime() : Number(value);
+  if (!Number.isFinite(time)) throw new TypeError('Rule clock must return a valid date or timestamp');
+  return time;
+}
+
+async function statusStartedAt(recordId, statusField, statusValue, createdAt) {
+  const events = await db.prepare('SELECT changes,created_at FROM record_events WHERE record_id=? ORDER BY id DESC').all(recordId);
+  for (const event of events) {
+    const changes = JSON.parse(event.changes || '{}');
+    if (!Object.hasOwn(changes, statusField)) continue;
+    if (String(changes[statusField].to ?? '') !== String(statusValue)) return null;
+    const time = Date.parse(event.created_at);
+    return Number.isFinite(time) ? time : null;
+  }
+  const time = Date.parse(createdAt);
+  return Number.isFinite(time) ? time : null;
+}
+
+function ruleExtraConditionsMatch(conditions, values) {
+  if (Array.isArray(conditions.all) && !conditions.all.every((condition) => conditionsMatch(condition, values))) return false;
+  if (Array.isArray(conditions.any) && !conditions.any.some((condition) => conditionsMatch(condition, values))) return false;
+  return true;
+}
+
+async function runDateRule(rule, clock = () => Date.now()) {
   const rt = await db.prepare('SELECT * FROM record_types WHERE id=? AND active=1').get(rule.record_type_id);
   if (!rt) return { checked: 0, matched: 0, warnings: [] };
   const condition = parseJsonObject(rule.conditions);
   const dateField = String(condition.date_field || 'created_at');
   const days = Number(condition.days_after || 0);
+  const currentTime = clockMillis(clock);
   const records = await db.prepare(`SELECT * FROM records WHERE record_type_id=? AND department_id=? AND deleted_at IS NULL
     ORDER BY id DESC LIMIT 1000`).all(rt.id, rt.department_id);
   let matched = 0; const warnings = [];
   for (const record of records) {
     const data = rawData(record);
-    if (!conditionsMatch(condition, { ...data, ...record })) continue;
+    const values = { ...data, ...record };
+    if (rule.trigger === 'status_for') {
+      const statusField = String(condition.status_field || 'status');
+      if (String(data[statusField] ?? '') !== String(condition.status_value ?? '')) continue;
+      if (!ruleExtraConditionsMatch(condition, values)) continue;
+      const started = await statusStartedAt(record.id, statusField, condition.status_value, record.created_at);
+      if (!Number.isFinite(started) || started + Number(condition.days) * 86400000 > currentTime) continue;
+      matched++;
+      const runKey = `status_for:${record.id}:${statusField}:${condition.status_value}:${started}`;
+      const warning = await runRule(rule, rt, record, runKey);
+      if (warning) warnings.push(warning);
+      continue;
+    }
+    if (rule.trigger === 'date_within') {
+      if (!ruleExtraConditionsMatch(condition, values)) continue;
+      const dateValue = data[dateField];
+      const due = Date.parse(dateValue);
+      const dateOnly = typeof dateValue === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateValue);
+      const windowStart = dateOnly ? Math.floor(currentTime / 86400000) * 86400000 : currentTime;
+      const windowEnd = windowStart + Number(condition.days_before) * 86400000;
+      if (!Number.isFinite(due) || due < windowStart || due > windowEnd) continue;
+      matched++;
+      const warning = await runRule(rule, rt, record, `date_within:${record.id}:${dateField}:${dateValue}`);
+      if (warning) warnings.push(warning);
+      continue;
+    }
+    if (!conditionsMatch(condition, values)) continue;
     const dateValue = dateField === 'created_at' || dateField === 'updated_at' ? record[dateField] : data[dateField];
     const base = Date.parse(dateValue);
-    if (!Number.isFinite(base) || base + days * 86400000 > Date.now()) continue;
+    if (!Number.isFinite(base) || base + days * 86400000 > currentTime) continue;
     matched++;
-    const warning = await runRule(rule, rt, record, `date_passed:${record.id}`);
+    const warning = await runRule(rule, rt, record, `date_passed:${record.id}:${dateField}:${dateValue}`);
     if (warning) warnings.push(warning);
   }
   return { checked: records.length, matched, warnings };
 }
 
-async function runDueRules() {
-  const rules = await db.prepare("SELECT * FROM rules WHERE active=1 AND trigger='date_passed' ORDER BY id").all();
+async function runDueRules(clock = () => Date.now()) {
+  const rules = await db.prepare("SELECT * FROM rules WHERE active=1 AND trigger IN ('date_passed','status_for','date_within') ORDER BY id").all();
   for (const rule of rules) {
-    const result = await runDateRule(rule);
+    const result = await runDateRule(rule, clock);
     for (const warning of result.warnings) console.error('Register rule failed:', warning);
   }
 }

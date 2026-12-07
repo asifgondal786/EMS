@@ -2312,6 +2312,11 @@ views.admin = async (root) => {
     ]);
     const canResetUsers = state.user.role === 'owner' || (['head', 'supervisor'].includes(state.user.role) && state.user.department_id === state.deptId);
     const canConfigure = ['owner', 'head'].includes(state.user.role) && (state.user.role === 'owner' || state.user.department_id === state.deptId);
+    const ruleFields = (rt, predicate) => rt ? rt.fields.filter(predicate) : [];
+    const ruleFieldOptions = (rt, predicate) => ruleFields(rt, predicate).map((field) => `<option value="${esc(field.key)}">${esc(field.label)}</option>`).join('');
+    const initialRuleType = cfg.recordTypes[0];
+    const initialStatusFields = ruleFields(initialRuleType, (field) => ['select', 'text'].includes(field.type));
+    const initialDateFields = ruleFields(initialRuleType, (field) => ['date', 'datetime'].includes(field.type));
     const fieldForm = (scope, rtId) => `<form class="row addfield" data-scope="${scope}" data-rt="${rtId || ''}" style="margin-top:8px">
       <input name="label" placeholder="Field name" required class="inline"><select name="type" class="inline">${FT.map((x) => `<option>${x}</option>`).join('')}</select>
       <input name="options" placeholder="Options (a, b, c) for select" class="inline"><select name="lookup_register" class="inline"><option value="">Lookup register</option>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select><input name="formula" placeholder="Formula for calculated fields" class="inline">
@@ -2330,7 +2335,30 @@ views.admin = async (root) => {
         <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" value="📋" class="inline" style="width:60px"><input name="name" placeholder="New register name (e.g. Tradesman Job Card, Garden Log)" required class="inline" style="min-width:300px"><button class="btn sm">Create register</button></form>
         <form class="row" id="presetForm" style="border-top:1px solid var(--line);padding-top:10px"><select name="preset" class="inline">${presets.map((p) => `<option value="${esc(p.id)}">${esc(p.category || '')} · ${esc(p.name)} (${p.fields} fields)</option>`).join('')}</select><button class="btn sec sm">Apply preset</button></form>
         <div class="muted small">After creating a register, add its fields above, then use it from the Registers menu.</div></div>
-      ${canConfigure && rules.length ? `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">⚙️ Register rules</h3>${rules.map((rule) => `<div class="row" style="padding:5px 0"><span class="grow">${esc(rule.name)} · ${esc(rule.trigger)}</span><button class="btn sec sm" data-rule-toggle="${rule.id}" data-active="${rule.active ? '1' : '0'}">${rule.active ? 'Disable' : 'Enable'}</button><button class="btn sec sm" data-rule-delete="${rule.id}">Archive</button></div>`).join('')}</div>` : ''}
+      ${canConfigure ? `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">⚙️ Register rules</h3>
+        <form id="ruleBuilder" class="form-grid" style="margin-bottom:12px">
+          <label>Rule name<input name="name" maxlength="120" required></label>
+          <label>Register<select name="record_type_id" required>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select></label>
+          <label>Trigger<select name="trigger"><option value="status_for">Status stays unchanged</option><option value="date_within">Date is within a window</option></select></label>
+          <fieldset data-rule-group="status"><legend>Status trigger</legend>
+            <label>Status field<select name="status_field">${ruleFieldOptions(initialRuleType, (field) => ['select', 'text'].includes(field.type))}</select></label>
+            <label>Status value<input name="status_value" maxlength="120" required></label>
+            <label>Days unchanged<input name="days" type="number" min="1" max="3650" value="3" required></label>
+          </fieldset>
+          <fieldset data-rule-group="date" disabled hidden><legend>Date window</legend>
+            <label>Date field<select name="date_field">${ruleFieldOptions(initialRuleType, (field) => ['date', 'datetime'].includes(field.type))}</select></label>
+            <label>Days before<input name="days_before" type="number" min="0" max="3650" value="30" required></label>
+          </fieldset>
+          <fieldset data-rule-group="condition"><legend>Additional condition (optional)</legend>
+            <label>Field<select name="condition_field"><option value="">None</option>${ruleFieldOptions(initialRuleType, (field) => !['section', 'calculated'].includes(field.type))}</select></label>
+            <label>Operator<select name="condition_op"><option value="eq">equals</option><option value="ne">does not equal</option><option value="contains">contains</option><option value="not_empty">is not empty</option><option value="empty">is empty</option></select></label>
+            <label>Value<input name="condition_value" maxlength="200"></label>
+          </fieldset>
+          <label>Action<select name="action"><option value="create_task">Create follow-up task</option><option value="alert">Send in-app alert</option></select></label>
+          <label>Task title / alert message<input name="action_text" maxlength="300" required placeholder="Use {{field_key}} to include a record value"></label>
+          <button class="btn" type="submit">Save rule</button>
+        </form>
+        ${rules.map((rule) => `<div class="row" style="padding:5px 0"><span class="grow">${esc(rule.name)} · ${esc(rule.trigger)}</span><button class="btn sec sm" data-rule-toggle="${rule.id}" data-active="${rule.active ? '1' : '0'}">${rule.active ? 'Disable' : 'Enable'}</button><button class="btn sec sm" data-rule-delete="${rule.id}">Archive</button></div>`).join('')}</div>` : ''}
       <div class="card"><h3 style="margin-top:0">👥 Employees</h3>
         <div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trades</th>${canConfigure ? '<th>Employee data</th>' : ''}${canResetUsers ? '<th>Account</th>' : ''}</tr>${state.users.map((u) => `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.trades || []).map((trade) => trade.name).join(', ') || u.trade || '')}${canConfigure ? ` <button class="btn sec sm" data-trades="${u.id}">Edit trades</button>` : ''}</td>${canConfigure ? `<td><button class="btn sec sm" data-ec="${u.id}">Edit fields</button></td>` : ''}${canResetUsers ? `<td>${u.id === state.user.id ? '<span class="muted">—</span>' : `<button class="btn sec sm" data-reset="${u.id}">Reset password</button>`}</td>` : ''}</tr>`).join('')}</table></div>
         <form class="row" id="uf" style="margin-top:10px"><input name="full_name" placeholder="Full name" maxlength="120" required class="inline"><input name="username" placeholder="Username" maxlength="80" required class="inline"><input name="password" type="password" minlength="12" maxlength="128" placeholder="Password (min 12)" required class="inline">
@@ -2340,6 +2368,59 @@ views.admin = async (root) => {
     $('#rtf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/record-types', { department_id: state.deptId, name: e.target.elements.name.value, icon: e.target.elements.icon.value }); await refreshAll(); });
     $('#presetForm', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', `/register-presets/${encodeURIComponent(e.target.elements.preset.value)}/apply`, { department_id: state.deptId }); await refreshAll(); toast('Register preset applied'); });
     $('#uf', root).onsubmit = guard(async (e) => { e.preventDefault(); const f = e.target; await api('POST', '/users', { department_id: state.deptId, full_name: f.elements.full_name.value, username: f.elements.username.value, password: f.elements.password.value, role: f.elements.role.value, trade_id: f.elements.trade_id.value || null }); await refreshAll(); toast('Employee added'); });
+    const ruleBuilder = $('#ruleBuilder', root);
+    if (ruleBuilder) {
+      const selectedRuleType = () => cfg.recordTypes.find((rt) => String(rt.id) === ruleBuilder.elements.record_type_id.value);
+      const syncRuleBuilder = () => {
+        const type = selectedRuleType(); const statusFields = ruleFields(type, (field) => ['select', 'text'].includes(field.type));
+        const dateFields = ruleFields(type, (field) => ['date', 'datetime'].includes(field.type));
+        const conditionFields = ruleFields(type, (field) => !['section', 'calculated'].includes(field.type));
+        const replaceOptions = (select, fields, includeNone) => {
+          const current = select.value;
+          select.innerHTML = `${includeNone ? '<option value="">None</option>' : ''}${fields.map((field) => `<option value="${esc(field.key)}">${esc(field.label)}</option>`).join('')}`;
+          if (fields.some((field) => field.key === current)) select.value = current;
+        };
+        replaceOptions(ruleBuilder.elements.status_field, statusFields, false);
+        replaceOptions(ruleBuilder.elements.date_field, dateFields, false);
+        replaceOptions(ruleBuilder.elements.condition_field, conditionFields, true);
+        const useStatus = ruleBuilder.elements.trigger.value === 'status_for';
+        ruleBuilder.querySelector('[data-rule-group="status"]').hidden = !useStatus;
+        ruleBuilder.querySelector('[data-rule-group="status"]').disabled = !useStatus;
+        ruleBuilder.querySelector('[data-rule-group="date"]').hidden = useStatus;
+        ruleBuilder.querySelector('[data-rule-group="date"]').disabled = useStatus;
+        ruleBuilder.elements.action_text.placeholder = ruleBuilder.elements.action.value === 'create_task'
+          ? 'Use {{field_key}} to include a record value' : 'A short in-app notification';
+      };
+      ruleBuilder.addEventListener('change', syncRuleBuilder); syncRuleBuilder();
+      ruleBuilder.onsubmit = guard(async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget; const useStatus = form.elements.trigger.value === 'status_for';
+        const conditions = useStatus ? {
+          status_field: form.elements.status_field.value,
+          status_value: form.elements.status_value.value,
+          days: Number(form.elements.days.value),
+        } : {
+          date_field: form.elements.date_field.value,
+          days_before: Number(form.elements.days_before.value),
+        };
+        if (form.elements.condition_field.value) {
+          conditions.all = [{
+            field: form.elements.condition_field.value,
+            op: form.elements.condition_op.value,
+            ...(form.elements.condition_op.value === 'empty' || form.elements.condition_op.value === 'not_empty'
+              ? {} : { value: form.elements.condition_value.value }),
+          }];
+        }
+        const action = form.elements.action.value === 'create_task'
+          ? { type: 'create_task', title: form.elements.action_text.value, assignee: 'supervisor' }
+          : { type: 'alert', message: form.elements.action_text.value };
+        await api('POST', '/rules', {
+          department_id: state.deptId, record_type_id: Number(form.elements.record_type_id.value),
+          name: form.elements.name.value, trigger: form.elements.trigger.value, conditions, actions: [action],
+        });
+        await refreshAll(); toast('Rule saved');
+      });
+    }
     $$('.addfield', root).forEach((f) => (f.onsubmit = guard(async (e) => {
       e.preventDefault();
       await api('POST', '/fields', { department_id: state.deptId, scope: f.dataset.scope, record_type_id: f.dataset.rt ? Number(f.dataset.rt) : undefined, label: f.elements.label.value, type: f.elements.type.value, options: f.elements.options.value, lookup: f.elements.lookup_register.value ? { register_id: Number(f.elements.lookup_register.value) } : undefined, formula: f.elements.formula.value, required: f.elements.required.checked });

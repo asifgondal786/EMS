@@ -35,6 +35,7 @@ function init(httpServer) {
 }
 
 const emitDept = (deptId, event, payload) => { if (io && deptId) io.to('dept:' + deptId).emit(event, payload); };
+const emitUser = (userId, event, payload) => { if (io && userId) io.to('user:' + userId).emit(event, payload); };
 async function emitTaskUpdate(deptId, task) {
   if (!io || !deptId || !task) return;
   const sockets = await io.in('dept:' + deptId).fetchSockets();
@@ -53,4 +54,4 @@ const emitOrg = (event, payload) => { if (io) io.to('org').emit(event, payload);
 const isOnline = (userId) => online.has(userId);
 const disconnectUser = (userId) => { if (io) io.in('user:' + userId).disconnectSockets(true); };
 
-module.exports = { init, emitDept, emitTaskUpdate, emitOrg, isOnline, disconnectUser };
+module.exports = { init, emitDept, emitUser, emitTaskUpdate, emitOrg, isOnline, disconnectUser };

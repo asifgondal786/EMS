@@ -175,6 +175,87 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(sharedView.status, 201);
     const workerViews = await api('GET', `/api/saved-views?record_type=${jobCard.data.id}`, null, 'tech.sup');
     assert.equal(workerViews.data.length, 1); assert.equal(workerViews.data[0].name, 'Shared jobs');
+    const clockJob = await api('POST', '/api/records', {
+      record_type_id: jobCard.data.id, data: { job: 'Injected clock open job', status: 'Open' },
+    }, 'tech.head');
+    assert.equal(clockJob.status, 201);
+    const ruleStart = Date.parse('2025-01-01T00:00:00.000Z');
+    const ruleAtTwoDays = ruleStart + 2 * 86400000 + 23 * 60 * 60 * 1000;
+    const ruleAtThreeDays = ruleStart + 3 * 86400000;
+    await db.prepare('UPDATE records SET created_at=? WHERE id=?').run(new Date(ruleStart).toISOString(), clockJob.data.id);
+    await db.prepare('UPDATE record_events SET created_at=? WHERE record_id=?').run(new Date(ruleStart).toISOString(), clockJob.data.id);
+    const clockRule = await api('POST', '/api/rules', {
+      record_type_id: jobCard.data.id,
+      name: 'Injected clock status duration',
+      trigger: 'status_for',
+      conditions: {
+        status_field: 'status', status_value: 'Open', days: 3,
+        all: [{ field: 'job', op: 'eq', value: 'Injected clock open job' }],
+      },
+      actions: [{ type: 'create_task', title: 'Clock probe: {{job}}' }],
+    }, 'tech.head');
+    assert.equal(clockRule.status, 201);
+    const { runDateRule } = require('../server/routes/custom-v2/shared');
+    const clockRuleRow = await db.prepare('SELECT * FROM rules WHERE id=?').get(clockRule.data.id);
+    assert.equal((await runDateRule(clockRuleRow, () => new Date(ruleAtTwoDays))).matched, 0);
+    const dueRun = await runDateRule(clockRuleRow, () => new Date(ruleAtThreeDays));
+    assert.equal(dueRun.matched, 1); assert.equal(dueRun.warnings.length, 0);
+    const clockTaskTitle = 'Clock probe: Injected clock open job';
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE title=?').get(clockTaskTitle)).count, 1);
+    await runDateRule(clockRuleRow, () => new Date(ruleAtThreeDays));
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE title=?').get(clockTaskTitle)).count, 1);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM rule_runs WHERE rule_id=?').get(clockRule.data.id)).count, 1);
+    await db.prepare('DELETE FROM rule_runs WHERE rule_id=?').run(clockRule.data.id);
+    await db.prepare('DELETE FROM rules WHERE id=?').run(clockRule.data.id);
+    const clockTask = await db.prepare('SELECT id FROM tasks WHERE title=?').get(clockTaskTitle);
+    await db.prepare('DELETE FROM task_events WHERE task_id=?').run(clockTask.id);
+    await db.prepare('DELETE FROM tasks WHERE id=?').run(clockTask.id);
+    await api('DELETE', `/api/records/${clockJob.data.id}`, null, 'tech.head');
+    ok('status-duration rules use an injected clock and create one task on re-run');
+    const dueField = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'record', record_type_id: jobCard.data.id,
+      label: 'Due date', type: 'date',
+    }, 'tech.head');
+    assert.equal(dueField.status, 201);
+    const dueToday = await api('POST', '/api/records', {
+      record_type_id: jobCard.data.id, data: { job: 'Date window due today', status: 'Open', due_date: '2025-01-01' },
+    }, 'tech.head');
+    const dueAtBoundary = await api('POST', '/api/records', {
+      record_type_id: jobCard.data.id, data: { job: 'Date window boundary', status: 'Open', due_date: '2025-01-07' },
+    }, 'tech.head');
+    assert.equal(dueToday.status, 201); assert.equal(dueAtBoundary.status, 201);
+    const dateWindowRule = await api('POST', '/api/rules', {
+      record_type_id: jobCard.data.id,
+      name: 'Injected clock date window',
+      trigger: 'date_within',
+      conditions: {
+        date_field: 'due_date', days_before: 5,
+        all: [{ field: 'status', op: 'eq', value: 'Open' }],
+      },
+      actions: [{ type: 'create_task', title: 'Date window: {{job}}' }],
+    }, 'tech.head');
+    assert.equal(dateWindowRule.status, 201);
+    const dateRuleRow = await db.prepare('SELECT * FROM rules WHERE id=?').get(dateWindowRule.data.id);
+    const dateAtNoon = Date.parse('2025-01-01T12:00:00.000Z');
+    const dateAtBoundary = Date.parse('2025-01-02T12:00:00.000Z');
+    const todayResult = await runDateRule(dateRuleRow, () => new Date(dateAtNoon));
+    assert.equal(todayResult.matched, 1);
+    await runDateRule(dateRuleRow, () => new Date(dateAtNoon));
+    const boundaryResult = await runDateRule(dateRuleRow, () => new Date(dateAtBoundary));
+    assert.equal(boundaryResult.matched, 1); assert.equal(boundaryResult.warnings.length, 0);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM tasks WHERE title LIKE 'Date window:%'").get()).count, 2);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM rule_runs WHERE rule_id=?').get(dateWindowRule.data.id)).count, 2);
+    await db.prepare('DELETE FROM rule_runs WHERE rule_id=?').run(dateWindowRule.data.id);
+    await db.prepare('DELETE FROM rules WHERE id=?').run(dateWindowRule.data.id);
+    const dateWindowTasks = await db.prepare("SELECT id FROM tasks WHERE title LIKE 'Date window:%'").all();
+    for (const task of dateWindowTasks) {
+      await db.prepare('DELETE FROM task_events WHERE task_id=?').run(task.id);
+      await db.prepare('DELETE FROM tasks WHERE id=?').run(task.id);
+    }
+    await api('DELETE', `/api/records/${dueToday.data.id}`, null, 'tech.head');
+    await api('DELETE', `/api/records/${dueAtBoundary.data.id}`, null, 'tech.head');
+    await api('DELETE', `/api/fields/${dueField.data.id}`, null, 'tech.head');
+    ok('date-window rules use an injected clock, include today, and run once per due date');
     const fieldForRestore = await api('POST', '/api/fields', { department_id: tech.id, scope: 'employee', label: 'Restore Check', type: 'text' }, 'tech.head');
     const fieldsAfterCreate = await api('GET', `/api/fields?dept=${tech.id}&scope=employee`, null, 'tech.head');
     const originalField = fieldsAfterCreate.data.find((field) => field.id === fieldForRestore.data.id);

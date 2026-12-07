@@ -66,7 +66,7 @@ r.post('/rules/:id/run', auth, async (req, res) => {
   const rule = await db.prepare('SELECT * FROM rules WHERE id=? AND active=1').get(req.params.id);
   if (!rule) return res.status(404).json({ error: 'Active rule not found' });
   if (!canConfigure(req.user, rule.department_id)) return res.status(403).json({ error: 'Not allowed' });
-  if (rule.trigger !== 'date_passed') return res.status(400).json({ error: 'Only date-based rules can be run manually' });
+  if (!['date_passed', 'status_for', 'date_within'].includes(rule.trigger)) return res.status(400).json({ error: 'This rule is not scheduled' });
   const result = await runDateRule(rule);
   await audit(req.user.id, 'run', 'rule', rule.id, result);
   res.json({ ok: true, ...result });
