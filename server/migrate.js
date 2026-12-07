@@ -220,6 +220,24 @@ const migrations = [
       `);
     },
   },
+  {
+    name: '009-employee-expiry-alerts',
+    up(db) {
+      addColumn(db, 'users', 'supervisor_id', 'INTEGER REFERENCES users(id)');
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_users_supervisor ON users(supervisor_id);
+        CREATE TABLE IF NOT EXISTS employee_expiry_alerts (
+          employee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          field_id INTEGER NOT NULL REFERENCES field_defs(id) ON DELETE CASCADE,
+          expiry_date TEXT NOT NULL,
+          threshold_days INTEGER NOT NULL CHECK (threshold_days >= 0),
+          notified_at TEXT NOT NULL,
+          PRIMARY KEY (employee_id,field_id,expiry_date,threshold_days)
+        );
+        CREATE INDEX IF NOT EXISTS idx_employee_expiry_field ON employee_expiry_alerts(field_id,expiry_date);
+      `);
+    },
+  },
 ];
 
 function run(db, file) {

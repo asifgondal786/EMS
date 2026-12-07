@@ -1,11 +1,12 @@
 // End-to-end smoke test: boots the server on a random port with an in-memory DB and exercises the main flows.
+require('../server/config');
 const usePostgres = process.env.DB_BACKEND === 'pg';
+if (process.env.ECMS_PG_SMOKE_LOCAL === '1' && (process.env.SUPABASE_URL || process.env.SUPABASE_SERVICE_ROLE_KEY)) {
+  throw new Error('PostgreSQL smoke tests refuse to start when Supabase URL or service-role credentials are set.');
+}
 if (usePostgres) {
   if (process.env.ECMS_PG_SMOKE_LOCAL !== '1' || !process.env.DATABASE_URL) {
     throw new Error('PostgreSQL smoke tests require ECMS_PG_SMOKE_LOCAL=1 and an explicit local DATABASE_URL.');
-  }
-  if ('SUPABASE_URL' in process.env || 'SUPABASE_SERVICE_ROLE_KEY' in process.env) {
-    throw new Error('PostgreSQL smoke tests refuse to start when Supabase URL or service-role credentials are set.');
   }
   const localUrl = new URL(process.env.DATABASE_URL);
   if (!['localhost', '127.0.0.1', '::1'].includes(localUrl.hostname)) {
@@ -96,7 +97,7 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(legacy.prepare('SELECT type FROM field_defs WHERE id=1').get().type, 'multiselect');
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM employee_trades WHERE user_id=1 AND trade_id=1').get().n, 1);
     assert.equal(legacy.prepare("SELECT COUNT(*) AS n FROM records_fts WHERE records_fts MATCH 'camera'").get().n, 1);
-    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 8);
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 9);
     legacy.close();
     ok('custom-field migrations upgrade a legacy seeded database idempotently without losing records');
 
@@ -121,6 +122,89 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('GET', '/api/departments', null, 'tech.elec')).data.length, 1); ok('staff sees only own department');
 
     const tech = depts.find((d) => d.code === 'TECH'); const ssr = depts.find((d) => d.code === 'SSR');
+    const expiryUsers = (await api('GET', `/api/users?dept=${tech.id}`, null, 'tech.head')).data;
+    const expiryEmployee = expiryUsers.find((user) => user.username === 'tech.elec');
+    const expirySupervisor = expiryUsers.find((user) => user.username === 'tech.sup');
+    const assignSupervisorPath = `/api/users/${expiryEmployee.id}/supervisor`;
+    assert.equal((await api('PUT', assignSupervisorPath, { supervisor_id: expirySupervisor.id }, 'tech.sup')).status, 403);
+    assert.equal((await api('PUT', `/api/users/${expirySupervisor.id}/supervisor`, { supervisor_id: expirySupervisor.id }, 'tech.head')).status, 400);
+    const crossDeptSupervisor = await db.prepare(`INSERT INTO users
+      (username,password_hash,full_name,role,department_id,active,created_at) VALUES (?,?,?,?,?,1,?)`)
+      .run('expiry-cross-dept-supervisor', 'not-used', 'Cross-department supervisor', 'supervisor', ssr.id, new Date().toISOString());
+    assert.equal((await api('PUT', assignSupervisorPath, { supervisor_id: crossDeptSupervisor.lastInsertRowid }, 'tech.head')).status, 400);
+    await db.prepare('UPDATE users SET active=0 WHERE id=?').run(expirySupervisor.id);
+    assert.equal((await api('PUT', assignSupervisorPath, { supervisor_id: expirySupervisor.id }, 'tech.head')).status, 400);
+    await db.prepare('UPDATE users SET active=1 WHERE id=?').run(expirySupervisor.id);
+    assert.equal((await api('PUT', assignSupervisorPath, { supervisor_id: expirySupervisor.id }, 'tech.head')).status, 200);
+    assert.equal((await api('GET', `/api/users?dept=${tech.id}`, null, 'tech.head')).data.find((user) => user.id === expiryEmployee.id).supervisor_id, expirySupervisor.id);
+    const supervisorAudit = await db.prepare(`SELECT detail FROM audit_log
+      WHERE action='assign_supervisor' AND entity='user' AND entity_id=? ORDER BY id DESC LIMIT 1`).get(expiryEmployee.id);
+    assert.deepEqual(JSON.parse(supervisorAudit.detail), { supervisor_id: expirySupervisor.id });
+    assert.equal((await api('PUT', assignSupervisorPath, { supervisor_id: null }, 'tech.head')).status, 200);
+    assert.equal((await api('PUT', assignSupervisorPath, { supervisor_id: expirySupervisor.id }, 'tech.head')).status, 200);
+    await db.prepare('DELETE FROM users WHERE id=?').run(crossDeptSupervisor.lastInsertRowid);
+    const invalidExpiryType = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'employee', label: 'Invalid expiry alert', type: 'text',
+      rules: { expiry_alert_days: [30] },
+    }, 'tech.head');
+    assert.equal(invalidExpiryType.status, 400);
+    const invalidExpiryThreshold = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'employee', label: 'Invalid expiry days', type: 'date',
+      rules: { expiry_alert_days: [30, -1] },
+    }, 'tech.head');
+    assert.equal(invalidExpiryThreshold.status, 400);
+    const expiryField = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'employee', label: 'Passport expiry', type: 'date',
+      rules: { expiry_alert_days: '30, 7, 1' }, view_roles: ['head', 'supervisor'],
+    }, 'tech.head');
+    const headOnlyExpiryField = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'employee', label: 'Head-only expiry', type: 'date',
+      rules: { expiry_alert_days: [30, 7, 1] }, view_roles: ['head'],
+    }, 'tech.head');
+    const defaultExpiryField = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'employee', label: 'Default expiry', type: 'date',
+    }, 'tech.head');
+    const expiredDateField = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'employee', label: 'Expired document', type: 'date',
+    }, 'tech.head');
+    assert.equal(expiryField.status, 201); assert.equal(headOnlyExpiryField.status, 201);
+    assert.equal(defaultExpiryField.status, 201); assert.equal(expiredDateField.status, 201);
+    const expiryDefinitions = (await api('GET', `/api/fields?dept=${tech.id}&scope=employee`, null, 'tech.head')).data;
+    assert.deepEqual(expiryDefinitions.find((field) => field.id === expiryField.data.id).rules.expiry_alert_days, [30, 7, 1]);
+    const { runEmployeeExpiryAlerts } = require('../server/employee-expiry');
+    const expiryDate = '2025-01-31';
+    await db.prepare('UPDATE users SET custom=? WHERE id=?').run(JSON.stringify({
+      passport_expiry: expiryDate,
+      head_only_expiry: expiryDate,
+      default_expiry: expiryDate,
+      expired_document: '2024-12-31',
+    }), expiryEmployee.id);
+    const expiryToday = (value) => new Date(`${value}T12:00:00.000Z`);
+    const expiryAt30Days = await runEmployeeExpiryAlerts(() => expiryToday('2025-01-01'));
+    assert.equal(expiryAt30Days.alerted, 3);
+    assert(expiryAt30Days.alerts.some((alert) => alert.field_id === expiryField.data.id
+      && alert.threshold_days === 30
+      && alert.recipient_ids.includes(expirySupervisor.id)
+      && alert.recipient_ids.length === 2));
+    assert(expiryAt30Days.alerts.some((alert) => alert.field_id === headOnlyExpiryField.data.id
+      && alert.recipient_ids.length === 1
+      && alert.recipient_ids[0] !== expirySupervisor.id));
+    assert(expiryAt30Days.alerts.some((alert) => alert.field_id === defaultExpiryField.data.id
+      && alert.threshold_days === 30));
+    assert.equal((await runEmployeeExpiryAlerts(() => expiryToday('2025-01-01'))).alerted, 0);
+    assert.equal((await runEmployeeExpiryAlerts(() => expiryToday('2025-01-02'))).alerted, 0);
+    assert.equal((await runEmployeeExpiryAlerts(() => expiryToday('2025-01-24'))).alerted, 2);
+    assert.equal((await runEmployeeExpiryAlerts(() => expiryToday('2025-01-30'))).alerted, 2);
+    const expiryList = await api('GET', `/api/employee-expiry?dept=${tech.id}`, null, 'tech.head');
+    assert.equal(expiryList.status, 200);
+    assert.equal(expiryList.data.rows.find((row) => row.field_id === expiredDateField.data.id && row.employee_id === expiryEmployee.id).status, 'expired');
+    assert.equal(expiryList.data.rows.find((row) => row.field_id === expiryField.data.id && row.employee_id !== expiryEmployee.id).status, 'not_set');
+    assert.equal(expiryList.data.rows.find((row) => row.field_id === expiryField.data.id && row.employee_id === expiryEmployee.id).alert_thresholds.length, 3);
+    assert.equal((await api('GET', `/api/employee-expiry?dept=${tech.id}`, null, 'tech.sup')).status, 403);
+    assert.equal((await api('GET', `/api/employee-expiry?dept=${tech.id}`, null, 'auditor')).status, 403);
+    assert.equal((await db.prepare(`SELECT COUNT(*) AS count FROM employee_expiry_alerts
+      WHERE employee_id=? AND field_id=? AND expiry_date=?`).get(expiryEmployee.id, expiryField.data.id, expiryDate)).count, 3);
+    ok('employee expiry thresholds use an injected clock, alert once per threshold, filter recipients by field visibility, validate supervisors and restrict the expiry list to department heads');
     const cfg = (await api('GET', `/api/departments/${tech.id}/config`, null, 'tech.sup')).data;
     assert(cfg.taskFields.length >= 3 && cfg.trades.length >= 5); ok('department config (custom task fields + trades)');
     const presets = await api('GET', '/api/register-presets', null, 'tech.sup');

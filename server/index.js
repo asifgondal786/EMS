@@ -38,6 +38,7 @@ app.use('/api/auth/login', rateLimit({
 
 app.use('/api', require('./routes/custom-v2'));
 app.use('/api', require('./routes/org'));
+app.use('/api', require('./routes/employee-expiry'));
 app.use('/api', require('./routes/custom'));
 app.use('/api', require('./routes/tasks'));
 app.use('/api', require('./routes/attendance'));

@@ -66,13 +66,31 @@ function normalizeRoles(value, label) {
   return [...new Set(roles)];
 }
 
-function normalizeField(body, existing = null) {
+function normalizeField(body, existing = null, fieldScope = null) {
   const type = String(body.type ?? (existing && existing.type) ?? '');
   const label = String(body.label ?? (existing && existing.label) ?? '').trim();
   if (!FIELD_TYPES.has(type)) throw httpErr(400, 'Unknown field type');
   if (!label || label.length > 100) throw httpErr(400, 'Field label must be 1 to 100 characters');
   const config = objectValue(body.config === undefined ? existing?.config : body.config, 'config') || {};
   const rules = objectValue(body.rules === undefined ? existing?.rules : body.rules, 'rules') || {};
+  if (Object.hasOwn(rules, 'expiry_alert_days')) {
+    const scope = body.scope === undefined ? fieldScope || existing?.scope : String(body.scope);
+    if (type !== 'date' || scope !== 'employee') throw httpErr(400, 'Expiry alert thresholds only apply to employee date fields');
+    let thresholds = rules.expiry_alert_days;
+    if (typeof thresholds === 'string') thresholds = thresholds.trim() ? thresholds.split(',') : [];
+    if (!Array.isArray(thresholds)) throw httpErr(400, 'Expiry alert thresholds must be a list of days');
+    thresholds = thresholds.map((value) => {
+      if (typeof value === 'number') return value;
+      if (typeof value === 'string' && /^\d+$/.test(value.trim())) return Number(value.trim());
+      return NaN;
+    });
+    if (thresholds.length > 10 || thresholds.some((days) => !Number.isInteger(days) || days < 0 || days > 3650)
+      || new Set(thresholds).size !== thresholds.length) {
+      throw httpErr(400, 'Expiry alert thresholds must be unique whole days from 0 to 3650 (up to 10 values)');
+    }
+    if (thresholds.length) rules.expiry_alert_days = thresholds;
+    else delete rules.expiry_alert_days;
+  }
   const lookup = objectValue(body.lookup === undefined ? existing?.lookup : body.lookup, 'lookup');
   const visibleWhen = objectValue(body.visible_when === undefined ? existing?.visible_when : body.visible_when, 'visible_when');
   const requiredWhen = objectValue(body.required_when === undefined ? existing?.required_when : body.required_when, 'required_when');
@@ -157,7 +175,7 @@ function normalizeConfiguration(input) {
         if (!seenCodes.has(slugKey(lookup.register_code))) throw httpErr(400, `Unknown lookup register ${lookup.register_code}`);
         lookup = { ...lookup, register_id: 1 };
       }
-      const field = normalizeField({ ...item, lookup });
+      const field = normalizeField({ ...item, lookup }, null, group.scope);
       definitions.push({ key, type: field.type, formula: field.formula });
     }
     try { validateFormulaDefinitions(definitions); }

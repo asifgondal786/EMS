@@ -137,7 +137,7 @@ r.get('/departments/:id/config', auth, async (req, res) => {
 
 r.get('/users', auth, async (req, res) => {
   const dept = req.query.dept ? Number(req.query.dept) : null;
-  let sql = `SELECT u.id, u.username, u.full_name, u.role, u.department_id, u.trade_id, u.phone, t.name AS trade
+  let sql = `SELECT u.id, u.username, u.full_name, u.role, u.department_id, u.trade_id, u.supervisor_id, u.phone, t.name AS trade
              FROM users u LEFT JOIN trades t ON t.id=u.trade_id WHERE u.active=1`;
   const args = [];
   if (!seesAllDepts(req.user)) { sql += ' AND u.department_id=?'; args.push(req.user.department_id); }
@@ -149,6 +149,29 @@ r.get('/users', auth, async (req, res) => {
     trades: await db.prepare(`SELECT t.id,t.name,et.level,et.primary_flag
       FROM employee_trades et JOIN trades t ON t.id=et.trade_id WHERE et.user_id=? AND t.active=1 ORDER BY et.primary_flag DESC,t.name`).all(u.id),
   }))));
+});
+
+r.put('/users/:id/supervisor', auth, async (req, res) => {
+  const target = await db.prepare('SELECT id,department_id,role,active FROM users WHERE id=? AND active=1').get(req.params.id);
+  if (!target) return res.status(404).json({ error: 'Employee not found' });
+  if (!canConfigureDept(req.user, target.department_id)) return res.status(403).json({ error: 'Only a department configurator can assign a supervisor' });
+  const rawSupervisorId = (req.body || {}).supervisor_id;
+  const supervisorId = rawSupervisorId === null || rawSupervisorId === '' || rawSupervisorId === undefined
+    ? null : Number(rawSupervisorId);
+  if (supervisorId !== null && (!Number.isSafeInteger(supervisorId) || supervisorId < 1)) {
+    return res.status(400).json({ error: 'supervisor_id must identify an active supervisor in this department or be null' });
+  }
+  if (supervisorId === target.id) return res.status(400).json({ error: 'An employee cannot supervise themself' });
+  if (supervisorId !== null) {
+    const supervisor = await db.prepare(`SELECT id FROM users
+      WHERE id=? AND department_id=? AND role='supervisor' AND active=1`).get(supervisorId, target.department_id);
+    if (!supervisor) return res.status(400).json({ error: 'Supervisor must be active in the same department' });
+  }
+  await db.transaction(async () => {
+    await db.prepare('UPDATE users SET supervisor_id=? WHERE id=?').run(supervisorId, target.id);
+    await audit(req.user.id, 'assign_supervisor', 'user', target.id, { supervisor_id: supervisorId });
+  })();
+  res.json({ id: target.id, supervisor_id: supervisorId });
 });
 
 r.post('/users', auth, async (req, res) => {

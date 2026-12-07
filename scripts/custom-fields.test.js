@@ -41,7 +41,7 @@ function testFileBackedMigrationBackup() {
     }
     assert.equal(db.prepare('SELECT data FROM records WHERE id=1').get().data, '{"legacy":"preserved"}');
     assert(db.pragma('table_info(field_defs)').some((column) => column.name === 'formula'));
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 8);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 9);
   } finally {
     db.close();
     fs.rmSync(directory, { recursive: true, force: true });

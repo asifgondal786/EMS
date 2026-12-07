@@ -107,7 +107,7 @@ r.post('/configuration/import/apply', auth, async (req, res) => {
           rawLookup.register_id = targetId;
           delete rawLookup.register_code;
         }
-        const field = normalizeField({ ...item, lookup: rawLookup });
+        const field = normalizeField({ ...item, lookup: rawLookup }, null, group.scope);
         const existing = await db.prepare(`SELECT * FROM field_defs WHERE department_id=? AND scope=? AND key=?
           AND COALESCE(record_type_id,0)=?`).get(departmentId, group.scope, key, group.recordTypeId || 0);
         if (existing && existing.type !== field.type) throw httpErr(409, `Field ${key} already exists with a different type; use the type conversion workflow`);
