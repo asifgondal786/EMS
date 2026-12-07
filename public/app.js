@@ -201,6 +201,7 @@ let customFieldInputId = 0;
 function fieldInput(f, value) {
   const name = 'cf_' + f.key; const id = `${name}_${++customFieldInputId}`; const req = f.required ? ' <b style="color:#d33c3c">*</b>' : '';
   const v = value === undefined || value === null ? '' : value;
+  const condition = f.visible_when ? `data-visible-when="${esc(JSON.stringify(f.visible_when))}" hidden` : '';
   const options = (f.options || []).map((option) => typeof option === 'string' ? { value: option, label: option } : option);
   let input;
   switch (f.type) {
@@ -219,21 +220,34 @@ function fieldInput(f, value) {
     case 'url': input = `<input id="${esc(id)}" type="url" name="${esc(name)}" value="${esc(v)}" placeholder="https://...">`; break;
     case 'calculated': input = `<input id="${esc(id)}" type="text" name="${esc(name)}" value="${esc(v)}" readonly>`; break;
     case 'section': return `<div class="full"><h3>${esc(f.label)}</h3></div>`;
-    case 'file': case 'photo': input = `<input id="${esc(id)}" type="text" value="${esc(v)}" disabled placeholder="Secure upload is not available yet">`; break;
+    case 'file': case 'photo': input = `<input id="${esc(id)}" type="text" value="${esc(v)}" data-always-disabled="1" disabled placeholder="Secure upload is not available yet">`; break;
     default: input = `<input id="${esc(id)}" type="text" name="${esc(name)}" value="${esc(v)}">`;
   }
-  return `<div class="${f.type === 'textarea' ? 'full' : ''}"><label for="${esc(id)}">${esc(f.label)}${req}</label>${input}</div>`;
+  return `<div class="${f.type === 'textarea' ? 'full' : ''}" data-custom-field="${esc(f.key)}" ${condition}><label for="${esc(id)}">${esc(f.label)}${req}</label>${input}</div>`;
 }
 function readFields(root, defs) {
   const out = {};
   for (const f of defs) {
     const el = $(`[name="cf_${f.key}"]`, root); if (!el) continue;
+    if (el.closest('[data-custom-field]')?.hidden) continue;
     if (f.type === 'checkbox') out[f.key] = el.checked;
     else if (f.type === 'datetime') out[f.key] = el.value ? new Date(el.value).toISOString() : '';
     else if (f.type === 'multiselect') out[f.key] = Array.from(el.selectedOptions).map((option) => option.value);
     else out[f.key] = el.value;
   }
   return out;
+}
+function syncConditionalFields(form, defs) {
+  const values = readFields(form, defs);
+  for (const wrapper of form.querySelectorAll('[data-custom-field]')) {
+    const definition = defs.find((field) => field.key === wrapper.dataset.customField);
+    if (!definition || !definition.visible_when) continue;
+    const visible = window.ECMSFieldConditions.matches(definition.visible_when, values);
+    wrapper.hidden = !visible;
+    for (const control of wrapper.querySelectorAll('input,select,textarea')) {
+      control.disabled = !visible || control.dataset.alwaysDisabled === '1';
+    }
+  }
 }
 const showValue = (f, v) => {
   if (v === undefined || v === null || v === '') return '';
@@ -1315,7 +1329,11 @@ function renderRegister(root, rt, opts = {}) {
   }
   function edit(rec) {
     modal(`${rec ? 'Edit' : 'Add'} - ${esc(rt.name)}`, `<form id="rf"><div class="form-grid">${rt.fields.map((f) => fieldInput(f, rec && rec.data[f.key])).join('')}</div><div class="row end" style="margin-top:14px"><button class="btn" type="submit">Save</button></div></form>`, (body, close) => {
-      $('#rf', body).onsubmit = guard(async (e) => {
+      const form = $('#rf', body);
+      const syncFields = () => syncConditionalFields(form, rt.fields);
+      form.addEventListener('input', syncFields); form.addEventListener('change', syncFields);
+      syncFields();
+      form.onsubmit = guard(async (e) => {
         e.preventDefault(); const data = readFields(e.target, rt.fields);
         if (rec) await api('PUT', `/records/${rec.id}`, { data }); else await api('POST', '/records', { record_type_id: rt.id, data });
         close(); toast('Saved'); load();

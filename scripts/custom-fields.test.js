@@ -6,6 +6,7 @@ const Database = require('better-sqlite3');
 const formula = require('../server/formula');
 const { validate, conditionsMatch } = require('../server/custom');
 const { run: runMigrations } = require('../server/migrate');
+const formConditions = require('../public/field-conditions');
 
 function testFileBackedMigrationBackup() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ecms-migration-'));
@@ -94,6 +95,8 @@ function run() {
     { field: 'status', op: 'eq', value: 'Open' },
     { field: 'tags', op: 'contains', value: 'urgent' },
   ] }, { status: 'Closed', tags: ['urgent'] }), true);
+  assert.equal(formConditions.matches({ field: 'status', op: 'eq', value: 'Delayed' }, { status: 'Open' }), false);
+  assert.equal(formConditions.matches({ field: 'status', op: 'eq', value: 'Delayed' }, { status: 'Delayed' }), true);
 
   const validated = validate([
     { key: 'status', label: 'Status', type: 'select', options: [{ value: 'Open', label: 'Open', active: true }], required: true },

@@ -363,6 +363,19 @@ async function parseRecordPayload(req, rt, existing = null) {
   const oldData = existing ? rawData(existing) : {};
   const input = req.body && req.body.data;
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw httpErr(400, 'data must be an object');
+  const nextValues = { ...oldData, ...input };
+  for (const definition of definitions) {
+    if (!definition.visible_when || conditionsMatch(definition.visible_when, nextValues)) continue;
+    if (!Object.hasOwn(input, definition.key)) continue;
+    const submitted = input[definition.key]; const previous = oldData[definition.key];
+    const submittedEmpty = submitted === undefined || submitted === null || submitted === ''
+      || (Array.isArray(submitted) && submitted.length === 0);
+    const previousEmpty = previous === undefined || previous === null || previous === ''
+      || (Array.isArray(previous) && previous.length === 0);
+    if (!(submittedEmpty && previousEmpty) && JSON.stringify(submitted) !== JSON.stringify(previous)) {
+      throw httpErr(400, `${definition.label} cannot be edited while hidden`);
+    }
+  }
   for (const definition of definitions) assertFieldWritable(req.user, definition, input, oldData);
   const result = validate(definitions, input, {
     previous: oldData, role: req.user.role, userId: req.user.id, now: now(),

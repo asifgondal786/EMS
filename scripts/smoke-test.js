@@ -128,6 +128,26 @@ const ok = (name) => console.log('  PASS', name);
     const jobCard = await api('POST', '/api/register-presets/tradesman-job-card/apply', { department_id: tech.id }, 'tech.head');
     assert.equal(jobCard.status, 201); assert.equal(jobCard.data.field_count, 10);
     assert.equal((await api('POST', '/api/records', { record_type_id: jobCard.data.id, data: { job: 'Invalid delayed job', status: 'Delayed' } }, 'tech.head')).status, 400);
+    const hiddenFieldWrite = await api('POST', '/api/records', {
+      record_type_id: jobCard.data.id,
+      data: { job: 'Invalid hidden value', status: 'Open', reason_for_delay: 'Should not be accepted' },
+    }, 'tech.head');
+    assert.equal(hiddenFieldWrite.status, 400);
+    const delayedJob = await api('POST', '/api/records', {
+      record_type_id: jobCard.data.id,
+      data: { job: 'Delayed job', status: 'Delayed', reason_for_delay: 'Waiting for parts' },
+    }, 'tech.head');
+    assert.equal(delayedJob.status, 201);
+    const reopenedJob = await api('PUT', `/api/records/${delayedJob.data.id}`, {
+      data: { job: 'Delayed job', status: 'Open' },
+    }, 'tech.head');
+    assert.equal(reopenedJob.status, 200); assert.equal(Object.hasOwn(reopenedJob.data.data, 'reason_for_delay'), false);
+    const hiddenEdit = await api('PUT', `/api/records/${delayedJob.data.id}`, {
+      data: { job: 'Delayed job', status: 'Open', reason_for_delay: 'Edited while hidden' },
+    }, 'tech.head');
+    assert.equal(hiddenEdit.status, 400);
+    assert.equal((await api('DELETE', `/api/records/${delayedJob.data.id}`, null, 'tech.head')).status, 200);
+    ok('conditional fields are hidden, optional, and not editable through record APIs');
     let agedJob = await api('POST', '/api/records', { record_type_id: jobCard.data.id, data: { job: 'Aging job', status: 'Open' } }, 'tech.head');
     assert.equal(agedJob.status, 201);
     await db.prepare('UPDATE records SET created_at=? WHERE id=?').run(new Date(Date.now() - 4 * 86400000).toISOString(), agedJob.data.id);
