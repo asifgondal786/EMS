@@ -44,3 +44,13 @@ The rule-builder screenshots show an Open-status, three-day follow-up task confi
 The earlier failed PostgreSQL attempt's possible Supabase Storage request is unconfirmed. The final PostgreSQL run used the local-only storage guard. No remote migration, push, or deployment occurred.
 
 Steps 1–5 are separate local commits on `feature/custom-fields-v2`. This report and its screenshots are Step 6; none of these commits have been pushed, and no deployment or remote migration was performed.
+
+## Follow-up pass — item 3 read-only findings
+
+These answers describe the harness and implementation before follow-up item 2 changed the smoke-test startup.
+
+a. **Could a plain SQLite `npm test` with the repository `.env` reach Supabase Storage or REST?** No, in the exercised SQLite smoke-test paths. The storage adapter selects local filesystem storage whenever the database dialect is SQLite, before checking Supabase configuration ([`private-document-storage.js`](../server/private-document-storage.js#L10-L14), [`private-document-storage.js`](../server/private-document-storage.js#L44-L51)). The SQLite smoke suite exercises clerical PDF upload/download, which therefore uses the local temp directory ([`smoke-test.js`](../scripts/smoke-test.js#L826-L860)). Before follow-up item 2, the harness did retain `SUPABASE_*` environment values; the SQLite adapter did not use them for these paths.
+
+b. **Are an “Expiring soon”/“Expired” badge on the employee record and the head-only department “Expiring soon” list implemented? Which test covers them?** The Setup view has a head-only department expiry table with status pills (including `Expired …d ago` and `…d left`), not an employee-record badge or a list titled “Expiring soon” ([`app.js`](../public/app.js#L2384-L2394)). The API also restricts the expiry list to the department head ([`employee-expiry.js`](../server/routes/employee-expiry.js#L7-L13)). The smoke test named `employee expiry thresholds use an injected clock, alert once per threshold, filter recipients by field visibility, validate supervisors and restrict the expiry list to department heads` checks API statuses, rows, and role restrictions, but does not render the UI. **Employee-record badge: NOT COVERED.** The head-only listing is implemented; its API behavior is covered by that named test.
+
+c. **Which test proves the rule builder creates exactly one task for a job Open for 3 days, then none on re-run, using an injectable clock?** `status-duration rules use an injected clock and create one task on re-run`. It checks no match just before three days, one match at three days, one matching task, and the task count remains one after re-running the rule.
