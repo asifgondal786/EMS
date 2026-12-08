@@ -8,7 +8,12 @@ let io = null;
 const online = new Map(); // userId -> number of open sockets
 
 function init(httpServer) {
-  io = new Server(httpServer, { cors: { origin: true } });
+  const configuredOrigins = process.env.ALLOWED_ORIGINS;
+  const origins = configuredOrigins && configuredOrigins.trim()
+    ? configuredOrigins.split(',').map((origin) => origin.trim()).filter(Boolean)
+    : null;
+  if (origins && !origins.length) throw new Error('ALLOWED_ORIGINS must contain at least one origin.');
+  io = new Server(httpServer, { cors: { origin: origins || true } });
   io.use(async (socket, next) => {
     try {
       const user = await userFromToken(socket.handshake.auth && socket.handshake.auth.token);

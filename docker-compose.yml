@@ -1,9 +1,10 @@
 services:
   ems:
     build: .
+    image: ${EMS_IMAGE:-ecms:local}
     restart: unless-stopped
     environment:
-      NODE_ENV: ${NODE_ENV:-development}
+      NODE_ENV: ${NODE_ENV:-production}
       PORT: 3000
       DB_FILE: /app/data/ecms.db
       DB_BACKEND: ${DB_BACKEND:-postgres}
@@ -13,12 +14,26 @@ services:
       SUPABASE_URI_PORT: ${SUPABASE_URI_PORT:-6543}
       SUPABASE_URI_DATABASE: ${SUPABASE_URI_DATABASE:-postgres}
       SUPABASE_URI_USER: ${SUPABASE_URI_USER:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      EMS_OWNER_USERNAME: ${EMS_OWNER_USERNAME:-}
+      EMS_OWNER_NAME: ${EMS_OWNER_NAME:-}
+      EMS_OWNER_PASSWORD: ${EMS_OWNER_PASSWORD:-}
+      PG_POOL_MAX: ${PG_POOL_MAX:-10}
       PGSSL_CA_FILE: ${PGSSL_CA_FILE:-}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       TZ_OFFSET_MIN: ${TZ_OFFSET_MIN:-300}
       IDLE_MINUTES: ${IDLE_MINUTES:-30}
+      PRIVATE_DOCUMENT_DIR: ${PRIVATE_DOCUMENT_DIR:-}
+      PRIVATE_MEDIA_DIR: ${PRIVATE_MEDIA_DIR:-}
+      BACKUP_DIR: ${BACKUP_DIR:-}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      TRACCAR_URL: ${TRACCAR_URL:-}
+      TRACCAR_TOKEN: ${TRACCAR_TOKEN:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
     ports:
-      - "${PORT:-3000}:3000"
+      - "127.0.0.1:${PORT:-3000}:3000"
     volumes:
       - ./data:/app/data
       - ./uploads:/app/uploads
@@ -36,7 +51,7 @@ services:
       ems:
         condition: service_healthy
     environment:
-      NODE_ENV: ${NODE_ENV:-development}
+      NODE_ENV: ${NODE_ENV:-production}
       DB_BACKEND: sqlite
       DB_FILE: /app/data/ecms.db
       BACKUP_DIR: /app/data/backups

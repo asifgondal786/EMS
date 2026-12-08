@@ -8,6 +8,20 @@ const { db } = require('./db');
 const realtime = require('./realtime');
 
 const app = express();
+const configuredTrustProxy = process.env.TRUST_PROXY;
+if (configuredTrustProxy && configuredTrustProxy.trim()) {
+  const value = configuredTrustProxy.trim().toLowerCase();
+  if (value === 'off') {
+    app.set('trust proxy', false);
+  } else {
+    const hops = Number(value);
+    if (!/^\d+$/.test(value) || !Number.isSafeInteger(hops)) {
+      throw new Error('TRUST_PROXY must be "off" or a non-negative integer hop count.');
+    }
+    // Behind one Caddy or nginx proxy, set TRUST_PROXY=1.
+    app.set('trust proxy', hops);
+  }
+}
 app.disable('x-powered-by');
 app.use(helmet({
   contentSecurityPolicy: {

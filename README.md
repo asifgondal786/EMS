@@ -13,7 +13,7 @@ npm test             # end-to-end smoke tests (in-memory SQLite database)
 
 For local-only SQLite demo mode, set `DB_BACKEND=sqlite` before `npm start`; this seeds demo data. Supabase mode never creates demo accounts.
 
-Requires Node.js 18+ (tested on Node 22). Windows, Linux and macOS work (`better-sqlite3` ships prebuilt binaries).
+Requires Node.js 22.x. Windows, Linux and macOS work (`better-sqlite3` ships prebuilt binaries).
 
 Development demo logins (password `ecms123`, owner `owner123`): `owner`, `auditor`, `itadmin`, `<dept>.head`
 (`cler.head acc.head veh.head sup.head sec.head adm.head tech.head ssr.head`), `tech.sup`, `tech.elec`,
@@ -30,6 +30,8 @@ Copy `.env.example` to `.env`; the server loads it on startup. `.env` is ignored
 
 For Supabase, `public.schema_migrations` is informational; only the local SQLite runner in `server/migrate.js` uses it to decide which migrations to run. The expiry-alert migration `20261207130000_employee_expiry_alerts.sql` does not insert a marker; the `employee-expiry-alerts` row was added manually to both databases. Never put staging credentials in `.env`; use a separate untracked file or a shell-session variable instead.
 
+For every database change, add a new migration file and update `supabase/schema.sql` to match. Apply migrations by hand to staging first, verify, then production. Never edit a migration after it has been applied.
+
 Set the transaction-pooler URI in server-only `DATABASE_URL`, or enter its host, port, database, and user in the `SUPABASE_URI_*` fields with `SUPABASE_DATABASE_PW`. Download the Supabase root certificate from Database Settings → SSL Configuration and save it as `supabase/prod-ca-2021.crt` (or set `PGSSL_CA_FILE`); EMS verifies TLS certificates and hostnames. Never expose connection credentials to browser code or commit them. Then set `EMS_OWNER_USERNAME`, `EMS_OWNER_NAME`, and a 12+ character `EMS_OWNER_PASSWORD` for `npm run provision:owner`. EMS refuses to create demo users on Supabase.
 
 ## Security hardening
@@ -41,17 +43,35 @@ Set the transaction-pooler URI in server-only `DATABASE_URL`, or enter its host,
 
 ## Docker Compose
 
-The Compose setup uses Supabase by default. Set `DATABASE_URL` and a unique `JWT_SECRET` in `.env`, apply the schema, and provision the first owner before running:
+Compose defaults to production mode and uses Supabase PostgreSQL. Set `DATABASE_URL` (or the `SUPABASE_URI_*` fields) and a unique `JWT_SECRET` in a server-side `.env`; apply the schema and provision the first owner before starting:
 
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
 
-Open `http://localhost:3000`. To use SQLite instead, set `DB_BACKEND=sqlite`; its daily backup service is opt-in with `docker compose --profile sqlite-backup up`. Run `npm run backup` for a manual SQLite backup. Supabase projects use Supabase-managed database backups instead of this SQLite-only script.
+The app port is bound to loopback for a reverse proxy. To use SQLite instead, set `DB_BACKEND=sqlite`; its daily backup service is opt-in with `docker compose --profile sqlite-backup up`. Run `npm run backup` for a manual SQLite backup. The backup service does not back up PostgreSQL: schedule `pg_dump` to encrypted off-host storage and test restoring it; do not assume the Supabase plan includes backups.
+
+## Moving to a VPS (for example Hetzner)
+
+1. Create a Linux server, install Docker Engine and the Compose plugin, and allow inbound SSH, HTTP (80), and HTTPS (443) in the firewall.
+2. Point the domain's DNS A/AAAA records to the server, then clone this repository.
+3. Copy `.env.example` to `.env` on the server only. Set `NODE_ENV=production`, `TRUST_PROXY=1`, a unique `JWT_SECRET`, the production Supabase connection, and `EMS_IMAGE` to a release-specific image tag. Never commit `.env`.
+4. Confirm the production database migrations have been applied and the first owner is provisioned. Do not run the SQLite backup profile for PostgreSQL.
+5. Build and start one app replica with `docker compose up -d --build`. The Compose file keeps `/app/uploads` persistent and exposes the app only on loopback.
+6. Configure Caddy with [Caddyfile.example](./Caddyfile.example), replacing the placeholder domain. Caddy obtains HTTPS certificates and proxies to `127.0.0.1:3000`.
+7. Schedule `pg_dump` from the VPS to encrypted off-host storage; monitor Docker logs with rotation and periodically test a database restore.
+8. Smoke-test login, creating a custom field, saving a record with it, employee expiry alerts, the supervisor field, and a clerical PDF download.
+9. Keep exactly one app replica while the in-process hourly rules and six-hour expiry timers are enabled. Roll back by setting `EMS_IMAGE` to the previous release tag and running `docker compose up -d` without rebuilding.
+
+Vercel is a public showcase only and must use a separate staging Supabase project with demo data, never the production database.
+- Do not rely on the hourly rules or six-hour expiry timers in serverless functions; they are not a durable scheduler.
+- Socket.IO is initialized only by the standalone server, not by the Vercel Express export.
+- Task proof and voice-note files use local disk and are not durable across serverless instances.
+- Login rate limiting uses in-memory per-process storage, not a shared store across function instances.
 
 ## Vercel
 
-The root `index.js` exports the Express app for Vercel. Import this repository with the project root set to the repository root; Vercel serves files under `public/` and sends dynamic requests to Express. Configure server-only `JWT_SECRET` (unique, at least 32 characters), `DB_BACKEND=postgres`, and either `DATABASE_URL` or the `SUPABASE_URI_HOST`, `SUPABASE_URI_PORT`, `SUPABASE_URI_DATABASE`, `SUPABASE_URI_USER`, and `SUPABASE_DATABASE_PW` fields. The bundled Supabase CA certificate is used for TLS verification. Do not set `DB_BACKEND=sqlite` on Vercel.
+The root `index.js` exports the Express app for Vercel. Use a separate staging Supabase project with demo data for this showcase; never point it at production. Import this repository with the project root set to the repository root; Vercel serves files under `public/` and sends dynamic requests to Express. Configure server-only `JWT_SECRET` (unique, at least 32 characters), `DB_BACKEND=postgres`, and either `DATABASE_URL` or the `SUPABASE_URI_HOST`, `SUPABASE_URI_PORT`, `SUPABASE_URI_DATABASE`, `SUPABASE_URI_USER`, and `SUPABASE_DATABASE_PW` fields. The bundled Supabase CA certificate is used for TLS verification. Do not set `DB_BACKEND=sqlite` on Vercel.
 
 ## What is implemented
 
