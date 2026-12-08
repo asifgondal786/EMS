@@ -51,6 +51,42 @@ docker compose up -d --build
 
 The app port is bound to loopback for a reverse proxy. To use SQLite instead, set `DB_BACKEND=sqlite`; its daily backup service is opt-in with `docker compose --profile sqlite-backup up`. Run `npm run backup` for a manual SQLite backup. The backup service does not back up PostgreSQL: schedule `pg_dump` to encrypted off-host storage and test restoring it; do not assume the Supabase plan includes backups.
 
+## Postgres backups
+
+The scripts use `DATABASE_URL` from the process environment and never print or save it. Install PostgreSQL client tools (`pg_dump`, `pg_restore`, and `psql`) on the backup host. `BACKUP_DIR` is optional and defaults outside the repository to `$HOME/.local/share/ems/postgres-backups`; `BACKUP_KEEP_COUNT` defaults to 14 timestamped custom-format dumps.
+
+Run by hand on Linux/macOS:
+
+```bash
+export BACKUP_DIR="$HOME/.local/share/ems/postgres-backups"
+export BACKUP_KEEP_COUNT=14
+bash scripts/backup-pg.sh
+```
+
+On Windows PowerShell, with `DATABASE_URL` already supplied securely to the process:
+
+```powershell
+$env:BACKUP_DIR = Join-Path $HOME '.local\share\ems\postgres-backups'
+$env:BACKUP_KEEP_COUNT = '14'
+.\scripts\backup-pg.ps1
+```
+
+Schedule the Linux script with cron or a systemd timer on the VPS, and the PowerShell script with Windows Task Scheduler under a dedicated service account. Inject `DATABASE_URL` from a secret manager or protected service environment; do not put it inline in a crontab, task arguments, repository file, or logs. Copy completed dumps off-host with tools such as `rclone` or `scp`, and store them on encrypted storage (or encrypt them before transfer). Dumps contain user password hashes: never keep them in the repository or an unencrypted public location.
+
+Perform a restore drill regularly against a newly created, empty **scratch database on an isolated local PostgreSQL instance**, never over production. For Linux/macOS, first set `RESTORE_ADMIN_URL` to that local instance's maintenance database, choose the dump, and replace the example database URL with the corresponding local connection details:
+
+```bash
+export DUMP_FILE="$BACKUP_DIR/ems-postgres-<timestamp>.dump"
+createdb --maintenance-db "$RESTORE_ADMIN_URL" "ems_restore_check_$(date -u +%Y%m%d%H%M%S)"
+export RESTORE_DATABASE_URL='postgresql://<local-user>@127.0.0.1:<port>/<new-scratch-database>'
+pg_restore --exit-on-error --no-owner --no-privileges --dbname="$RESTORE_DATABASE_URL" "$DUMP_FILE"
+psql "$RESTORE_DATABASE_URL" -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';"
+psql "$RESTORE_DATABASE_URL" -Atc "SELECT 'users',COUNT(*) FROM public.users UNION ALL SELECT 'messages',COUNT(*) FROM public.messages UNION ALL SELECT 'records',COUNT(*) FROM public.records;"
+psql "$RESTORE_DATABASE_URL" -c "SELECT name,applied_at FROM public.schema_migrations ORDER BY name;"
+```
+
+For Windows PowerShell, set `$env:RESTORE_ADMIN_URL` to the local maintenance database, `$env:DUMP_FILE` to the chosen dump, and `$env:RESTORE_DB_NAME` to a new unique name. Run `createdb --maintenance-db $env:RESTORE_ADMIN_URL $env:RESTORE_DB_NAME`, set `$env:RESTORE_DATABASE_URL` to that new local database, run `pg_restore --exit-on-error --no-owner --no-privileges "--dbname=$env:RESTORE_DATABASE_URL" $env:DUMP_FILE`, and execute the same three `psql` queries above. Confirm the restore, table counts, representative row counts, and migration markers before deleting the scratch database.
+
 ## Moving to a VPS (for example Hetzner)
 
 1. Create a Linux server, install Docker Engine and the Compose plugin, and allow inbound SSH, HTTP (80), and HTTPS (443) in the firewall.
@@ -77,7 +113,7 @@ The root `index.js` exports the Express app for Vercel. Use a separate staging S
 
 | Area | Status |
 |---|---|
-| Offline field work | Service-worker app shell, IndexedDB queue for task actions and first-party text/voice chat with stable message IDs, read cursors and reconnect backfill; private task photo proof (JPEG/PNG/WebP, 2 MB); supervisor task updates are attributed to the acting supervisor |
+| Offline field work | Service-worker app shell, IndexedDB queue for task actions and first-party text/voice chat with stable message IDs, read cursors and reconnect backfill; same-tab offline reload shows cached chat read-only, a fresh offline start requires online sign-in, and voice-note audio is not cached for offline playback; private task photo proof (JPEG/PNG/WebP, 2 MB); supervisor task updates are attributed to the acting supervisor |
 | Kiosk / ID-card sign-in | Optional 6–8 digit bcrypt PIN, large keypad, Urdu/English UI and QR scan for `EMS:username` IDs; kiosk sessions expire after 8 hours |
 | Workforce attendance | Daily clock-in/out (manual, department QR `EMS-ATTEND:<CODE>`, or GPS coordinates), supervisor entry with required note, department-scoped views, Pakistan-local work date, and audited actor attribution |
 | Shifts and post roster | Department shifts, daily employee-to-post assignment, overlap-safe unique roster assignment, and roster audit events |
@@ -94,10 +130,10 @@ The root `index.js` exports the Express app for Vercel. Use a separate staging S
 | Clerical Phase F1 | Template library, versioned drafts, browser print-to-PDF upload, review/return/approve/issue lock, private PDF integrity checks, diary/dispatch register; SQLite local storage and private Supabase Storage adapter |
 | Accounts Phase F2 | Chart of accounts, balanced double-entry documents, monthly accounting periods, maker-checker approval, immutable posting and reversal journals, trial balance, PKR salary profiles and monthly payroll runs with roster-based absences and manual adjustments |
 | 8 departments with starter registers: Clerical, Accounts, Vehicular, Supply, Security, Admin, Technical, **SSR** | Starter (generic registers) |
-| SSR: camera wall (snapshot / MJPEG / HLS), automatic HTTP health checks + offline fault tasks, camera register, searchable extension directory, call log, PBX CDR CSV import & daily call stats, faults | Done |
+| SSR: camera wall (snapshot / MJPEG / HLS), manually invoked HTTP health checks + offline fault tasks, camera register, searchable extension directory, call log, PBX CDR CSV import & daily call stats, faults | Partial: no automatic health polling |
 | Technical: 20-second cross-department fault tickets (QR asset scan, SLA timers/escalation, live status, 1–5 requester rating with low-rating auto-reopen), preventive maintenance schedules | Done |
 | Supply & Store: item master, cross-dept indent → approval → issue, GRN & running stock ledger, low-stock reorder alerts, physical stock-take variance approval | Done |
-| Vehicular & Fleet: vehicle registry, document expiry & km service alerts, driver phone GPS / optional Traccar sync, trail replay, geofence alerts, trips & fuel, maintenance | Done |
+| Vehicular & Fleet: vehicle registry, document expiry & km service alerts, driver phone GPS; manually invoked, environment-configured Traccar sync, trail replay, geofence alerts, trips & fuel, maintenance | Partial: no Traccar admin setup or scheduled polling |
 | Security: visitors with host approval, gate pass and gate check-in/out | Done |
 | Security: ordered QR patrol checkpoints, missed-checkpoint alerts and supervisor resolution | Done |
 | Security: shift handover (acknowledged), incidents (auto-task), panic broadcast, vehicle/material gate log, keys & equipment register | Done |
@@ -105,7 +141,7 @@ The root `index.js` exports the Express app for Vercel. Use a separate staging S
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
-Biometric attendance hardware integration; Asterisk/FreePBX AMI live call status; Word-like / Excel-like editors (OnlyOffice / Univer integration), WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests. Secure file/photo uploads for custom fields are not enabled. Phase F1 intentionally uses browser-generated PDFs rather than rich document editing; Vercel deployments need server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before enabling private PDF storage.
+Biometric attendance hardware integration; automatic/scheduled SSR camera health polling (checks are manually invoked); Traccar admin configuration and scheduled polling (sync is manually invoked and environment-configured); Asterisk/FreePBX AMI live call status; Word-like / Excel-like editors (OnlyOffice / Univer integration), WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests. Secure file/photo uploads for custom fields are not enabled. Phase F1 intentionally uses browser-generated PDFs rather than rich document editing; Vercel deployments need server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before enabling private PDF storage.
 
 ## Structure
 

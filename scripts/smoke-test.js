@@ -1147,6 +1147,9 @@ const ok = (name) => console.log('  PASS', name);
     }, 'acct1')).status, 409);
     ok('Accounts double-entry, authorization, maker-checker, posted-only trial balance, reversals, payroll absences/adjustments and closed periods');
 
+    await require('./route-coverage.test').run({ api, tokens, db, balancedLines });
+    require('./shutdown.test').run();
+
     console.log('\nALL TESTS PASSED');
     sock.close();
   } catch (e) { console.error('\nFAILED:', e.message); process.exitCode = 1; }

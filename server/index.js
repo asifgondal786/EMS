@@ -109,5 +109,29 @@ async function start(port = process.env.PORT || 3000) {
   }));
 }
 
-if (require.main === module) start();
-module.exports = { app, start };
+function installStandaloneShutdown(server) {
+  let shuttingDown = false;
+  const shutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const forceExit = setTimeout(() => process.exit(1), 10_000);
+    console.log(`Received ${signal}; shutting down.`);
+    let failed = false;
+    const reportFailure = (stage, error) => {
+      failed = true;
+      console.error(`Shutdown ${stage} failed`, { name: error && error.name ? error.name : 'Error' });
+    };
+    try { await realtime.close(server); } catch (error) { reportFailure('network', error); }
+    try { require('./routes/custom-v2/shared').stopRuleScheduler(); } catch (error) { reportFailure('rules timer', error); }
+    try { require('./employee-expiry').stopEmployeeExpiryScheduler(); } catch (error) { reportFailure('expiry timer', error); }
+    try { await db.close(); } catch (error) { reportFailure('database', error); }
+    clearTimeout(forceExit);
+    process.exit(failed ? 1 : 0);
+  };
+  process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
+  process.on('SIGINT', () => { void shutdown('SIGINT'); });
+  return shutdown;
+}
+
+if (require.main === module) start().then(installStandaloneShutdown);
+module.exports = { app, start, installStandaloneShutdown };

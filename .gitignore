@@ -1,6 +1,14 @@
 node_modules/
 data/*.db*
 data/backups/
+backups/
+pg-backups/
+postgres-backups/
+database-backups/
+EMS-Postgres-Backups/
+*.dump
+*.dump.gz
+*.sql.gz
 .env
 uploads/
 

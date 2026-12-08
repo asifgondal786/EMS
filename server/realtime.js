@@ -39,6 +39,30 @@ function init(httpServer) {
   return io;
 }
 
+function close(httpServer) {
+  const current = io;
+  if (!current) return Promise.resolve();
+  io = null;
+  online.clear();
+
+  const acceptingServer = httpServer || current.httpServer;
+  const stopAccepting = acceptingServer && acceptingServer.listening
+    ? new Promise((resolve, reject) => {
+      acceptingServer.close((error) => {
+        if (error && error.code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
+        else resolve();
+      });
+    })
+    : Promise.resolve();
+  const closeSockets = new Promise((resolve, reject) => {
+    current.close((error) => {
+      if (error && error.code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
+      else resolve();
+    });
+  });
+  return Promise.all([stopAccepting, closeSockets]).then(() => undefined);
+}
+
 const emitDept = (deptId, event, payload) => { if (io && deptId) io.to('dept:' + deptId).emit(event, payload); };
 const emitUser = (userId, event, payload) => { if (io && userId) io.to('user:' + userId).emit(event, payload); };
 async function emitTaskUpdate(deptId, task) {
@@ -59,4 +83,4 @@ const emitOrg = (event, payload) => { if (io) io.to('org').emit(event, payload);
 const isOnline = (userId) => online.has(userId);
 const disconnectUser = (userId) => { if (io) io.in('user:' + userId).disconnectSockets(true); };
 
-module.exports = { init, emitDept, emitUser, emitTaskUpdate, emitOrg, isOnline, disconnectUser };
+module.exports = { init, close, emitDept, emitUser, emitTaskUpdate, emitOrg, isOnline, disconnectUser };

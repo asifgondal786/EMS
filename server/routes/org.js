@@ -3,7 +3,7 @@ const asyncRouter = require('../async-router');
 const bcrypt = require('bcryptjs');
 const { db, now, audit } = require('../db');
 const {
-  auth, requireRole, seesAllDepts, canAccessDept, canConfigureDept, isManager,
+  auth, requireRole, seesAllDepts, canAccessDept, canManageDept, canConfigureDept, isManager,
   newSession, rotateRefreshToken, revokeRefreshToken, revokeUserSessions,
   readRefreshCookie, setRefreshCookie, clearRefreshCookie,
 } = require('../auth');

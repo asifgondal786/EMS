@@ -162,5 +162,8 @@ const expiryScheduler = setInterval(() => {
   runEmployeeExpiryAlerts().catch((error) => console.error('Employee expiry alert scheduler failed:', error));
 }, 6 * 60 * 60 * 1000);
 if (typeof expiryScheduler.unref === 'function') expiryScheduler.unref();
+function stopEmployeeExpiryScheduler() {
+  clearInterval(expiryScheduler);
+}
 
-module.exports = { getDepartmentExpiryRows, getDepartmentExpiryBadges, runEmployeeExpiryAlerts, expiryThresholds, daysUntilExpiry };
+module.exports = { getDepartmentExpiryRows, getDepartmentExpiryBadges, runEmployeeExpiryAlerts, expiryThresholds, daysUntilExpiry, stopEmployeeExpiryScheduler };
