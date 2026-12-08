@@ -308,6 +308,57 @@ async function saveScreenshot(page, name) {
       await window.ecmsOffline.remove(idempotencyKey);
     });
     console.log('  PASS IndexedDB chat cache, ordered outbox persistence and logout cache clearing');
+    const logoutAuditUserId = await page.evaluate(async () => {
+      const user = await (await fetch('/api/me', {
+        headers: { Authorization: `Bearer ${sessionStorage.getItem('ecmsToken')}` },
+      })).json();
+      const userId = Number(user.id);
+      const channelId = 987654;
+      await window.ecmsOffline.add({
+        idempotencyKey: 'browser-offline-chat-confirm-logout',
+        userId, channelId, method: 'POST', url: `/channels/${channelId}/messages`,
+        body: { kind: 'discussion', body: 'logout confirmation check' },
+        createdAt: new Date().toISOString(), status: 'pending',
+      });
+      await window.ecmsOffline.add({
+        idempotencyKey: 'browser-offline-chat-other-user',
+        userId: userId + 1000000, channelId, method: 'POST', url: `/channels/${channelId}/messages`,
+        body: { kind: 'discussion', body: 'other user isolation check' },
+        createdAt: new Date().toISOString(), status: 'pending',
+      });
+      await window.ecmsOffline.putChatChannels(userId, [{ id: channelId, name: 'Logout test board' }]);
+      await window.ecmsOffline.putChatMessages(userId, channelId, [{
+        id: 22, kind: 'discussion', body: 'logout cache check', created_at: new Date().toISOString(),
+      }]);
+      return userId;
+    });
+    await page.locator('#logout').click();
+    await page.locator('.modal-bg').waitFor();
+    const logoutPrompt = await page.evaluate(() => ({
+      text: document.querySelector('.modal-bg').innerText,
+      focusedId: document.activeElement.id,
+    }));
+    if (!logoutPrompt.text.includes('1 unsent message') || logoutPrompt.focusedId !== 'logout-cancel') {
+      throw new Error(`Logout confirmation did not show the unsent count with Cancel focused: ${JSON.stringify(logoutPrompt)}`);
+    }
+    await page.locator('#logout-cancel').click();
+    if (!await page.locator('#logout').count()) throw new Error('Canceling queued logout ended the session');
+    await page.locator('#logout').click();
+    await page.locator('#logout-discard').waitFor();
+    await page.locator('#logout-discard').click();
+    await page.locator('#lf').waitFor({ timeout: 10000 });
+    const logoutCleanup = await page.evaluate(async (userId) => ({
+      userOutbox: await window.ecmsOffline.list(userId),
+      otherUserOutbox: await window.ecmsOffline.list(userId + 1000000),
+      userChannels: await window.ecmsOffline.getChatChannels(userId),
+      userMessages: await window.ecmsOffline.getChatMessages(userId, 987654),
+    }), logoutAuditUserId);
+    if (logoutCleanup.userOutbox.length || logoutCleanup.userChannels !== null
+      || logoutCleanup.userMessages !== null || logoutCleanup.otherUserOutbox.length !== 1) {
+      throw new Error(`Confirmed logout did not clear only the current user's offline data: ${JSON.stringify(logoutCleanup)}`);
+    }
+    await page.evaluate(async (userId) => window.ecmsOffline.remove('browser-offline-chat-other-user'), logoutAuditUserId);
+    console.log('  PASS explicit logout warns with count, focuses Cancel, preserves on cancel, and clears only the confirmed user');
     await context.close();
   } finally {
     if (browser) await browser.close();

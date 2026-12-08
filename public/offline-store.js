@@ -154,6 +154,24 @@ if (typeof window !== 'undefined') {
       const keys = entries.filter((entry) => entry.userId === Number(userId)).map((entry) => entry.key);
       if (keys.length) await run(CHAT_CACHE, 'readwrite', (store) => keys.forEach((key) => store.delete(key)));
     }
+    function clearUserData(userId) {
+      return open().then((db) => new Promise((resolve, reject) => {
+        const tx = db.transaction([MUTATIONS, CHAT_CACHE], 'readwrite');
+        const mutations = tx.objectStore(MUTATIONS);
+        const cache = tx.objectStore(CHAT_CACHE);
+        const queued = mutations.getAll();
+        const cached = cache.getAll();
+        queued.onsuccess = () => queued.result
+          .filter((item) => item.userId === Number(userId))
+          .forEach((item) => mutations.delete(item.idempotencyKey));
+        cached.onsuccess = () => cached.result
+          .filter((item) => item.userId === Number(userId))
+          .forEach((item) => cache.delete(item.key));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('Offline data could not be cleared.'));
+        tx.onabort = () => reject(tx.error || new Error('Offline data clearing was interrupted.'));
+      }));
+    }
 
     window.ecmsOffline = {
       add,
@@ -170,6 +188,7 @@ if (typeof window !== 'undefined') {
       getChatMessages: (userId, channelId) => getChatCache(userId, 'messages', channelId),
       putChatMessages,
       clearChatCache,
+      clearUserData,
       orderMutations: orderOfflineMutations,
       reconcileMessages: reconcileChatMessages,
     };

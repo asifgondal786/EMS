@@ -47,6 +47,11 @@ Object.assign(I18N.en, {
   noDispatch: 'No dispatch entries yet.', noTemplates: 'No templates yet. A manager can create one.',
   description: 'Description', archive: 'Archive',
   reasonForReturn: 'Reason for return:',
+  logoutQueuedTitle: 'Pending chat updates',
+  logoutQueuedMessage: 'You have {messages} unsent message(s) and {other} other queued update(s). Logging out will discard them and this account’s cached chat on this device.',
+  logoutQueuedConfirm: 'Log out and discard',
+  playVoiceNote: 'Play voice note',
+  voiceOfflineReason: 'Audio is not cached, so voice notes cannot play offline.',
 });
 Object.assign(I18N.ur, {
   clerical: 'دستاویزات و ڈاک', documents: 'دستاویزات', templates: 'نمونے', dispatch: 'ڈائری / ڈاک',
@@ -81,6 +86,11 @@ Object.assign(I18N.ur, {
   noDispatch: 'ابھی ڈاک کا کوئی اندراج نہیں۔', noTemplates: 'ابھی کوئی نمونہ نہیں۔ منتظم بنا سکتا ہے۔',
   description: 'تفصیل', archive: 'غیر فعال کریں',
   reasonForReturn: 'واپسی کی وجہ:',
+  logoutQueuedTitle: 'چیٹ اپ ڈیٹس زیرِ التوا',
+  logoutQueuedMessage: 'آپ کے {messages} پیغامات اور {other} دیگر اپ ڈیٹس زیرِ التوا ہیں۔ لاگ آؤٹ کرنے سے یہ اور اس اکاؤنٹ کی محفوظ چیٹ اس ڈیوائس سے حذف ہو جائے گی۔',
+  logoutQueuedConfirm: 'حذف کر کے لاگ آؤٹ',
+  playVoiceNote: 'وائس نوٹ چلائیں',
+  voiceOfflineReason: 'آڈیو محفوظ نہیں، اس لیے آف لائن وائس نوٹ نہیں چل سکتا۔',
 });
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -142,10 +152,10 @@ async function api(method, url, body, options = {}) {
   catch (error) { const queued = await enqueue(); if (queued) return queued; throw error; }
   if (res.status === 401 && !['/auth/login', '/auth/refresh', '/auth/logout'].includes(url)) {
     try { await refreshAccessToken(); res = await request(); }
-    catch { logout(); const error = new Error('Session expired'); error.status = 401; throw error; }
+    catch { expireSession(); const error = new Error('Session expired'); error.status = 401; throw error; }
   }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && state.user) { logout(); const error = new Error('Session expired'); error.status = 401; throw error; }
+  if (res.status === 401 && state.user) { expireSession(); const error = new Error('Session expired'); error.status = 401; throw error; }
   if (!res.ok) {
     if (res.status >= 500) { const queued = await enqueue(); if (queued) return queued; }
     const error = new Error(data.error || 'Request failed'); error.status = res.status; throw error;
@@ -481,14 +491,64 @@ async function scanKioskId() {
   });
 }
 
-function logout() {
-  const userId = state.user && Number(state.user.id);
+function confirmDiscardOutbox(messageCount, otherCount) {
+  const message = t('logoutQueuedMessage')
+    .replace('{messages}', String(messageCount))
+    .replace('{other}', String(otherCount));
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (discard) => {
+      if (settled) return;
+      settled = true;
+      close();
+      resolve(discard);
+    };
+    const close = modal(t('logoutQueuedTitle'), `<p>${esc(message)}</p>
+      <div class="row end" style="margin-top:14px">
+        <button id="logout-cancel" class="btn sec" type="button" autofocus>${t('cancel')}</button>
+        <button id="logout-discard" class="btn red" type="button">${t('logoutQueuedConfirm')}</button>
+      </div>`);
+    const overlay = $$('.modal-bg').at(-1);
+    $('#logout-cancel', overlay).onclick = () => finish(false);
+    $('#logout-discard', overlay).onclick = () => finish(true);
+    $('.x', overlay).onclick = () => finish(false);
+    overlay.addEventListener('mousedown', (event) => {
+      if (event.target === overlay) finish(false);
+    }, true);
+    overlay.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') finish(false);
+    });
+    $('#logout-cancel', overlay).focus();
+  });
+}
+
+function endSession() {
   fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
   sessionStorage.removeItem('ecmsToken'); sessionStorage.removeItem(OFFLINE_SESSION_KEY);
   localStorage.removeItem('ecmsToken'); state.token = null; state.user = null; state.offlineMode = false;
-  if (userId) window.ecmsOffline.clearChatCache(userId).catch((error) => console.error('Could not clear cached chat data on logout:', error.message));
+  if (state.cleanup) { state.cleanup(); state.cleanup = null; }
+  state.onEvent = null;
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = null;
   if (state.socket) state.socket.close(); state.socket = null;
   loginScreen();
+}
+
+function expireSession() {
+  endSession();
+}
+
+async function logout() {
+  const userId = state.user && Number(state.user.id);
+  if (userId) {
+    const queued = await window.ecmsOffline.list(userId);
+    if (queued.length) {
+      const messageCount = queued.filter((item) => /\/(?:messages|voice-notes)$/.test(item.url)).length;
+      if (!await confirmDiscardOutbox(messageCount, queued.length - messageCount)) return;
+    }
+    await window.ecmsOffline.clearUserData(userId);
+  }
+  endSession();
 }
 
 function changePasswordModal() {
@@ -579,7 +639,7 @@ function emptyOrganizationScreen() {
        <button class="btn grow" style="margin-top:14px">Create department</button></form>`
     : '<p class="muted">No department has been set up yet. Ask your EMS owner to create the first department.</p>';
   $('#app').innerHTML = `<div class="login-wrap"><section class="login-card"><h1>Set up EMS</h1>${ownerForm}<button id="empty-logout" class="btn sec" style="margin-top:12px">${t('logout')}</button></section></div>`;
-  $('#empty-logout').onclick = logout;
+  $('#empty-logout').onclick = guard(logout);
   const form = $('#first-dept-form');
   if (form) form.onsubmit = guard(async (event) => {
     event.preventDefault();
@@ -623,7 +683,7 @@ function connectSocket() {
       if (state.socket !== socket) return;
       socket.auth = { token };
       socket.connect();
-    } catch { logout(); }
+    } catch { expireSession(); }
   });
   socket.on('disconnect', async (reason) => {
     if (reason !== 'io server disconnect' || state.socket !== socket) return;
@@ -632,7 +692,7 @@ function connectSocket() {
       if (state.socket !== socket) return;
       socket.auth = { token };
       socket.connect();
-    } catch { logout(); }
+    } catch { expireSession(); }
   });
   for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update', 'ticket:update', 'pm:update', 'ssr:health', 'ssr:calls', 'supply:update', 'vehicle:update', 'vehicle:geofence', 'presence']) {
     state.socket.on(ev, (p) => {
@@ -709,7 +769,7 @@ function layout() {
       ${allDepts() ? `<select id="deptsel" aria-label="Department">${state.depts.map((x) => `<option value="${x.id}" ${x.id === state.deptId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
       <span class="muted small">${esc(state.user.full_name)} · ${esc(state.user.role)}</span><button id="sync-status" class="sync-status" type="button" aria-live="polite"></button></div>
       <div id="panic-banner"></div><div id="view"></div></div></div>`;
-  $('#logout').onclick = logout;
+  $('#logout').onclick = guard(logout);
   $('#pwchange').onclick = changePasswordModal;
   $('#kiosk-pin').onclick = kioskPinModal;
   $('#langbtn').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); layout(); route(); };
@@ -725,6 +785,9 @@ function layout() {
 window.addEventListener('online', () => {
   if (state.offlineMode) resumeOnlineSession();
   else syncOfflineQueue();
+});
+window.addEventListener('offline', () => {
+  if (location.hash.startsWith('#/chat')) route();
 });
 
 function route() {
@@ -1277,8 +1340,17 @@ async function taskModal(id, reload) {
 
 // ===== Chat boards =====
 views.chat = async (root) => {
-  const channels = await chatChannelList();
-  let cur = channels.find((c) => Number(c.department_id) === Number(state.deptId)) || channels[0] || null;
+  let cancelled = false;
+  let channelLoad = 0;
+  const cleanup = () => { cancelled = true; channelLoad++; };
+  state.cleanup = cleanup;
+  let channels = await chatChannelList();
+  if (cancelled) return;
+  const channelStorageKey = `ecmsChatChannel:${Number(state.user.id)}`;
+  const savedChannelId = Number(sessionStorage.getItem(channelStorageKey));
+  let cur = channels.find((c) => Number(c.id) === savedChannelId)
+    || channels.find((c) => Number(c.department_id) === Number(state.deptId))
+    || channels[0] || null;
   let msgs = []; let channelItems = []; let kindFilter = '';
   let recorder = null; let voiceStream = null; let voiceChunks = [];
   const KIND_ICON = { discussion: '💬', task: '📌', query: '❓', notice: '📢', status: '📍', suggestion: '💡' };
@@ -1307,24 +1379,32 @@ views.chat = async (root) => {
     };
   }
   async function openChannel(ch) {
+    const requestId = ++channelLoad;
     cur = ch;
     if (!cur) { msgs = []; draw(false); return; }
-    const cachedMessages = await window.ecmsOffline.getChatMessages(state.user.id, cur.id);
+    const channelId = Number(ch.id);
+    sessionStorage.setItem(channelStorageKey, String(channelId));
+    const cachedMessages = await window.ecmsOffline.getChatMessages(state.user.id, channelId);
+    if (cancelled || requestId !== channelLoad) return;
     const cache = cachedMessages || [];
     let messages = cache;
     if (state.offlineMode || !navigator.onLine) messages = cache;
     else {
       try {
-        const url = `/channels/${cur.id}/messages${kindFilter ? '?kind=' + kindFilter : ''}`;
+        const url = `/channels/${channelId}/messages${kindFilter ? '?kind=' + kindFilter : ''}`;
         const latest = await api('GET', url);
-        messages = await window.ecmsOffline.putChatMessages(state.user.id, cur.id, latest);
+        if (cancelled || requestId !== channelLoad) return;
+        messages = await window.ecmsOffline.putChatMessages(state.user.id, channelId, latest);
       } catch (error) {
+        if (cancelled || requestId !== channelLoad) return;
         if (!isTransientApiError(error) || cachedMessages === null) throw error;
         messages = cache;
       }
     }
+    if (cancelled || requestId !== channelLoad) return;
     msgs = kindFilter ? messages.filter((message) => message.kind === kindFilter) : messages;
-    channelItems = await channelOutbox(cur.id);
+    channelItems = await channelOutbox(channelId);
+    if (cancelled || requestId !== channelLoad) return;
     const pendingAcks = new Set(channelItems.map((item) => {
       const match = String(item.url).match(/^\/messages\/(\d+)\/ack$/);
       return match ? Number(match[1]) : null;
@@ -1333,43 +1413,73 @@ views.chat = async (root) => {
       msgs.map((message) => pendingAcks.has(Number(message.id)) ? { ...message, acked: true, ack_pending: true } : message),
       channelItems.filter((item) => /\/(?:messages|voice-notes)$/.test(item.url)).map(localMessage),
     );
+    cur = channels.find((channel) => Number(channel.id) === channelId) || ch;
     const lastMessageId = msgs.reduce((maximum, message) => Math.max(maximum, Number(message.id) || 0), 0);
     if (state.user.role !== 'auditor' && lastMessageId > Number(cur.last_read_message_id || 0)) {
       cur.last_read_message_id = lastMessageId;
       cur.unread_count = 0;
       await window.ecmsOffline.putChatChannels(state.user.id, channels);
-      const result = await api('POST', `/channels/${cur.id}/read-cursor`, { last_read_message_id: lastMessageId }, { queueable: true, channelId: cur.id });
+      if (cancelled || requestId !== channelLoad) return;
+      const result = await api('POST', `/channels/${channelId}/read-cursor`, { last_read_message_id: lastMessageId }, { queueable: true, channelId });
+      if (cancelled || requestId !== channelLoad) return;
       if (!result.queued) {
         cur.last_read_message_id = Number(result.last_read_message_id);
         await window.ecmsOffline.putChatChannels(state.user.id, channels);
-      } else channelItems = await channelOutbox(cur.id);
+      } else channelItems = await channelOutbox(channelId);
     }
+    if (cancelled || requestId !== channelLoad) return;
     draw(true);
+  }
+  async function refreshChannelList() {
+    channels = await chatChannelList();
+    if (cancelled) return;
+    const selectedChannel = cur && channels.find((channel) => Number(channel.id) === Number(cur.id));
+    if (selectedChannel) cur = selectedChannel;
+    else {
+      cur = channels.find((channel) => Number(channel.department_id) === Number(state.deptId)) || channels[0] || null;
+      return openChannel(cur);
+    }
+    const list = $('.chlist', root);
+    if (list) {
+      list.innerHTML = channels.map(channelLinkHtml).join('');
+      bindChannelLinks(list);
+    }
+  }
+  function channelLinkHtml(channel) {
+    return `<a data-c="${channel.id}" class="${Number(channel.id) === Number(cur && cur.id) ? 'active' : ''}"># ${esc(channel.name)}${Number(channel.unread_count) ? ` <b class="pill">${Number(channel.unread_count)}</b>` : ''}<div class="small muted">${esc(channel.department_name || 'Whole organization')}</div></a>`;
+  }
+  function bindChannelLinks(container) {
+    $$('[data-c]', container).forEach((link) => {
+      link.onclick = guard(() => openChannel(channels.find((channel) => Number(channel.id) === Number(link.dataset.c))));
+    });
   }
   const mgrHere = () => cur && (cur.department_id ? (state.user.role === 'owner' || (isMgr() && Number(state.user.department_id) === Number(cur.department_id))) : ['owner', 'head'].includes(state.user.role));
   function msgHtml(m) {
     const mine = Number(m.user_id) === Number(state.user.id);
     const voice = /^voice-note:([0-9a-f-]{36})$/i.exec(m.body || '');
+    const voiceUnavailable = state.offlineMode || !navigator.onLine;
     const syncStatus = m.sync_status || (m.pending ? 'pending' : '');
     const syncControls = m.pending ? `<span class="small ${syncStatus === 'failed' ? 'sync-error' : 'muted'}"> · ${esc(statusLabel[syncStatus] || 'Pending')}${m.queue_error ? `: ${esc(m.queue_error)}` : ''}</span><button class="btn sm" data-retry="${esc(m.queue_key)}">Retry</button><button class="btn sec sm" data-discard="${esc(m.queue_key)}">Discard</button>` : syncStatus === 'sent' ? '<span class="small muted"> · Sent</span>' : '';
     return `<div class="msg k-${esc(m.kind)} ${mine ? 'mine' : ''} ${syncStatus === 'failed' ? 'sync-failed' : ''}" data-id="${esc(m.id)}">
       <div><span class="who">${esc(m.user_name)}</span><span class="when">${KIND_ICON[m.kind]} ${esc(m.kind)} · ${dt(m.created_at)}${syncControls}</span></div>
-      ${voice ? `<div>${m.pending ? '<span class="muted small">Voice note is stored on this device</span>' : state.offlineMode ? '<span class="muted small">Voice note unavailable offline</span>' : `<button class="btn sec sm" data-voice="${voice[1]}">▶ Play voice note</button>`}</div>` : `<div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>`}
+      ${voice ? `<div>${m.pending ? '<span class="muted small">Voice note is stored on this device</span>' : voiceUnavailable ? `<button class="btn sec sm" type="button" disabled title="${esc(t('voiceOfflineReason'))}">▶ ${esc(t('playVoiceNote'))}</button><span class="muted small">${esc(t('voiceOfflineReason'))}</span>` : `<button class="btn sec sm" data-voice="${voice[1]}">▶ ${esc(t('playVoiceNote'))}</button>`}</div>` : `<div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>`}
       ${m.task_id ? `<div class="small" style="margin-top:4px">📌 Task #${m.task_id}: <span class="pill ${m.task_status}">${STATUS[m.task_status] || ''}</span> ${m.task_progress ?? 0}%</div>` : ''}
       ${m.kind === 'notice' ? `<div class="row small" style="margin-top:4px"><span class="muted">👁 ${m.acks || 0} seen</span>${m.acked ? `<span class="muted">✓ ${m.ack_pending ? 'Acknowledgement queued' : 'You acknowledged'}</span>` : state.user.role === 'auditor' ? '' : `<button class="btn sm" data-ack="${m.id}">Got it ✓</button>`}${!state.offlineMode && (Number(m.user_id) === Number(state.user.id) || mgrHere()) ? `<button class="btn sec sm" data-who="${m.id}">Who?</button>` : ''}</div>` : ''}
       ${!state.offlineMode && !m.task_id && ['query', 'discussion', 'suggestion', 'status'].includes(m.kind) && isMgr() ? `<div class="row end"><button class="btn sec sm" data-totask="${m.id}">→ Make task</button></div>` : ''}</div>`;
   }
   function draw(scroll) {
+    if (cancelled) return;
     if (!cur) {
       root.innerHTML = `<div class="card">${state.offlineMode ? 'No cached chat boards are available in this tab.' : 'No chat boards are available.'}</div>`;
       return;
     }
+    const renderedChannelId = Number(cur.id);
     const taskOk = !state.offlineMode && cur.department_id ? mgrHere() : false;
     const auxiliaryQueue = channelItems.filter((item) => !/\/(?:messages|voice-notes)$/.test(item.url));
     const queueLabel = (item) => /\/ack$/.test(item.url) ? 'Notice acknowledgement'
       : /\/read-cursor$/.test(item.url) ? 'Read position update' : 'Chat update';
     root.innerHTML = `<div class="chat">
-      <div class="card chlist">${channels.map((c) => `<a data-c="${c.id}" class="${Number(c.id) === Number(cur.id) ? 'active' : ''}"># ${esc(c.name)}${Number(c.unread_count) ? ` <b class="pill">${Number(c.unread_count)}</b>` : ''}<div class="small muted">${esc(c.department_name || 'Whole organization')}</div></a>`).join('')}</div>
+      <div class="card chlist">${channels.map(channelLinkHtml).join('')}</div>
       <div class="chatbox"><div class="row" style="padding:8px 12px;border-bottom:1px solid var(--line)"><b class="grow"># ${esc(cur.name)}</b>
         <select id="kf" class="inline"><option value="">All messages</option>${['notice', 'task', 'query', 'suggestion', 'status', 'discussion'].map((k) => `<option value="${k}" ${k === kindFilter ? 'selected' : ''}>${KIND_ICON[k]} ${k}</option>`).join('')}</select></div>
         ${state.offlineMode ? '<div class="small muted" style="padding:8px 12px">Cached history is read-only. New text, voice notes, acknowledgements and read updates stay on this tab until authenticated sync returns.</div>' : ''}
@@ -1379,8 +1489,8 @@ views.chat = async (root) => {
           <div class="row"><select name="kind" class="inline"><option value="discussion">💬 Discussion</option><option value="query">❓ Query</option><option value="status">📍 Status update</option><option value="suggestion">💡 Suggestion</option>${!state.offlineMode && mgrHere() ? '<option value="notice">📢 Notice</option>' : ''}${taskOk ? '<option value="task">📌 Assign task</option>' : ''}</select>
           <select name="assignee_id" class="inline" id="asg" style="display:none">${state.users.filter((u) => u.department_id === cur.department_id).map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></div>
           <div class="row"><textarea name="body" dir="auto" class="grow" style="min-height:44px" placeholder="Type a message..." required></textarea><button class="btn sec" type="button" id="voice-note">🎙 Voice note</button><button class="btn" type="submit">Send</button></div></form>`}</div></div>`;
-    $$('[data-c]', root).forEach((a) => (a.onclick = guard(() => openChannel(channels.find((c) => Number(c.id) === Number(a.dataset.c))))));
-    $('#kf', root).onchange = guard((e) => { kindFilter = e.target.value; return openChannel(cur); });
+    bindChannelLinks(root);
+    $('#kf', root).onchange = guard((e) => { kindFilter = e.target.value; return openChannel(channels.find((channel) => Number(channel.id) === renderedChannelId)); });
     const form = $('#cf', root);
     if (form) {
       form.elements.kind.onchange = () => ($('#asg', root).style.display = form.elements.kind.value === 'task' ? '' : 'none');
@@ -1401,11 +1511,11 @@ views.chat = async (root) => {
           const mime = blob.type.split(';')[0];
           if (!['audio/webm', 'audio/mp4'].includes(mime)) { button.disabled = false; button.textContent = '🎙 Voice note'; throw new Error('This browser produced an unsupported audio format'); }
           const dataUrl = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Could not read the recording')); reader.readAsDataURL(blob); });
-          const response = await api('POST', `/channels/${cur.id}/voice-notes`, {
+          await api('POST', `/channels/${renderedChannelId}/voice-notes`, {
             mime, dataUrl, client_id: newClientId(), client_created_at: new Date().toISOString(),
-          }, { queueable: true });
+          }, { queueable: true, channelId: renderedChannelId });
           button.disabled = false; button.textContent = '🎙 Voice note';
-          await openChannel(cur);
+          if (Number(cur && cur.id) === renderedChannelId) await openChannel(cur);
         });
         recorder.start(); button.textContent = '⏹ Stop recording';
       });
@@ -1413,11 +1523,11 @@ views.chat = async (root) => {
         e.preventDefault();
         const payload = { kind: form.elements.kind.value, body: form.elements.body.value, client_id: newClientId(), client_created_at: new Date().toISOString() };
         if (payload.kind === 'task') payload.assignee_id = Number(form.elements.assignee_id.value);
-        await api('POST', `/channels/${cur.id}/messages`, payload, {
-          queueable: ['discussion', 'query', 'status', 'suggestion'].includes(payload.kind), channelId: cur.id,
+        await api('POST', `/channels/${renderedChannelId}/messages`, payload, {
+          queueable: ['discussion', 'query', 'status', 'suggestion'].includes(payload.kind), channelId: renderedChannelId,
         });
         form.elements.body.value = '';
-        await openChannel(cur);
+        if (Number(cur && cur.id) === renderedChannelId) await openChannel(cur);
       });
     }
     const box = $('#msgs', root); if (scroll) box.scrollTop = box.scrollHeight;
@@ -1427,36 +1537,45 @@ views.chat = async (root) => {
       if (retry) {
         await window.ecmsOffline.update(retry.dataset.retry, { status: 'pending', error: null });
         await syncOfflineQueue(true);
-        return openChannel(cur);
+        if (Number(cur && cur.id) === renderedChannelId) return openChannel(cur);
+        return;
       }
       if (discard) {
         await window.ecmsOffline.remove(discard.dataset.discard);
         await refreshOfflineIndicator();
-        return openChannel(cur);
+        if (Number(cur && cur.id) === renderedChannelId) return openChannel(cur);
+        return;
       }
       if (voice) {
-        const response = await fetch(`/api/channels/${cur.id}/voice-notes/${voice.dataset.voice}`, { headers: { Authorization: `Bearer ${state.token}` } });
+        const response = await fetch(`/api/channels/${renderedChannelId}/voice-notes/${voice.dataset.voice}`, { headers: { Authorization: `Bearer ${state.token}` } });
         if (!response.ok) throw new Error('Could not load voice note');
         const url = URL.createObjectURL(await response.blob()); const audio = document.createElement('audio'); audio.controls = true; audio.autoplay = true; audio.src = url;
         audio.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true }); voice.replaceWith(audio); return;
       }
       if (ack) {
-        await api('POST', `/messages/${ack.dataset.ack}/ack`, {}, { queueable: true, channelId: cur.id });
-        return openChannel(cur);
+        await api('POST', `/messages/${ack.dataset.ack}/ack`, {}, { queueable: true, channelId: renderedChannelId });
+        if (Number(cur && cur.id) === renderedChannelId) return openChannel(cur);
+        return;
       }
       if (who) { const r = await api('GET', `/messages/${who.dataset.who}/acks`); modal('Notice acknowledgements', `<h3>✓ Seen (${r.seen.length})</h3>${r.seen.map((u) => esc(u.full_name)).join(', ') || '-'}<h3>⏳ Pending (${r.pending.length})</h3>${r.pending.map((u) => esc(u.full_name)).join(', ') || '-'}`); }
       if (tt) {
         const dep = cur.department_id || state.deptId;
         const emps = state.users.filter((u) => u.department_id === dep && u.role !== 'auditor');
         modal('Make this a task', `<label>Assign to</label><select id="who">${emps.map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select><label>Priority</label><select id="pri"><option>normal</option><option>urgent</option><option>high</option><option>low</option></select><div class="row end" style="margin-top:14px"><button class="btn" id="go">Create task</button></div>`, (b, close) => {
-          $('#go', b).onclick = guard(async () => { await api('POST', `/messages/${tt.dataset.totask}/to-task`, { assignee_id: Number($('#who', b).value), priority: $('#pri', b).value }); close(); toast('Task created'); openChannel(cur); });
+          $('#go', b).onclick = guard(async () => { await api('POST', `/messages/${tt.dataset.totask}/to-task`, { assignee_id: Number($('#who', b).value), priority: $('#pri', b).value }); close(); toast('Task created'); if (Number(cur && cur.id) === renderedChannelId) openChannel(cur); });
         });
       }
     });
   }
-  state.onEvent = (ev, p) => {
-    if (ev === 'message:new' && (!p.channel_id || p.channel_id === cur.id)) guard(() => openChannel(cur))();
-    if (ev === 'notice:ack') guard(() => openChannel(cur))();
+  state.onEvent = (ev, p = {}) => {
+    if (ev === 'message:new') guard(async () => {
+      await refreshChannelList();
+      if (!p.channel_id || Number(p.channel_id) === Number(cur && cur.id)) await openChannel(cur);
+    })();
+    if (ev === 'notice:ack') guard(async () => {
+      await refreshChannelList();
+      await openChannel(cur);
+    })();
     if (ev === 'task:update') guard(() => openChannel(cur))();
   };
   await openChannel(cur);
