@@ -26,7 +26,11 @@ Copy `.env.example` to `.env`; the server loads it on startup. `.env` is ignored
 
 ## Supabase PostgreSQL
 
-The initial Postgres schema is in `supabase/schema.sql`. Set the transaction-pooler URI in server-only `DATABASE_URL`, or enter its host, port, database, and user in the `SUPABASE_URI_*` fields with `SUPABASE_DATABASE_PW` in `.env`. Download the Supabase root certificate from Database Settings → SSL Configuration and save it as `supabase/prod-ca-2021.crt` (or set `PGSSL_CA_FILE`); EMS verifies TLS certificates and hostnames. Never expose connection credentials to browser code or commit them. Run `npm run db:migrate:supabase` once on the confirmed-empty project. Then set `EMS_OWNER_USERNAME`, `EMS_OWNER_NAME`, and a 12+ character `EMS_OWNER_PASSWORD` in `.env` and run `npm run provision:owner`. EMS refuses to create demo users on Supabase.
+`supabase/schema.sql` is the full schema for a brand-new, empty Supabase project. `npm run db:migrate:supabase` applies that initial schema only and refuses to run when `public` already has tables; it is not an incremental migration runner. Apply subsequent files in `supabase/migrations/` manually in the Supabase SQL Editor, in filename order.
+
+For Supabase, `public.schema_migrations` is informational; only the local SQLite runner in `server/migrate.js` uses it to decide which migrations to run. The expiry-alert migration `20261207130000_employee_expiry_alerts.sql` does not insert a marker; the `employee-expiry-alerts` row was added manually to both databases. Never put staging credentials in `.env`; use a separate untracked file or a shell-session variable instead.
+
+Set the transaction-pooler URI in server-only `DATABASE_URL`, or enter its host, port, database, and user in the `SUPABASE_URI_*` fields with `SUPABASE_DATABASE_PW`. Download the Supabase root certificate from Database Settings → SSL Configuration and save it as `supabase/prod-ca-2021.crt` (or set `PGSSL_CA_FILE`); EMS verifies TLS certificates and hostnames. Never expose connection credentials to browser code or commit them. Then set `EMS_OWNER_USERNAME`, `EMS_OWNER_NAME`, and a 12+ character `EMS_OWNER_PASSWORD` for `npm run provision:owner`. EMS refuses to create demo users on Supabase.
 
 ## Security hardening
 
@@ -81,7 +85,7 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
-Biometric attendance hardware integration; Asterisk/FreePBX AMI live call status; Word-like / Excel-like editors (OnlyOffice / Univer integration), WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests. Secure file/photo uploads for custom fields are not enabled. Phase F1 intentionally uses browser-generated PDFs rather than rich document editing; Vercel deployments need server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before enabling private PDF storage. The custom-fields v2 PostgreSQL migration is in the repository but has not been applied to Supabase; apply it before enabling v2 on PostgreSQL.
+Biometric attendance hardware integration; Asterisk/FreePBX AMI live call status; Word-like / Excel-like editors (OnlyOffice / Univer integration), WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests. Secure file/photo uploads for custom fields are not enabled. Phase F1 intentionally uses browser-generated PDFs rather than rich document editing; Vercel deployments need server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before enabling private PDF storage.
 
 ## Structure
 

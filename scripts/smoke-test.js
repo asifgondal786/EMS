@@ -892,7 +892,21 @@ const ok = (name) => console.log('  PASS', name);
     const versionDir = path.join(privateDocumentDir, String(clericalDept.id), String(clericalDocId), '2');
     const [storedPdfName] = await fs.promises.readdir(versionDir);
     await fs.promises.appendFile(path.join(versionDir, storedPdfName), 'tampered');
-    assert.equal((await api('GET', `/api/clerical/documents/${clericalDocId}/pdf`, null, 'clerk1')).status, 500);
+    const originalConsoleError = console.error;
+    let pdfIntegrityErrorLogCount = 0;
+    console.error = (...args) => {
+      if (args[0] === 'Unhandled server error' && args[1]?.path === `/api/clerical/documents/${clericalDocId}/pdf`) {
+        pdfIntegrityErrorLogCount += 1;
+        return;
+      }
+      originalConsoleError(...args);
+    };
+    try {
+      assert.equal((await api('GET', `/api/clerical/documents/${clericalDocId}/pdf`, null, 'clerk1')).status, 500);
+    } finally {
+      console.error = originalConsoleError;
+    }
+    assert.equal(pdfIntegrityErrorLogCount, 1, 'Expected exactly one PDF integrity error log');
     const clericalDetail = await api('GET', `/api/clerical/documents/${clericalDocId}`, null, 'cler.head');
     assert(clericalDetail.data.events.some((event) => event.event_type === 'issued'));
     ok('Clerical templates, role/dept access, PDF validation and integrity, versioned review/return/issue locking');
