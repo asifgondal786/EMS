@@ -18,6 +18,8 @@ function testFileBackedMigrationBackup() {
       CREATE TABLE users (id INTEGER PRIMARY KEY, trade_id INTEGER, created_at TEXT);
       CREATE TABLE trades (id INTEGER PRIMARY KEY, department_id INTEGER, name TEXT);
       CREATE TABLE record_types (id INTEGER PRIMARY KEY, department_id INTEGER);
+      CREATE TABLE channels (id INTEGER PRIMARY KEY, department_id INTEGER);
+      CREATE TABLE messages (id INTEGER PRIMARY KEY, channel_id INTEGER, user_id INTEGER, created_at TEXT);
       CREATE TABLE field_defs (
         id INTEGER PRIMARY KEY, department_id INTEGER, scope TEXT, record_type_id INTEGER,
         key TEXT, label TEXT, type TEXT, options TEXT, required INTEGER, sort INTEGER
@@ -41,7 +43,7 @@ function testFileBackedMigrationBackup() {
     }
     assert.equal(db.prepare('SELECT data FROM records WHERE id=1').get().data, '{"legacy":"preserved"}');
     assert(db.pragma('table_info(field_defs)').some((column) => column.name === 'formula'));
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 9);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 10);
   } finally {
     db.close();
     fs.rmSync(directory, { recursive: true, force: true });

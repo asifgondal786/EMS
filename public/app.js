@@ -5,8 +5,10 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, pollTimer: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null };
+const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, pollTimer: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null, offlineMode: false };
 let refreshInFlight = null;
+let sessionResumeInFlight = null;
+const OFFLINE_SESSION_KEY = 'ecmsOfflineSession';
 
 const I18N = {
   en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', tickets: 'Fault Tickets', supply: 'Supply & Indents', fleet: 'Fleet & GPS', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', secops: 'Security Ops', handover: 'Shift handover', incidents: 'Incidents', panic: 'Panic alert', gateLog: 'Vehicle & material', equipment: 'Keys & equipment', clockIn: 'Clock in', clockOut: 'Clock out', clockQr: 'QR', clockGps: 'GPS', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
@@ -118,7 +120,13 @@ async function api(method, url, body, options = {}) {
   const idempotencyKey = options.idempotencyKey || (queueable ? newMutationId() : null);
   const enqueue = async () => {
     if (!queueable || options.replay || !state.user) return null;
-    await window.ecmsOffline.add({ idempotencyKey, userId: Number(state.user.id), method, url, body: body || {}, createdAt: new Date().toISOString(), status: 'pending' });
+    const channelMatch = String(url).match(/^\/channels\/(\d+)\//);
+    await window.ecmsOffline.add({
+      idempotencyKey, userId: Number(state.user.id), method, url, body: body || {},
+      channelId: Number(options.channelId) || (channelMatch ? Number(channelMatch[1]) : null),
+      clientId: body && body.client_id || null,
+      createdAt: new Date().toISOString(), status: 'pending',
+    });
     await refreshOfflineIndicator();
     toast(state.lang === 'ur' ? 'آف لائن: اپ ڈیٹ محفوظ ہے، کنکشن بحال ہونے پر بھیج دی جائے گی۔' : 'Offline: update saved and will sync when connected.');
     return { queued: true, idempotencyKey };
@@ -138,13 +146,29 @@ async function api(method, url, body, options = {}) {
   }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.user) { logout(); const error = new Error('Session expired'); error.status = 401; throw error; }
-  if (!res.ok) { const error = new Error(data.error || 'Request failed'); error.status = res.status; throw error; }
+  if (!res.ok) {
+    if (res.status >= 500) { const queued = await enqueue(); if (queued) return queued; }
+    const error = new Error(data.error || 'Request failed'); error.status = res.status; throw error;
+  }
   return data;
 }
 function newMutationId() {
   if (globalThis.crypto && crypto.randomUUID) return crypto.randomUUID();
-  const bytes = new Uint8Array(24); crypto.getRandomValues(bytes);
-  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  if (globalThis.crypto && crypto.getRandomValues) {
+    const bytes = new Uint8Array(24); crypto.getRandomValues(bytes);
+    return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+function newClientId() {
+  if (globalThis.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (globalThis.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 let offlineSyncInFlight = false;
 async function refreshOfflineIndicator() {
@@ -152,7 +176,7 @@ async function refreshOfflineIndicator() {
   if (!el || !state.user) return;
   let count = 0;
   try { count = (await window.ecmsOffline.list(state.user.id)).length; } catch {}
-  const offline = !navigator.onLine;
+  const offline = !navigator.onLine || state.offlineMode;
   el.classList.toggle('offline', offline); el.classList.toggle('pending', count > 0);
   el.textContent = state.lang === 'ur'
     ? (offline ? 'آف لائن · ' + count + ' زیرِ التوا' : count ? count + ' زیرِ التوا' : 'آن لائن')
@@ -161,24 +185,151 @@ async function refreshOfflineIndicator() {
 }
 async function syncOfflineQueue(retryBlocked = false) {
   if (offlineSyncInFlight || !navigator.onLine || !state.user || !state.token) return;
+  if (state.offlineMode) {
+    await resumeOnlineSession(false);
+    if (state.offlineMode || !state.user || !state.token) return;
+  }
   offlineSyncInFlight = true; let synced = 0;
+  const blockedChannels = new Set();
   try {
     for (const item of await window.ecmsOffline.list(state.user.id)) {
-      if (item.status === 'blocked' && !retryBlocked) continue;
+      if (item.channelId && blockedChannels.has(item.channelId)) continue;
+      if (['failed', 'blocked'].includes(item.status) && !retryBlocked) {
+        if (item.channelId) blockedChannels.add(item.channelId);
+        continue;
+      }
+      await window.ecmsOffline.update(item.idempotencyKey, { status: 'sending', error: null });
       try {
-        await api(item.method, item.url, item.body, { queueable: true, idempotencyKey: item.idempotencyKey, replay: true });
+        const response = await api(item.method, item.url, item.body, { queueable: true, idempotencyKey: item.idempotencyKey, replay: true });
+        if (item.clientId && response && response.id) {
+          await cacheChatResponse(item.userId, item.channelId, { ...response, sync_status: 'sent' });
+        }
+        await window.ecmsOffline.update(item.idempotencyKey, { status: 'sent', serverId: response && response.id || null });
         await window.ecmsOffline.remove(item.idempotencyKey); synced++;
       } catch (error) {
         if (error.status && error.status >= 400 && error.status < 500 && error.status !== 401) {
-          await window.ecmsOffline.update(item.idempotencyKey, { status: 'blocked', error: error.message });
+          await window.ecmsOffline.update(item.idempotencyKey, { status: 'failed', error: error.message });
+          if (item.channelId) blockedChannels.add(item.channelId);
           toast('A queued update needs attention: ' + error.message, true); continue;
         }
+        await window.ecmsOffline.update(item.idempotencyKey, { status: 'pending', error: error.message });
+        if (item.channelId) blockedChannels.add(item.channelId);
         break;
       }
     }
   } finally { offlineSyncInFlight = false; await refreshOfflineIndicator(); }
-  if (synced && state.user && location.hash) route();
+  if (state.user && !state.offlineMode) {
+    try { await backfillCachedChatChannels(); }
+    catch (error) { toast('Messages are queued, but chat history could not be refreshed: ' + error.message, true); }
+  }
+  if ((synced || location.hash === '#/chat') && state.user) route();
 }
+
+function saveOfflineSession() {
+  if (!state.user) return;
+  const snapshot = {
+    user: {
+      id: Number(state.user.id), full_name: state.user.full_name,
+      role: state.user.role, department_id: state.user.department_id,
+    },
+    depts: state.depts.map((department) => ({
+      id: Number(department.id), code: department.code, name: department.name, name_ur: department.name_ur, icon: department.icon,
+    })),
+    deptId: state.deptId,
+    savedAt: new Date().toISOString(),
+  };
+  sessionStorage.setItem(OFFLINE_SESSION_KEY, JSON.stringify(snapshot));
+}
+
+function restoreOfflineSession() {
+  if (!state.token) return false;
+  let snapshot;
+  try { snapshot = JSON.parse(sessionStorage.getItem(OFFLINE_SESSION_KEY) || 'null'); }
+  catch { return false; }
+  if (!snapshot || !snapshot.user || !Number.isSafeInteger(Number(snapshot.user.id)) || !Array.isArray(snapshot.depts)) return false;
+  state.user = snapshot.user;
+  state.depts = snapshot.depts;
+  state.deptId = Number(snapshot.deptId) || Number(state.user.department_id) || (state.depts[0] && Number(state.depts[0].id)) || null;
+  state.users = [];
+  state.config = { recordTypes: [] };
+  state.offlineMode = true;
+  if (!location.hash || !location.hash.startsWith('#/chat')) location.hash = '#/chat';
+  layout();
+  route();
+  refreshOfflineIndicator();
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = setInterval(() => { if (navigator.onLine) resumeOnlineSession(); }, 10000);
+  return true;
+}
+
+async function resumeOnlineSession(syncQueue = true) {
+  if (!state.offlineMode || !navigator.onLine || sessionResumeInFlight) return;
+  sessionResumeInFlight = (async () => {
+    try {
+      state.user = await api('GET', '/me');
+      if (state.user.must_change_password) { state.offlineMode = false; return forcedPasswordScreen(); }
+      state.depts = await api('GET', '/departments');
+      state.deptId = state.user.department_id || (state.depts[0] && state.depts[0].id);
+      await loadConfig();
+      state.offlineMode = false;
+      saveOfflineSession();
+      connectSocket();
+      layout();
+      if (syncQueue) await syncOfflineQueue();
+      else route();
+    } catch (error) {
+      console.error('Could not resume the authenticated offline chat session:', error.message);
+    }
+  })().finally(() => { sessionResumeInFlight = null; });
+  return sessionResumeInFlight;
+}
+
+async function cacheChatResponse(userId, channelId, message) {
+  if (!Number(userId) || !Number(channelId) || !message || message.id === undefined) return;
+  const cached = await window.ecmsOffline.getChatMessages(userId, channelId) || [];
+  await window.ecmsOffline.putChatMessages(userId, channelId, [...cached, message]);
+}
+
+function isTransientApiError(error) {
+  return !navigator.onLine || !error.status || error.status >= 500;
+}
+
+async function chatChannelList() {
+  const cached = await window.ecmsOffline.getChatChannels(state.user.id);
+  if (state.offlineMode || !navigator.onLine) return cached || [];
+  try {
+    const channels = await api('GET', '/channels');
+    await window.ecmsOffline.putChatChannels(state.user.id, channels);
+    return channels;
+  } catch (error) {
+    if (isTransientApiError(error) && cached !== null) return cached;
+    throw error;
+  }
+}
+
+async function backfillCachedChatChannels() {
+  if (!state.user || !navigator.onLine || state.offlineMode) return;
+  const channels = await api('GET', '/channels');
+  await window.ecmsOffline.putChatChannels(state.user.id, channels);
+  for (const channel of channels) {
+    let cached = await window.ecmsOffline.getChatMessages(state.user.id, channel.id) || [];
+    if (!cached.length) {
+      const latest = await api('GET', `/channels/${channel.id}/messages`);
+      await window.ecmsOffline.putChatMessages(state.user.id, channel.id, latest);
+      continue;
+    }
+    let cursor = cached.reduce((maximum, message) => Math.max(maximum, Number(message.id) || 0), 0);
+    while (cursor > 0) {
+      const page = await api('GET', `/channels/${channel.id}/messages?after=${cursor}&limit=100`);
+      if (!page.rows.length) break;
+      cached = await window.ecmsOffline.putChatMessages(state.user.id, channel.id, page.rows);
+      const next = Number(page.next_cursor);
+      if (!page.has_more || !Number.isSafeInteger(next) || next <= cursor) break;
+      cursor = next;
+    }
+  }
+}
+
 function toast(msg, err) {
   const el = document.createElement('div'); el.className = 'toast' + (err ? ' err' : ''); el.textContent = msg;
   $('#toasts').appendChild(el); setTimeout(() => el.remove(), 4500);
@@ -331,8 +482,11 @@ async function scanKioskId() {
 }
 
 function logout() {
+  const userId = state.user && Number(state.user.id);
   fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
-  sessionStorage.removeItem('ecmsToken'); localStorage.removeItem('ecmsToken'); state.token = null; state.user = null;
+  sessionStorage.removeItem('ecmsToken'); sessionStorage.removeItem(OFFLINE_SESSION_KEY);
+  localStorage.removeItem('ecmsToken'); state.token = null; state.user = null; state.offlineMode = false;
+  if (userId) window.ecmsOffline.clearChatCache(userId).catch((error) => console.error('Could not clear cached chat data on logout:', error.message));
   if (state.socket) state.socket.close(); state.socket = null;
   loginScreen();
 }
@@ -389,16 +543,25 @@ function forcedPasswordScreen() {
 
 async function boot() {
   if (!state.token) {
-    try { await refreshAccessToken(); } catch { return loginScreen(); }
+    try { await refreshAccessToken(); } catch { return restoreOfflineSession() || loginScreen(); }
   }
   try {
     state.user = await api('GET', '/me');
     if (state.user.must_change_password) return forcedPasswordScreen();
     state.depts = await api('GET', '/departments');
-  } catch { return loginScreen(); }
+  } catch (error) {
+    if ((!error.status || error.status >= 500) && restoreOfflineSession()) return;
+    return loginScreen();
+  }
   state.deptId = state.user.department_id || (state.depts[0] && state.depts[0].id);
   if (!state.deptId) { emptyOrganizationScreen(); return; }
-  await loadConfig();
+  try { await loadConfig(); }
+  catch (error) {
+    if ((!error.status || error.status >= 500) && restoreOfflineSession()) return;
+    throw error;
+  }
+  state.offlineMode = false;
+  saveOfflineSession();
   connectSocket();
   layout();
   route();
@@ -559,11 +722,17 @@ function layout() {
   $('#sync-status').onclick = () => syncOfflineQueue(true);
 }
 
+window.addEventListener('online', () => {
+  if (state.offlineMode) resumeOnlineSession();
+  else syncOfflineQueue();
+});
+
 function route() {
   if (!state.user) return;
   if (state.cleanup) { state.cleanup(); state.cleanup = null; }
   state.onEvent = null;
   const h = location.hash || (state.user.role === 'field' ? '#/my' : '#/live');
+  if (state.offlineMode && !h.startsWith('#/chat')) { location.hash = '#/chat'; return; }
   $$('#side a[data-h]').forEach((a) => a.classList.toggle('active', a.dataset.h === h || (h.startsWith('#/rec') && a.dataset.h === h)));
   const [, name, arg] = h.split('/');
   const view = views[name] || views.live;
@@ -1108,37 +1277,109 @@ async function taskModal(id, reload) {
 
 // ===== Chat boards =====
 views.chat = async (root) => {
-  const channels = await api('GET', '/channels');
-  let cur = (channels.find((c) => c.department_id === state.deptId) || channels[0]);
-  let msgs = []; let kindFilter = '';
+  const channels = await chatChannelList();
+  let cur = channels.find((c) => Number(c.department_id) === Number(state.deptId)) || channels[0] || null;
+  let msgs = []; let channelItems = []; let kindFilter = '';
   let recorder = null; let voiceStream = null; let voiceChunks = [];
   const KIND_ICON = { discussion: '💬', task: '📌', query: '❓', notice: '📢', status: '📍', suggestion: '💡' };
-  async function openChannel(ch) {
-    cur = ch; msgs = await api('GET', `/channels/${ch.id}/messages${kindFilter ? '?kind=' + kindFilter : ''}`); draw(true);
+  const statusLabel = { pending: 'Pending', sending: 'Sending', failed: 'Failed', blocked: 'Failed', sent: 'Sent' };
+  async function channelOutbox(channelId) {
+    return (await window.ecmsOffline.list(state.user.id)).filter((item) => Number(item.channelId) === Number(channelId));
   }
-  const mgrHere = () => (cur.department_id ? (state.user.role === 'owner' || (isMgr() && state.user.department_id === cur.department_id)) : ['owner', 'head'].includes(state.user.role));
+  function localMessage(item) {
+    const voice = /\/voice-notes$/.test(item.url);
+    const clientId = item.clientId || item.body?.client_id;
+    return {
+      id: `pending-${clientId || item.idempotencyKey}`,
+      client_id: clientId,
+      user_id: Number(state.user.id),
+      user_name: state.user.full_name,
+      kind: voice ? 'discussion' : item.body?.kind || 'discussion',
+      body: voice ? `voice-note:${clientId || item.idempotencyKey}` : item.body?.body || '',
+      created_at: item.body?.client_created_at || item.createdAt,
+      pending: true,
+      sync_status: item.status === 'blocked' ? 'failed' : item.status || 'pending',
+      queue_sequence: item.sequence,
+      queue_key: item.idempotencyKey,
+      queue_error: item.error,
+      acks: 0,
+      acked: false,
+    };
+  }
+  async function openChannel(ch) {
+    cur = ch;
+    if (!cur) { msgs = []; draw(false); return; }
+    const cachedMessages = await window.ecmsOffline.getChatMessages(state.user.id, cur.id);
+    const cache = cachedMessages || [];
+    let messages = cache;
+    if (state.offlineMode || !navigator.onLine) messages = cache;
+    else {
+      try {
+        const url = `/channels/${cur.id}/messages${kindFilter ? '?kind=' + kindFilter : ''}`;
+        const latest = await api('GET', url);
+        messages = await window.ecmsOffline.putChatMessages(state.user.id, cur.id, latest);
+      } catch (error) {
+        if (!isTransientApiError(error) || cachedMessages === null) throw error;
+        messages = cache;
+      }
+    }
+    msgs = kindFilter ? messages.filter((message) => message.kind === kindFilter) : messages;
+    channelItems = await channelOutbox(cur.id);
+    const pendingAcks = new Set(channelItems.map((item) => {
+      const match = String(item.url).match(/^\/messages\/(\d+)\/ack$/);
+      return match ? Number(match[1]) : null;
+    }).filter(Boolean));
+    msgs = window.ecmsOffline.reconcileMessages(
+      msgs.map((message) => pendingAcks.has(Number(message.id)) ? { ...message, acked: true, ack_pending: true } : message),
+      channelItems.filter((item) => /\/(?:messages|voice-notes)$/.test(item.url)).map(localMessage),
+    );
+    const lastMessageId = msgs.reduce((maximum, message) => Math.max(maximum, Number(message.id) || 0), 0);
+    if (state.user.role !== 'auditor' && lastMessageId > Number(cur.last_read_message_id || 0)) {
+      cur.last_read_message_id = lastMessageId;
+      cur.unread_count = 0;
+      await window.ecmsOffline.putChatChannels(state.user.id, channels);
+      const result = await api('POST', `/channels/${cur.id}/read-cursor`, { last_read_message_id: lastMessageId }, { queueable: true, channelId: cur.id });
+      if (!result.queued) {
+        cur.last_read_message_id = Number(result.last_read_message_id);
+        await window.ecmsOffline.putChatChannels(state.user.id, channels);
+      } else channelItems = await channelOutbox(cur.id);
+    }
+    draw(true);
+  }
+  const mgrHere = () => cur && (cur.department_id ? (state.user.role === 'owner' || (isMgr() && Number(state.user.department_id) === Number(cur.department_id))) : ['owner', 'head'].includes(state.user.role));
   function msgHtml(m) {
-    const mine = m.user_id === state.user.id;
+    const mine = Number(m.user_id) === Number(state.user.id);
     const voice = /^voice-note:([0-9a-f-]{36})$/i.exec(m.body || '');
-    return `<div class="msg k-${m.kind} ${mine ? 'mine' : ''}" data-id="${m.id}">
-      <div><span class="who">${esc(m.user_name)}</span><span class="when">${KIND_ICON[m.kind]} ${m.kind} · ${dt(m.created_at)}${m.pending ? " · waiting to sync" : ""}</span></div>
-      ${voice ? `<div>${m.pending ? '<span class="muted small">Voice note waiting to sync</span>' : `<button class="btn sec sm" data-voice="${voice[1]}">▶ Play voice note</button>`}</div>` : `<div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>`}
+    const syncStatus = m.sync_status || (m.pending ? 'pending' : '');
+    const syncControls = m.pending ? `<span class="small ${syncStatus === 'failed' ? 'sync-error' : 'muted'}"> · ${esc(statusLabel[syncStatus] || 'Pending')}${m.queue_error ? `: ${esc(m.queue_error)}` : ''}</span><button class="btn sm" data-retry="${esc(m.queue_key)}">Retry</button><button class="btn sec sm" data-discard="${esc(m.queue_key)}">Discard</button>` : syncStatus === 'sent' ? '<span class="small muted"> · Sent</span>' : '';
+    return `<div class="msg k-${esc(m.kind)} ${mine ? 'mine' : ''} ${syncStatus === 'failed' ? 'sync-failed' : ''}" data-id="${esc(m.id)}">
+      <div><span class="who">${esc(m.user_name)}</span><span class="when">${KIND_ICON[m.kind]} ${esc(m.kind)} · ${dt(m.created_at)}${syncControls}</span></div>
+      ${voice ? `<div>${m.pending ? '<span class="muted small">Voice note is stored on this device</span>' : state.offlineMode ? '<span class="muted small">Voice note unavailable offline</span>' : `<button class="btn sec sm" data-voice="${voice[1]}">▶ Play voice note</button>`}</div>` : `<div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>`}
       ${m.task_id ? `<div class="small" style="margin-top:4px">📌 Task #${m.task_id}: <span class="pill ${m.task_status}">${STATUS[m.task_status] || ''}</span> ${m.task_progress ?? 0}%</div>` : ''}
-      ${m.kind === 'notice' ? `<div class="row small" style="margin-top:4px"><span class="muted">👁 ${m.acks || 0} seen</span>${m.acked ? '<span class="muted">✓ You acknowledged</span>' : `<button class="btn sm" data-ack="${m.id}">Got it ✓</button>`}${m.user_id === state.user.id || mgrHere() ? `<button class="btn sec sm" data-who="${m.id}">Who?</button>` : ''}</div>` : ''}
-      ${!m.task_id && ['query', 'discussion', 'suggestion', 'status'].includes(m.kind) && isMgr() ? `<div class="row end"><button class="btn sec sm" data-totask="${m.id}">→ Make task</button></div>` : ''}</div>`;
+      ${m.kind === 'notice' ? `<div class="row small" style="margin-top:4px"><span class="muted">👁 ${m.acks || 0} seen</span>${m.acked ? `<span class="muted">✓ ${m.ack_pending ? 'Acknowledgement queued' : 'You acknowledged'}</span>` : state.user.role === 'auditor' ? '' : `<button class="btn sm" data-ack="${m.id}">Got it ✓</button>`}${!state.offlineMode && (Number(m.user_id) === Number(state.user.id) || mgrHere()) ? `<button class="btn sec sm" data-who="${m.id}">Who?</button>` : ''}</div>` : ''}
+      ${!state.offlineMode && !m.task_id && ['query', 'discussion', 'suggestion', 'status'].includes(m.kind) && isMgr() ? `<div class="row end"><button class="btn sec sm" data-totask="${m.id}">→ Make task</button></div>` : ''}</div>`;
   }
   function draw(scroll) {
-    const taskOk = cur.department_id ? mgrHere() : false;
+    if (!cur) {
+      root.innerHTML = `<div class="card">${state.offlineMode ? 'No cached chat boards are available in this tab.' : 'No chat boards are available.'}</div>`;
+      return;
+    }
+    const taskOk = !state.offlineMode && cur.department_id ? mgrHere() : false;
+    const auxiliaryQueue = channelItems.filter((item) => !/\/(?:messages|voice-notes)$/.test(item.url));
+    const queueLabel = (item) => /\/ack$/.test(item.url) ? 'Notice acknowledgement'
+      : /\/read-cursor$/.test(item.url) ? 'Read position update' : 'Chat update';
     root.innerHTML = `<div class="chat">
-      <div class="card chlist">${channels.map((c) => `<a data-c="${c.id}" class="${c.id === cur.id ? 'active' : ''}"># ${esc(c.name)}<div class="small muted">${esc(c.department_name || 'Whole organization')}</div></a>`).join('')}</div>
+      <div class="card chlist">${channels.map((c) => `<a data-c="${c.id}" class="${Number(c.id) === Number(cur.id) ? 'active' : ''}"># ${esc(c.name)}${Number(c.unread_count) ? ` <b class="pill">${Number(c.unread_count)}</b>` : ''}<div class="small muted">${esc(c.department_name || 'Whole organization')}</div></a>`).join('')}</div>
       <div class="chatbox"><div class="row" style="padding:8px 12px;border-bottom:1px solid var(--line)"><b class="grow"># ${esc(cur.name)}</b>
         <select id="kf" class="inline"><option value="">All messages</option>${['notice', 'task', 'query', 'suggestion', 'status', 'discussion'].map((k) => `<option value="${k}" ${k === kindFilter ? 'selected' : ''}>${KIND_ICON[k]} ${k}</option>`).join('')}</select></div>
+        ${state.offlineMode ? '<div class="small muted" style="padding:8px 12px">Cached history is read-only. New text, voice notes, acknowledgements and read updates stay on this tab until authenticated sync returns.</div>' : ''}
+        ${auxiliaryQueue.length ? `<div class="card" style="margin:8px"><b>Queued chat updates</b>${auxiliaryQueue.map((item) => `<div class="row small" style="margin-top:6px"><span class="grow ${item.status === 'failed' ? 'sync-error' : ''}">${esc(queueLabel(item))} · ${esc(statusLabel[item.status] || 'Pending')}${item.error ? `: ${esc(item.error)}` : ''}</span><button class="btn sm" data-retry="${esc(item.idempotencyKey)}">Retry</button><button class="btn sec sm" data-discard="${esc(item.idempotencyKey)}">Discard</button></div>`).join('')}</div>` : ''}
         <div class="msgs" id="msgs">${msgs.map(msgHtml).join('') || '<div class="muted" style="margin:auto">No messages yet.</div>'}</div>
         ${state.user.role === 'auditor' ? '<div class="composer muted">Read-only (auditor)</div>' : `<form class="composer" id="cf">
-          <div class="row"><select name="kind" class="inline"><option value="discussion">💬 Discussion</option><option value="query">❓ Query</option><option value="status">📍 Status update</option><option value="suggestion">💡 Suggestion</option>${mgrHere() ? '<option value="notice">📢 Notice</option>' : ''}${taskOk ? '<option value="task">📌 Assign task</option>' : ''}</select>
+          <div class="row"><select name="kind" class="inline"><option value="discussion">💬 Discussion</option><option value="query">❓ Query</option><option value="status">📍 Status update</option><option value="suggestion">💡 Suggestion</option>${!state.offlineMode && mgrHere() ? '<option value="notice">📢 Notice</option>' : ''}${taskOk ? '<option value="task">📌 Assign task</option>' : ''}</select>
           <select name="assignee_id" class="inline" id="asg" style="display:none">${state.users.filter((u) => u.department_id === cur.department_id).map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></div>
           <div class="row"><textarea name="body" dir="auto" class="grow" style="min-height:44px" placeholder="Type a message..." required></textarea><button class="btn sec" type="button" id="voice-note">🎙 Voice note</button><button class="btn" type="submit">Send</button></div></form>`}</div></div>`;
-    $$('[data-c]', root).forEach((a) => (a.onclick = guard(() => openChannel(channels.find((c) => c.id === Number(a.dataset.c))))));
+    $$('[data-c]', root).forEach((a) => (a.onclick = guard(() => openChannel(channels.find((c) => Number(c.id) === Number(a.dataset.c))))));
     $('#kf', root).onchange = guard((e) => { kindFilter = e.target.value; return openChannel(cur); });
     const form = $('#cf', root);
     if (form) {
@@ -1160,35 +1401,49 @@ views.chat = async (root) => {
           const mime = blob.type.split(';')[0];
           if (!['audio/webm', 'audio/mp4'].includes(mime)) { button.disabled = false; button.textContent = '🎙 Voice note'; throw new Error('This browser produced an unsupported audio format'); }
           const dataUrl = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Could not read the recording')); reader.readAsDataURL(blob); });
-          const response = await api('POST', `/channels/${cur.id}/voice-notes`, { mime, dataUrl }, { queueable: true });
+          const response = await api('POST', `/channels/${cur.id}/voice-notes`, {
+            mime, dataUrl, client_id: newClientId(), client_created_at: new Date().toISOString(),
+          }, { queueable: true });
           button.disabled = false; button.textContent = '🎙 Voice note';
-          if (response.queued) { msgs.push({ id: 'pending-' + response.idempotencyKey, user_id: state.user.id, user_name: state.user.full_name, kind: 'discussion', body: `voice-note:${response.idempotencyKey}`, created_at: new Date().toISOString(), pending: true }); draw(true); }
-          else await openChannel(cur);
+          await openChannel(cur);
         });
         recorder.start(); button.textContent = '⏹ Stop recording';
       });
       form.onsubmit = guard(async (e) => {
         e.preventDefault();
-        const payload = { kind: form.elements.kind.value, body: form.elements.body.value };
+        const payload = { kind: form.elements.kind.value, body: form.elements.body.value, client_id: newClientId(), client_created_at: new Date().toISOString() };
         if (payload.kind === 'task') payload.assignee_id = Number(form.elements.assignee_id.value);
-        const queued = await api('POST', `/channels/${cur.id}/messages`, payload, { queueable: ['discussion', 'query', 'status', 'suggestion'].includes(payload.kind) });
+        await api('POST', `/channels/${cur.id}/messages`, payload, {
+          queueable: ['discussion', 'query', 'status', 'suggestion'].includes(payload.kind), channelId: cur.id,
+        });
         form.elements.body.value = '';
-        if (queued.queued) {
-          msgs.push({ id: 'pending-' + queued.idempotencyKey, user_id: state.user.id, user_name: state.user.full_name, kind: payload.kind, body: payload.body, created_at: new Date().toISOString(), acks: 0, acked: false, pending: true });
-          draw(true);
-        }
+        await openChannel(cur);
       });
     }
     const box = $('#msgs', root); if (scroll) box.scrollTop = box.scrollHeight;
-    box.onclick = guard(async (e) => {
+    root.onclick = guard(async (e) => {
       const voice = e.target.closest('[data-voice]'); const ack = e.target.closest('[data-ack]'); const who = e.target.closest('[data-who]'); const tt = e.target.closest('[data-totask]');
+      const retry = e.target.closest('[data-retry]'); const discard = e.target.closest('[data-discard]');
+      if (retry) {
+        await window.ecmsOffline.update(retry.dataset.retry, { status: 'pending', error: null });
+        await syncOfflineQueue(true);
+        return openChannel(cur);
+      }
+      if (discard) {
+        await window.ecmsOffline.remove(discard.dataset.discard);
+        await refreshOfflineIndicator();
+        return openChannel(cur);
+      }
       if (voice) {
         const response = await fetch(`/api/channels/${cur.id}/voice-notes/${voice.dataset.voice}`, { headers: { Authorization: `Bearer ${state.token}` } });
         if (!response.ok) throw new Error('Could not load voice note');
         const url = URL.createObjectURL(await response.blob()); const audio = document.createElement('audio'); audio.controls = true; audio.autoplay = true; audio.src = url;
         audio.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true }); voice.replaceWith(audio); return;
       }
-      if (ack) { await api('POST', `/messages/${ack.dataset.ack}/ack`); return openChannel(cur); }
+      if (ack) {
+        await api('POST', `/messages/${ack.dataset.ack}/ack`, {}, { queueable: true, channelId: cur.id });
+        return openChannel(cur);
+      }
       if (who) { const r = await api('GET', `/messages/${who.dataset.who}/acks`); modal('Notice acknowledgements', `<h3>✓ Seen (${r.seen.length})</h3>${r.seen.map((u) => esc(u.full_name)).join(', ') || '-'}<h3>⏳ Pending (${r.pending.length})</h3>${r.pending.map((u) => esc(u.full_name)).join(', ') || '-'}`); }
       if (tt) {
         const dep = cur.department_id || state.deptId;

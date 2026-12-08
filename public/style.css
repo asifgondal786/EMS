@@ -118,6 +118,8 @@ td.warn { color: #b27a00; font-weight: 600; } td.expired { color: var(--red); fo
 .msg.k-task { border: 2px solid var(--purple); }
 .msg.k-query { border-inline-start: 5px solid var(--blue); }
 .msg.k-suggestion { border-inline-start: 5px solid var(--green); }
+.msg.sync-failed { border-color: var(--red); }
+.sync-error { color: var(--red); font-weight: 600; }
 .composer { border-top: 1px solid var(--line); padding: 10px; display: grid; gap: 8px; }
 
 /* modal + toast */

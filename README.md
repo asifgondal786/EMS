@@ -28,7 +28,7 @@ Copy `.env.example` to `.env`; the server loads it on startup. `.env` is ignored
 
 `supabase/schema.sql` is the full schema for a brand-new, empty Supabase project. `npm run db:migrate:supabase` applies that initial schema only and refuses to run when `public` already has tables; it is not an incremental migration runner. Apply subsequent files in `supabase/migrations/` manually in the Supabase SQL Editor, in filename order.
 
-For Supabase, `public.schema_migrations` is informational; only the local SQLite runner in `server/migrate.js` uses it to decide which migrations to run. The expiry-alert migration `20261207130000_employee_expiry_alerts.sql` does not insert a marker; the `employee-expiry-alerts` row was added manually to both databases. Never put staging credentials in `.env`; use a separate untracked file or a shell-session variable instead.
+For Supabase, `public.schema_migrations` is informational; only the local SQLite runner in `server/migrate.js` uses it to decide which migrations to run. The expiry-alert migration's marker was added manually to the existing databases; the offline-chat migration inserts its own marker. Never put staging credentials in `.env`; use a separate untracked file or a shell-session variable instead.
 
 For every database change, add a new migration file and update `supabase/schema.sql` to match. Apply migrations by hand to staging first, verify, then production. Never edit a migration after it has been applied.
 
@@ -77,7 +77,7 @@ The root `index.js` exports the Express app for Vercel. Use a separate staging S
 
 | Area | Status |
 |---|---|
-| Offline field work | Service-worker app shell, IndexedDB queue for task actions, basic chat and voice notes with idempotent replay; private task photo proof (JPEG/PNG/WebP, 2 MB); supervisor task updates are attributed to the acting supervisor |
+| Offline field work | Service-worker app shell, IndexedDB queue for task actions and first-party text/voice chat with stable message IDs, read cursors and reconnect backfill; private task photo proof (JPEG/PNG/WebP, 2 MB); supervisor task updates are attributed to the acting supervisor |
 | Kiosk / ID-card sign-in | Optional 6–8 digit bcrypt PIN, large keypad, Urdu/English UI and QR scan for `EMS:username` IDs; kiosk sessions expire after 8 hours |
 | Workforce attendance | Daily clock-in/out (manual, department QR `EMS-ATTEND:<CODE>`, or GPS coordinates), supervisor entry with required note, department-scoped views, Pakistan-local work date, and audited actor attribution |
 | Shifts and post roster | Department shifts, daily employee-to-post assignment, overlap-safe unique roster assignment, and roster audit events |
@@ -86,7 +86,7 @@ The root `index.js` exports the Express app for Vercel. Use a separate staging S
 | Login, 7 roles, department-scoped access, audit log | Done |
 | Tasks: assign, timer, start / pause / block (reason required) / progress / review / done, event timeline | Done |
 | Live dashboard (per employee: current task, progress, running timer, idle alert), employee day timeline | Done |
-| Department chat boards: typed messages (task, query, notice, status, suggestion, discussion), notice acknowledgement + "who has seen", message to task, realtime | Done |
+| Department chat boards: typed messages (task, query, notice, status, suggestion, discussion), notice acknowledgement + "who has seen", message to task, realtime, unread counts and offline-first text/voice sync | Done |
 | End-of-Day: planned vs done, per-employee, blockers, overdue, time worked, tomorrow's ranked plan, reassign suggestions, close day and carry forward | Done |
 | Custom fields v2 | Task, employee, and register fields; conditional validation, role-filtered values, safe formulas, type-conversion preview, archive/history, English/Urdu metadata; secure custom-file uploads remain deferred |
 | Custom trades | Multiple employee trade assignments with a primary trade, edit/merge, department-scoped trade summaries and EOD reporting |

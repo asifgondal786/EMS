@@ -74,6 +74,8 @@ const ok = (name) => console.log('  PASS', name);
       CREATE TABLE users (id INTEGER PRIMARY KEY, trade_id INTEGER, created_at TEXT);
       CREATE TABLE trades (id INTEGER PRIMARY KEY, department_id INTEGER, name TEXT, active INTEGER);
       CREATE TABLE record_types (id INTEGER PRIMARY KEY, department_id INTEGER, active INTEGER);
+      CREATE TABLE channels (id INTEGER PRIMARY KEY, department_id INTEGER);
+      CREATE TABLE messages (id INTEGER PRIMARY KEY, channel_id INTEGER, user_id INTEGER, created_at TEXT);
       CREATE TABLE field_defs (
         id INTEGER PRIMARY KEY, department_id INTEGER, scope TEXT CHECK(scope IN ('task','record','employee')),
         record_type_id INTEGER, key TEXT, label TEXT, type TEXT CHECK(type IN ('text','select')),
@@ -98,9 +100,11 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(legacy.prepare('SELECT type FROM field_defs WHERE id=1').get().type, 'multiselect');
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM employee_trades WHERE user_id=1 AND trade_id=1').get().n, 1);
     assert.equal(legacy.prepare("SELECT COUNT(*) AS n FROM records_fts WHERE records_fts MATCH 'camera'").get().n, 1);
-    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 9);
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 10);
     legacy.close();
     ok('custom-field migrations upgrade a legacy seeded database idempotently without losing records');
+    require('./offline-chat.test').run();
+    ok('offline chat queue ordering and client-id reconciliation');
 
     for (const [u, p] of [['owner', 'owner123'], ['auditor', 'ecms123'], ['itadmin', 'ecms123'], ['cler.head', 'ecms123'], ['clerk1', 'ecms123'], ['tech.head', 'ecms123'], ['tech.sup', 'ecms123'], ['tech.elec', 'ecms123'], ['tech.plumb', 'ecms123'], ['sec.head', 'ecms123'], ['sec.guard1', 'ecms123'], ['ssr.head', 'ecms123'], ['ssr.op1', 'ecms123'], ['acc.head', 'ecms123'], ['acct1', 'ecms123'], ['sup.head', 'ecms123'], ['store1', 'ecms123'], ['veh.head', 'ecms123'], ['driver1', 'ecms123']]) {
       const r = await api('POST', '/api/auth/login', { username: u, password: p });
@@ -598,6 +602,12 @@ const ok = (name) => console.log('  PASS', name);
     const voiceFirst = await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: voiceData }, 'tech.elec', { 'Idempotency-Key': voiceKey });
     const voiceReplay = await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: voiceData }, 'tech.elec', { 'Idempotency-Key': voiceKey });
     assert.equal(voiceFirst.status, 201); assert.equal(voiceReplay.data.id, voiceFirst.data.id);
+    const voiceClientId = 'c0d98a92-97c3-4f69-83be-44c113d61b09';
+    const voiceByClient = await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: voiceData, client_id: voiceClientId, client_created_at: '2020-01-01T00:00:00.000Z' }, 'tech.elec');
+    const voiceByClientReplay = await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: voiceData, client_id: voiceClientId }, 'tech.elec');
+    const voiceByClientConflict = await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: 'data:audio/webm;base64,GkXfo5Q=', client_id: voiceClientId }, 'tech.elec');
+    assert.equal(voiceByClient.status, 201); assert.equal(voiceByClientReplay.status, 200);
+    assert.equal(voiceByClientReplay.data.id, voiceByClient.data.id); assert.equal(voiceByClientConflict.status, 409);
     const voiceId = voiceFirst.data.body.slice('voice-note:'.length);
     let voiceResponse = await fetch(base + `/api/channels/${board.id}/voice-notes/${voiceId}`, { headers: { Authorization: 'Bearer ' + tokens['tech.elec'] } });
     assert.equal(voiceResponse.status, 200); assert.match(voiceResponse.headers.get('content-type'), /audio\/webm/);
@@ -611,9 +621,86 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(firstMessage.status, 201); assert.equal(replayMessage.data.id, firstMessage.data.id);
     const chatRows = await api('GET', '/api/channels/' + board.id + '/messages', null, 'tech.elec');
     assert.equal(chatRows.data.filter((message) => message.body === chatBody).length, 1); ok('chat message replay is idempotent');
+    const stableClientId = 'c0d98a92-97c3-4f69-83be-44c113d61b10';
+    const stableMessage = await api('POST', `/api/channels/${board.id}/messages`, {
+      kind: 'discussion', body: 'Stable client identity', client_id: stableClientId, client_created_at: '2020-01-01T00:00:00.000Z',
+    }, 'tech.elec');
+    const stableReplay = await api('POST', `/api/channels/${board.id}/messages`, {
+      kind: 'discussion', body: 'Stable client identity', client_id: stableClientId,
+    }, 'tech.elec');
+    const stableConflict = await api('POST', `/api/channels/${board.id}/messages`, {
+      kind: 'discussion', body: 'Different content', client_id: stableClientId,
+    }, 'tech.elec');
+    assert.equal(stableMessage.status, 201); assert.equal(stableReplay.status, 200);
+    assert.equal(stableReplay.data.id, stableMessage.data.id); assert.equal(stableConflict.status, 409);
+    assert.equal((await api('POST', `/api/channels/${board.id}/messages`, {
+      kind: 'discussion', body: 'Bad client id', client_id: 'not-a-uuid',
+    }, 'tech.elec')).status, 400);
+    ok('client-id message replay, conflicting-content rejection and legacy clients');
     r = await api('POST', `/api/channels/${board.id}/messages`, { kind: 'notice', body: 'Wear safety gear on site' }, 'tech.sup'); assert.equal(r.status, 201); const noticeId = r.data.id;
     assert.equal((await api('POST', `/api/channels/${board.id}/messages`, { kind: 'notice', body: 'x' }, 'tech.elec')).status, 403); ok('workers cannot post notices');
-    r = await api('POST', `/api/messages/${noticeId}/ack`, null, 'tech.elec'); assert.equal(r.data.acks, 1); ok('notice acknowledged');
+    const ackKey = 'offline-chat-notice-ack-smoke-001';
+    const ackFirst = await api('POST', `/api/messages/${noticeId}/ack`, {}, 'tech.elec', { 'Idempotency-Key': ackKey });
+    const ackReplay = await api('POST', `/api/messages/${noticeId}/ack`, {}, 'tech.elec', { 'Idempotency-Key': ackKey });
+    const ackAgain = await api('POST', `/api/messages/${noticeId}/ack`, {}, 'tech.elec');
+    assert.equal((await api('POST', `/api/messages/${noticeId}/ack`, {}, 'auditor')).status, 403);
+    assert.equal(ackFirst.data.acks, 1); assert.equal(ackReplay.data.acks, 1); assert.equal(ackAgain.data.acks, 1);
+    ok('notice acknowledgement replay is idempotent');
+    const beforeBoundRows = await api('GET', `/api/channels/${board.id}/messages`, null, 'tech.elec');
+    const beforeBound = beforeBoundRows.data[beforeBoundRows.data.length - 1].id;
+    let cursorStart;
+    for (let index = 1; index <= 101; index++) {
+      const boundedMessage = await api('POST', `/api/channels/${board.id}/messages`, {
+        kind: 'discussion', body: `Bounded page fixture ${index}`,
+        client_id: `c0d98a92-97c3-4f69-83be-${index.toString(16).padStart(12, '0')}`,
+      }, 'tech.sup');
+      assert.equal(boundedMessage.status, 201);
+      cursorStart = boundedMessage.data.id;
+    }
+    const cappedPage = await api('GET', `/api/channels/${board.id}/messages?after=${beforeBound}&limit=1000`, null, 'tech.elec');
+    assert.equal(cappedPage.data.rows.length, 100);
+    assert.equal(cappedPage.data.has_more, true);
+    assert(cappedPage.data.rows.every((message, index, rows) => index === 0 || Number(message.id) > Number(rows[index - 1].id)));
+    ok('after-cursor history is ascending and capped at 100 rows');
+    const initialCursor = await api('POST', `/api/channels/${board.id}/read-cursor`, { last_read_message_id: cursorStart }, 'tech.elec');
+    assert.equal(initialCursor.status, 200);
+    assert.equal((await api('POST', `/api/channels/${board.id}/read-cursor`, {
+      last_read_message_id: cursorStart,
+    }, 'auditor')).status, 403);
+    const unreadBase = Number((await api('GET', '/api/channels', null, 'tech.elec')).data.find((channel) => channel.id === board.id).unread_count);
+    const missedMessages = [];
+    for (let index = 0; index < 3; index++) {
+      const missed = await api('POST', `/api/channels/${board.id}/messages`, {
+        kind: 'discussion', body: `After cursor ${index + 1}`,
+        client_id: `c0d98a92-97c3-4f69-83be-44c113d61b${11 + index}`,
+      }, 'tech.sup');
+      assert.equal(missed.status, 201); missedMessages.push(missed.data);
+    }
+    const firstPage = await api('GET', `/api/channels/${board.id}/messages?after=${cursorStart}&limit=2`, null, 'tech.elec');
+    assert.deepEqual(firstPage.data.rows.map((message) => message.id), missedMessages.slice(0, 2).map((message) => message.id));
+    assert.equal(firstPage.data.has_more, true);
+    const secondPage = await api('GET', `/api/channels/${board.id}/messages?after=${firstPage.data.next_cursor}&limit=2`, null, 'tech.elec');
+    assert.deepEqual(secondPage.data.rows.map((message) => message.id), [missedMessages[2].id]);
+    assert.equal(secondPage.data.has_more, false);
+    assert.equal((await api('GET', `/api/channels/${board.id}/messages?after=${cursorStart}`, null, 'ssr.op1')).status, 403);
+    const unreadAfter = Number((await api('GET', '/api/channels', null, 'tech.elec')).data.find((channel) => channel.id === board.id).unread_count);
+    assert.equal(unreadAfter, unreadBase + 3);
+    const advancedCursor = await api('POST', `/api/channels/${board.id}/read-cursor`, {
+      last_read_message_id: missedMessages[1].id,
+    }, 'tech.elec');
+    const backwardCursor = await api('POST', `/api/channels/${board.id}/read-cursor`, {
+      last_read_message_id: cursorStart,
+    }, 'tech.elec');
+    assert.equal(advancedCursor.data.last_read_message_id, missedMessages[1].id);
+    assert.equal(backwardCursor.data.last_read_message_id, missedMessages[1].id);
+    assert.equal((await api('POST', `/api/channels/${board.id}/read-cursor`, {
+      last_read_message_id: missedMessages[2].id,
+    }, 'ssr.op1')).status, 403);
+    const unreadAfterRead = Number((await api('GET', '/api/channels', null, 'tech.elec')).data.find((channel) => channel.id === board.id).unread_count);
+    assert.equal(unreadAfterRead, unreadBase + 1);
+    const otherUserChannel = (await api('GET', '/api/channels', null, 'tech.sup')).data.find((channel) => channel.id === board.id);
+    assert.equal(Number(otherUserChannel.last_read_message_id), 0);
+    ok('after-cursor paging, department authorization, monotonic read state and per-user unread counts');
     r = await api('POST', `/api/channels/${board.id}/messages`, { kind: 'query', body: 'Where is the ladder?' }, 'tech.elec'); const q = r.data;
     r = await api('POST', `/api/messages/${q.id}/to-task`, { assignee_id: elec.id, custom: {} }, 'tech.sup');
     assert.equal(r.status, 201, r.data.error); assert.equal(r.data.source_message_id, q.id); ok('chat message converted to task');

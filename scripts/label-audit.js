@@ -273,6 +273,41 @@ async function saveScreenshot(page, name) {
     await openNavigation(page, '#/clerical');
     await page.locator('#clerical-document-form').waitFor();
     await auditPage(page, 'clerical document form');
+    await page.evaluate(async () => {
+      const token = sessionStorage.getItem('ecmsToken');
+      const response = await fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) throw new Error('Could not inspect the current test user');
+      const user = await response.json();
+      const userId = Number(user.id);
+      const channelId = 987654;
+      const idempotencyKey = 'browser-offline-chat-outbox-test';
+      const clientId = 'c0d98a92-97c3-4f69-83be-44c113d61b20';
+      await window.ecmsOffline.add({
+        idempotencyKey, userId, channelId, clientId, method: 'POST',
+        url: `/channels/${channelId}/messages`,
+        body: { kind: 'discussion', body: 'browser outbox check', client_id: clientId },
+        createdAt: new Date().toISOString(), status: 'pending',
+      });
+      await window.ecmsOffline.update(idempotencyKey, { status: 'failed', error: 'test failure' });
+      const queued = await window.ecmsOffline.list(userId);
+      if (queued.length !== 1 || queued[0].status !== 'failed' || queued[0].sequence !== 1) {
+        throw new Error('IndexedDB did not persist and order the offline outbox item');
+      }
+      await window.ecmsOffline.putChatChannels(userId, [{ id: channelId, name: 'Offline test board' }]);
+      await window.ecmsOffline.putChatMessages(userId, channelId, [{
+        id: 21, client_id: clientId, kind: 'discussion', body: 'browser outbox check',
+        created_at: new Date().toISOString(),
+      }]);
+      const cached = await window.ecmsOffline.getChatMessages(userId, channelId);
+      if (!cached || cached.length !== 1 || cached[0].id !== 21) throw new Error('IndexedDB chat cache did not store recent messages');
+      await window.ecmsOffline.clearChatCache(userId);
+      if (await window.ecmsOffline.getChatChannels(userId) !== null) throw new Error('Logout cache clearing left channel data behind');
+      if (!(await window.ecmsOffline.list(userId)).some((item) => item.idempotencyKey === idempotencyKey)) {
+        throw new Error('Clearing chat cache unexpectedly removed the unsent outbox item');
+      }
+      await window.ecmsOffline.remove(idempotencyKey);
+    });
+    console.log('  PASS IndexedDB chat cache, ordered outbox persistence and logout cache clearing');
     await context.close();
   } finally {
     if (browser) await browser.close();

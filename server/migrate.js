@@ -238,6 +238,24 @@ const migrations = [
       `);
     },
   },
+  {
+    name: '010-offline-chat-sync',
+    up(db) {
+      addColumn(db, 'messages', 'client_id', 'TEXT');
+      addColumn(db, 'messages', 'client_created_at', 'TEXT');
+      db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_identity
+          ON messages(channel_id,user_id,client_id) WHERE client_id IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS channel_read_cursors (
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+          last_read_message_id INTEGER NOT NULL REFERENCES messages(id),
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (user_id,channel_id)
+        );
+      `);
+    },
+  },
 ];
 
 function run(db, file) {
