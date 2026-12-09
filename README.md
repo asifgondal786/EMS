@@ -87,6 +87,47 @@ psql "$RESTORE_DATABASE_URL" -c "SELECT name,applied_at FROM public.schema_migra
 
 For Windows PowerShell, set `$env:RESTORE_ADMIN_URL` to the local maintenance database, `$env:DUMP_FILE` to the chosen dump, and `$env:RESTORE_DB_NAME` to a new unique name. Run `createdb --maintenance-db $env:RESTORE_ADMIN_URL $env:RESTORE_DB_NAME`, set `$env:RESTORE_DATABASE_URL` to that new local database, run `pg_restore --exit-on-error --no-owner --no-privileges "--dbname=$env:RESTORE_DATABASE_URL" $env:DUMP_FILE`, and execute the same three `psql` queries above. Confirm the restore, table counts, representative row counts, and migration markers before deleting the scratch database.
 
+### Restore (verified 2026-12-08)
+
+A Supabase custom-format dump may include Supabase-specific extensions (for example `supabase_vault`) that are not installed on ordinary PostgreSQL. Restoring the full dump directly to plain PostgreSQL can stop at an unavailable extension. For this drill, restore only the `public` schema to a plain SQL file:
+
+```text
+pg_restore --no-owner --no-privileges -n public -f raw.sql <dump>
+```
+
+The generated SQL may contain Supabase's internal `SET (pg_attver=...)` setting, which plain PostgreSQL does not recognize. Remove every line containing that text before loading. In Windows PowerShell 5, do **not** use `>` to write the filtered file: its default redirection encoding can produce UTF-16 with a BOM, which can make `psql` fail. Read and write explicitly as UTF-8 without a BOM:
+
+```powershell
+$lines = [System.IO.File]::ReadAllLines('raw.sql', [System.Text.Encoding]::UTF8)
+$cleanLines = @($lines | Where-Object { $_ -notmatch 'SET \(pg_attver=' })
+$utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
+[System.IO.File]::WriteAllLines('clean.sql', [string[]]$cleanLines, $utf8NoBom)
+```
+
+Create a new empty UTF-8 scratch database, then restore and stop on the first SQL error. Replace the placeholder with the name/connection for that local scratch database; do not point this drill at production:
+
+```text
+createdb -E UTF8 -T template0 <scratch_db_name>
+psql -v ON_ERROR_STOP=1 --dbname=<scratch_database> -f clean.sql
+```
+
+Verify the expected public table count, migration markers, and representative row counts:
+
+```sql
+SELECT COUNT(*) FROM information_schema.tables
+WHERE table_schema='public' AND table_type='BASE TABLE';
+
+SELECT name, applied_at FROM public.schema_migrations ORDER BY name;
+
+SELECT 'users' AS table_name, COUNT(*) FROM public.users
+UNION ALL
+SELECT 'departments', COUNT(*) FROM public.departments;
+```
+
+The 2026-12-08 production-dump drill restored **64 public tables** and verified `schema_migrations`, `users`, and `departments` counts. This procedure restores only `public`; it does not restore Supabase's `auth` schema or Supabase roles. EMS authentication uses its own `public.users` table. As the database grows or the schema changes, repeat the restore drill and update the expected checks.
+
+Both `raw.sql` and `clean.sql` contain password hashes. Keep them outside the repository and delete them after verification (and remove the scratch database when the drill is complete).
+
 ## Moving to a VPS (for example Hetzner)
 
 1. Create a Linux server, install Docker Engine and the Compose plugin, and allow inbound SSH, HTTP (80), and HTTPS (443) in the firewall.
