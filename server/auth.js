@@ -56,8 +56,8 @@ async function rotateRefreshToken(token) {
 async function revokeRefreshToken(token) {
   const parsed = parseRefreshToken(token);
   if (!parsed) return;
-  const session = await db.prepare('SELECT refresh_hash FROM auth_sessions WHERE id=? AND revoked_at IS NULL').get(parsed.id);
-  if (session && sameHash(session.refresh_hash, hashToken(parsed.secret))) {
+  const session = await db.prepare('SELECT id FROM auth_sessions WHERE id=? AND revoked_at IS NULL').get(parsed.id);
+  if (session) {
     await db.prepare('UPDATE auth_sessions SET revoked_at=? WHERE id=? AND revoked_at IS NULL').run(now(), parsed.id);
   }
 }
