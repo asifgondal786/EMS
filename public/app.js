@@ -6,6 +6,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, pollTimer: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null, offlineMode: false, pendingLogout: false };
+const routeGeneration = window.createRouteGeneration();
 let refreshInFlight = null;
 let sessionResumeInFlight = null;
 let pendingLogoutInFlight = null;
@@ -865,7 +866,13 @@ function route() {
   $$('#side a[data-h]').forEach((a) => a.classList.toggle('active', a.dataset.h === h || (h.startsWith('#/rec') && a.dataset.h === h)));
   const [, name, arg] = h.split('/');
   const view = views[name] || views.live;
-  Promise.resolve(view($('#view'), arg)).catch((e) => { $('#view').innerHTML = `<div class="card">⚠️ ${esc(e.message)}</div>`; });
+  const generation = routeGeneration.next();
+  const root = document.createElement('div');
+  root.dataset.routeGeneration = String(generation);
+  $('#view').replaceChildren(root);
+  Promise.resolve(view(root, arg)).catch((e) => {
+    if (routeGeneration.isCurrent(generation)) root.innerHTML = `<div class="card">⚠️ ${esc(e.message)}</div>`;
+  });
 }
 window.addEventListener('hashchange', route);
 
@@ -1940,6 +1947,14 @@ views.wall = async (root) => {
     root.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="tab"></div>`;
     $$('[data-t]', root).forEach((b) => (b.onclick = () => { tab = b.dataset.t; draw(); }));
     const box = $('#tab', root);
+    box.addEventListener('error', (event) => {
+      const image = event.target;
+      if (!(image instanceof HTMLImageElement)) return;
+      const fallback = document.createElement('div');
+      fallback.className = 'ph';
+      fallback.textContent = image.dataset.snap ? 'Snapshot unavailable' : 'Stream unreachable';
+      image.replaceWith(fallback);
+    }, true);
     if (tab === 'cdr') {
       const [stats, logs] = await Promise.all([api('GET', '/ssr/exchange/stats'), api('GET', '/ssr/exchange/call-logs')]);
       box.innerHTML = `<div class="tiles"><div class="tile"><b>${stats.total_calls}</b><span>Calls today (${stats.date})</span></div>
@@ -1971,8 +1986,8 @@ views.wall = async (root) => {
     else if (!url) inner = '<div class="ph">No stream URL set</div>';
     else if (c.stream_type === 'rtsp') inner = `<div class="ph">RTSP stream.<br>Needs a gateway to show in the browser.<br><code>${esc(url)}</code></div>`;
     else if (c.stream_type === 'hls') inner = `<video src="${esc(url)}" autoplay muted playsinline controls></video>`;
-    else if (c.stream_type === 'mjpeg') inner = `<img src="${esc(url)}" alt="${esc(c.camera_name)}" onerror="this.outerHTML='<div class=ph>Stream unreachable</div>'">`;
-    else inner = `<img data-snap="${esc(url)}" src="${esc(url)}" alt="${esc(c.camera_name)}" onerror="this.style.display='none';this.insertAdjacentHTML('afterend','<div class=ph>Snapshot unavailable</div>')">`;
+    else if (c.stream_type === 'mjpeg') inner = `<img src="${esc(url)}" alt="${esc(c.camera_name)}">`;
+    else inner = `<img data-snap="${esc(url)}" src="${esc(url)}" alt="${esc(c.camera_name)}">`;
     return `<div class="cam">${inner}<div class="label"><span><b>${esc(c.camera_name)}</b> <span class="muted">${esc(c.location || '')}</span></span><span class="pill ${esc(c.status || '')}">${esc(c.status || '')}</span></div></div>`;
   }
   state.cleanup = () => refresh && clearInterval(refresh);
@@ -3092,7 +3107,7 @@ views.admin = async (root) => {
       await refreshAll();
     });
   }
-  async function refreshAll() { await load(); layout(); $('#view') && (root = $('#view')); await load(); }
+  async function refreshAll() { await loadConfig(); layout(); route(); }
   await load();
 };
 

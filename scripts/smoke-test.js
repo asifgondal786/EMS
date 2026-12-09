@@ -67,6 +67,13 @@ const ok = (name) => console.log('  PASS', name);
   try {
     require('./custom-fields.test').run();
     ok('custom-field formulas, conditions and validation including injection rejection');
+    const { createRouteGeneration } = require('../public/route-generation');
+    const routeGeneration = createRouteGeneration();
+    const firstRoute = routeGeneration.next();
+    const secondRoute = routeGeneration.next();
+    assert.equal(routeGeneration.isCurrent(firstRoute), false);
+    assert.equal(routeGeneration.isCurrent(secondRoute), true);
+    ok('async view generations prevent stale route renders');
 
     const legacy = new Database(':memory:');
     legacy.exec(`
