@@ -114,6 +114,7 @@ r.get('/tasks/:id', auth, async (req, res) => {
   const [t] = await taskQuery('t.id=?', [req.params.id], req.user);
   if (!t) return res.status(404).json({ error: 'Not found' });
   if (!canAccessDept(req.user, t.department_id)) return res.status(403).json({ error: 'No access' });
+  if (req.user.role === 'field' && t.assignee_id !== req.user.id) return res.status(404).json({ error: 'Not found' });
   const events = await db.prepare(`SELECT e.*, u.full_name AS user_name FROM task_events e LEFT JOIN users u ON u.id=e.user_id WHERE e.task_id=? ORDER BY e.id`).all(t.id);
   res.json({ ...t, live_seconds: liveSeconds(t), events });
 });
@@ -201,6 +202,7 @@ r.put('/tasks/:id', auth, async (req, res) => {
 
 // ---------- live board ----------
 r.get('/live', auth, async (req, res) => {
+  if (req.user.role === 'field') return res.status(403).json({ error: 'Not allowed' });
   const dept = Number(req.query.dept || req.user.department_id);
   if (!canAccessDept(req.user, dept)) return res.status(403).json({ error: 'No access' });
   const people = await db.prepare("SELECT u.id, u.full_name, u.role, tr.name AS trade FROM users u LEFT JOIN trades tr ON tr.id=u.trade_id WHERE u.department_id=? AND u.active=1 AND u.role IN ('supervisor','staff','field') ORDER BY u.full_name").all(dept);
