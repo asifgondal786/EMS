@@ -63,6 +63,7 @@ if (typeof window !== 'undefined') {
     const CHAT_CACHE = 'chat_cache';
     const METADATA = 'metadata';
     const CHAT_MESSAGE_LIMIT = 60;
+    const PENDING_LOGOUT_ID = 'pending-logout';
     let opening;
 
     function open() {
@@ -172,6 +173,30 @@ if (typeof window !== 'undefined') {
         tx.onabort = () => reject(tx.error || new Error('Offline data clearing was interrupted.'));
       }));
     }
+    function markLogoutPending(userId) {
+      return open().then((db) => new Promise((resolve, reject) => {
+        const tx = db.transaction([METADATA, MUTATIONS, CHAT_CACHE], 'readwrite');
+        const metadata = tx.objectStore(METADATA);
+        const mutations = tx.objectStore(MUTATIONS);
+        const cache = tx.objectStore(CHAT_CACHE);
+        const queued = mutations.getAll();
+        const cached = cache.getAll();
+        metadata.put({ id: PENDING_LOGOUT_ID, userId: Number(userId), createdAt: new Date().toISOString() });
+        queued.onsuccess = () => queued.result
+          .filter((item) => item.userId === Number(userId))
+          .forEach((item) => mutations.delete(item.idempotencyKey));
+        cached.onsuccess = () => cached.result
+          .filter((item) => item.userId === Number(userId))
+          .forEach((item) => cache.delete(item.key));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('Pending logout could not be saved.'));
+        tx.onabort = () => reject(tx.error || new Error('Pending logout was interrupted.'));
+      }));
+    }
+    const getPendingLogout = () => run(METADATA, 'readonly', (store) =>
+      store.get(PENDING_LOGOUT_ID)).then((entry) => entry || null);
+    const clearPendingLogout = () => run(METADATA, 'readwrite', (store) =>
+      store.delete(PENDING_LOGOUT_ID));
 
     window.ecmsOffline = {
       add,
@@ -189,6 +214,9 @@ if (typeof window !== 'undefined') {
       putChatMessages,
       clearChatCache,
       clearUserData,
+      markLogoutPending,
+      getPendingLogout,
+      clearPendingLogout,
       orderMutations: orderOfflineMutations,
       reconcileMessages: reconcileChatMessages,
     };
