@@ -62,9 +62,22 @@ const ok = (name) => console.log('  PASS', name);
   }
   const { start } = require('../server');
   const { db } = require('../server/db');
-  const server = await start(0);
+  const seedLogs = [];
+  const originalConsoleLog = console.log;
+  console.log = (...args) => {
+    seedLogs.push(args.join(' '));
+    originalConsoleLog(...args);
+  };
+  let server;
+  try {
+    server = await start(0);
+  } finally {
+    console.log = originalConsoleLog;
+  }
   base = `http://localhost:${server.address().port}`;
   try {
+    assert(!seedLogs.some((line) => /password|ecms123|owner123/i.test(line)), 'demo seeding must not print credentials');
+    ok('demo seeding does not print credentials');
     require('./custom-fields.test').run();
     ok('custom-field formulas, conditions and validation including injection rejection');
     const { createRouteGeneration } = require('../public/route-generation');
