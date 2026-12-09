@@ -464,15 +464,26 @@ const ok = (name) => console.log('  PASS', name);
     const restrictedField = await api('POST', '/api/fields', { department_id: tech.id, scope: 'task', key: 'supervisor_note', label: 'Supervisor note', type: 'text', view_roles: ['head'], edit_roles: ['head'] }, 'tech.head');
     assert.equal(restrictedField.status, 201);
     assert.equal((await api('POST', '/api/fields', { department_id: tech.id, scope: 'task', label: 'X', type: 'text' }, 'tech.elec')).status, 403); ok('field worker cannot add fields');
+    const users = (await api('GET', `/api/users?dept=${tech.id}`, null, 'tech.sup')).data;
+    const elec = users.find((u) => u.username === 'tech.elec');
     const privateTask = await api('POST', '/api/tasks', { department_id: tech.id, title: 'Field visibility check', custom: { job_card_no: 'FC-1', supervisor_note: 'private' } }, 'tech.head');
     assert.equal(privateTask.status, 201);
+    assert.equal((await api('GET', `/api/tasks/${privateTask.data.id}`, null, 'tech.elec')).status, 404);
+    const ownFieldTask = await api('POST', '/api/tasks', {
+      department_id: tech.id,
+      title: 'Field worker own task',
+      assignee_id: elec.id,
+      custom: { job_card_no: 'FC-OWN' },
+    }, 'tech.head');
+    assert.equal(ownFieldTask.status, 201);
+    assert.equal((await api('GET', `/api/tasks/${ownFieldTask.data.id}`, null, 'tech.elec')).status, 200);
+    assert.equal((await api('GET', `/api/live?dept=${tech.id}`, null, 'tech.elec')).status, 403);
+    ok('field users can view only their own task details and cannot access the live board');
     const supervisorTask = await api('GET', `/api/tasks/${privateTask.data.id}`, null, 'tech.sup');
     assert.equal(Object.hasOwn(supervisorTask.data.custom, 'supervisor_note'), false);
     assert.equal((await api('PUT', `/api/tasks/${privateTask.data.id}`, { custom: { job_card_no: 'FC-1', supervisor_note: 'changed' } }, 'tech.sup')).status, 403);
     assert.equal(Object.hasOwn(events.find((task) => task.id === privateTask.data.id)?.custom || {}, 'supervisor_note'), false);
     ok('task custom field role filtering across API and realtime payloads');
-    const users = (await api('GET', `/api/users?dept=${tech.id}`, null, 'tech.sup')).data;
-    const elec = users.find((u) => u.username === 'tech.elec');
     for (const role of ['auditor', 'itadmin']) {
       for (const manager of ['tech.head', 'tech.sup']) {
         const attempted = await api('POST', '/api/users', {
