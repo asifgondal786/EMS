@@ -186,7 +186,7 @@ function run() {
     msg(db.prepare('SELECT id FROM channels WHERE department_id IS NULL').get().id, 'owner', 'notice', 'Welcome to ECMS. Use your department board for tasks, queries and notices.');
   });
   tx();
-  console.log('Seed complete. Demo logins (password ecms123, owner: owner123): owner, auditor, itadmin, <dept>.head e.g. tech.head, ssr.head, tech.sup, tech.elec, ssr.op1');
+  console.log('Seed complete. Demo users include owner, auditor, IT administrator, and department-scoped staff.');
 }
 
 module.exports = { run };
