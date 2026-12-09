@@ -178,7 +178,7 @@ The root `index.js` exports the Express app for Vercel. Use a separate staging S
 | Security: visitors with host approval, gate pass and gate check-in/out | Done |
 | Security: ordered QR patrol checkpoints, missed-checkpoint alerts and supervisor resolution | Done |
 | Security: shift handover (acknowledged), incidents (auto-task), panic broadcast, vehicle/material gate log, keys & equipment register | Done |
-| Urdu / English toggle, RTL layout, installable web app manifest | Basic |
+| Urdu / English toggle, RTL layout, installable PWA | Standalone manifest, original 192/512 and maskable icons, Apple touch icon, favicon, optional browser install prompt, cached offline app shell (prompt availability is browser-dependent) |
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
@@ -199,7 +199,7 @@ server/
   time.js         local-day helpers (reports)
   seed.js         demo data (departments, SSR, registers, tasks)
   routes/         org, custom, custom-v2, tasks, chat, clerical, accounts, reports
-public/           index.html, app.js (all views), style.css, manifest.json
+public/           index.html, app.js (all views), style.css, manifest.json, icons/
 scripts/smoke-test.js
 docs/PROMPT.md    master prompt for an AI coding agent
 docs/             roadmap, feature guides, and [custom-fields reference](docs/CUSTOM-FIELDS.md)

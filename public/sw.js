@@ -1,7 +1,13 @@
 /* Cache the public shell only. Authenticated API responses are never cached. */
 'use strict';
-const CACHE = 'ecms-shell-v8';
-const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/offline-store.js', '/field-conditions.js', '/route-generation.js', '/manifest.json', '/socket.io/socket.io.js'];
+const CACHE = 'ecms-shell-v9';
+const SHELL = [
+  '/', '/index.html', '/style.css', '/app.js', '/offline-store.js',
+  '/field-conditions.js', '/route-generation.js', '/manifest.json',
+  '/icons/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png',
+  '/socket.io/socket.io.js',
+];
 const SHELL_PATHS = new Set(SHELL);
 
 self.addEventListener('install', (event) => {
