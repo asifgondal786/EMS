@@ -11,4 +11,4 @@ The work date uses the organization's configured local-day offset (Pakistan UTC+
 3. Sign in as `ssr.op1` and try to open the Technical department attendance API or view. Confirm department access is denied.
 4. Sign in as `auditor`; verify attendance is visible but there are no clock controls.
 
-Daily attendance, shift definitions and rosters by post are now implemented. Leave approvals are covered in [phase-c-leave.md](phase-c-leave.md). Attendance devices / GPS capture and the Security workflows remain future Phase C work.
+Superseded by [phase-c-security-ops.md](phase-c-security-ops.md): attendance QR/GPS capture, shifts, rosters, leave approvals and Security workflows are implemented.

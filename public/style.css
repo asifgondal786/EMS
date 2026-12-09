@@ -82,6 +82,13 @@ h2 { margin: 0 0 12px; font-size: 18px; } h3 { margin: 14px 0 8px; font-size: 15
 .alert { background: #fdeaea; color: var(--red); border-radius: 8px; padding: 4px 8px; font-size: 12.5px; margin-top: 6px; font-weight: 600; }
 .clickable { cursor: pointer; }
 
+/* register kanban */
+.kanban-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 10px; align-items: start; }
+.kanban-column { background: #e9eef4; border-radius: 12px; padding: 10px; min-height: 100px; }
+.kanban-cards { display: grid; gap: 8px; margin-top: 8px; }
+.kanban-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+.kanban-card select { margin-top: 8px; }
+
 /* kanban */
 .board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 10px; align-items: start; }
 .col { background: #e9eef4; border-radius: 12px; padding: 10px; }
@@ -111,6 +118,8 @@ td.warn { color: #b27a00; font-weight: 600; } td.expired { color: var(--red); fo
 .msg.k-task { border: 2px solid var(--purple); }
 .msg.k-query { border-inline-start: 5px solid var(--blue); }
 .msg.k-suggestion { border-inline-start: 5px solid var(--green); }
+.msg.sync-failed { border-color: var(--red); }
+.sync-error { color: var(--red); font-weight: 600; }
 .composer { border-top: 1px solid var(--line); padding: 10px; display: grid; gap: 8px; }
 
 /* modal + toast */

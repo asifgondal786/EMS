@@ -1,19 +1,25 @@
-# Phase B, first slice: offline task and chat updates
+# Offline task and chat updates
 
-The public app shell is cached by the service worker. Authenticated API responses are never cached.
+The service worker caches only the public app shell; it never caches authenticated API responses. The service worker requires HTTPS in production (localhost is allowed for development).
 
-When an authenticated user loses connectivity, task actions and basic chat messages (discussion, query, status, suggestion) are saved in that user's browser IndexedDB outbox. The sync indicator shows connectivity and queued item count. The app retries the queue when connectivity returns or when the indicator is pressed.
+For each signed-in user, IndexedDB stores the channel list, up to 60 recent confirmed messages per channel, and an ordered outbox. Basic chat messages (discussion, query, status, suggestion), voice notes, notice acknowledgements, read-cursor updates, and supported task actions can be queued. Outbox rows show pending/sending/failed status with retry and discard controls. A message receives a client-generated UUID before it is queued; the server's message ID and timestamp remain authoritative.
 
-Each queued request carries an idempotency key. The server records the response in mutation_receipts in the same database transaction as the task/message change, so replay after a lost response does not create a second event or message. The receipt table has RLS enabled and is only used by the server's database connection.
+On reconnect, queued operations replay in order within each channel. Chat history is then backfilled after the last known server message ID and reconciled by client ID, so a missed Socket.IO notification or a lost HTTP response does not create a duplicate. Socket.IO is a notification path only; the database is the source of truth. The existing 10-second polling fallback remains available.
+
+Queued requests carry idempotency keys; chat messages also carry a stable client ID. The server records mutation receipts and enforces the unique client identity `(channel_id, user_id, client_id)`. Client timestamps are stored for diagnostics only and never control message ordering. The `channel_read_cursors` table tracks per-user/per-channel read state; notice acknowledgements remain separate.
+The additive database change is `supabase/migrations/20261208162500_offline_chat_sync.sql`; the SQLite migration runner has the corresponding `010-offline-chat-sync` step.
+
+Access and refresh tokens are never written to IndexedDB; the access token lives in sessionStorage. Reloading the same tab while offline can show cached chat read-only if its sessionStorage token and minimal session snapshot remain. A fresh offline start (new tab/browser session or lost sessionStorage) requires signing in online first. The snapshot is not authorization: pending writes are sent only after the server authenticates them. An expired session preserves that user's cache and outbox for sign-in and sync later. Explicit logout with queued updates shows their count and asks for confirmation; Cancel keeps the session and queue, while confirming discards that user's outbox and cache. The selected channel is retained per user across chat reroutes and same-tab reloads.
 
 ## Try it
 
-1. Sign in while connected and open My Day or a chat board.
-2. Use the browser's network controls to go offline.
-3. Start/pause a task, save progress, or send a basic text message. The top bar should show a queued count; queued chat text is marked as waiting to sync.
-4. Restore connectivity. The queue should replay and the active view should refresh.
+1. Sign in while connected and open a chat board so its channel list and recent messages are cached.
+2. Use the browser's network controls to go offline and send a basic text message; record a voice note; acknowledge a notice.
+3. Confirm the top bar shows queued work and each local message/update shows its sync status and retry/discard controls.
+4. Reload the same tab while offline. Cached history should appear without allowing cached data to authorize server operations; queued local work should still be visible.
+5. Restore connectivity. Confirm the outbox replays once, history backfills, and no duplicate message appears.
 
-The queue is scoped to the signed-in user and does not store access tokens. Offline use currently requires the authenticated app tab to remain open. Photo proof is available from a task's update panel: JPEG, PNG, and WebP images up to 2 MB are stored privately under `uploads/private-media`, and a task event records the uploader. Retrieval requires an authorized task user. Chat supports recorded voice notes (WebM or MP4, up to 2 MB) with department-scoped playback; a note queued while offline replays idempotently after reconnect. Media files are excluded from the image build and persist through the Compose `uploads` bind mount. Supervisors can update task state or progress on an employee's behalf; history records the supervisor's own account as actor.
+Task photo proof remains online-only: JPEG, PNG, and WebP images up to 2 MB are stored privately under `uploads/private-media`, and an event records the uploader. Voice notes (WebM or MP4, up to 2 MB) can be queued and replay idempotently, but voice-note audio is not cached for offline playback; while offline the play control is disabled and explains why. Media files are excluded from the image build and persist through the Compose `uploads` bind mount. Supervisors can update task state or progress on an employee's behalf; history records the supervisor's own account as actor.
 
 Kiosk login is optional per employee. From the signed-in menu choose **Set kiosk PIN**, confirm the current password, then set 6–8 digits. The PIN is stored as a bcrypt hash and can be removed from the same form. The login QR should contain `EMS:<employee-username>` only; the worker still enters their PIN. QR scanning uses the browser's native `BarcodeDetector` where available, with manual employee ID entry as a fallback. PIN sign-in is rate-limited with the normal login route and receives an 8-hour refresh session.
 
@@ -22,7 +28,7 @@ Kiosk login is optional per employee. From the signed-in menu choose **Set kiosk
 1. Sign in as an assigned worker or that department's supervisor.
 2. Open one of the task cards and choose a photo from **Photo proof** (on mobile, the camera picker is offered).
 3. Confirm a **Photo proof** entry appears in task history and use **View photo** to open it.
-4. In Chat, use **Voice note**, record and stop. Play it back; try again offline and confirm it queues and syncs after reconnecting.
+4. In Chat, use **Voice note**, record and stop. Play it back; offline, confirm the play control is disabled with an explanation, then confirm a newly recorded note queues and syncs after reconnecting.
 5. A supervisor can open a worker's assigned task, save progress or change status. History names the supervisor who made the update.
 6. Choose **Set kiosk PIN** from the signed-in menu and set a PIN. Sign out; switch to **Kiosk / ID card**, type the employee username or scan an `EMS:<username>` QR, then enter the PIN.
 7. Sign in as an auditor or a user from another department and confirm private photo and voice retrieval is denied where the task/channel is outside their access.

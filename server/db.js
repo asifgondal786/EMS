@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL CHECK (role IN ('owner','head','supervisor','staff','field','auditor','itadmin')),
   department_id INTEGER REFERENCES departments(id),
   trade_id INTEGER REFERENCES trades(id),
+  supervisor_id INTEGER REFERENCES users(id),
   phone TEXT,
   active INTEGER NOT NULL DEFAULT 1,
   must_change_password INTEGER NOT NULL DEFAULT 0,
@@ -911,6 +912,8 @@ for (const [col, def] of [
     db.exec(`ALTER TABLE attendance ADD COLUMN ${col} ${def}`);
   }
 }
+
+require('./migrate').run(db, file);
 
 const now = () => new Date().toISOString();
 const audit = (userId, action, entity, entityId, detail) =>

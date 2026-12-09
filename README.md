@@ -13,7 +13,7 @@ npm test             # end-to-end smoke tests (in-memory SQLite database)
 
 For local-only SQLite demo mode, set `DB_BACKEND=sqlite` before `npm start`; this seeds demo data. Supabase mode never creates demo accounts.
 
-Requires Node.js 18+ (tested on Node 22). Windows, Linux and macOS work (`better-sqlite3` ships prebuilt binaries).
+Requires Node.js 22.x. Windows, Linux and macOS work (`better-sqlite3` ships prebuilt binaries).
 
 Development demo logins (password `ecms123`, owner `owner123`): `owner`, `auditor`, `itadmin`, `<dept>.head`
 (`cler.head acc.head veh.head sup.head sec.head adm.head tech.head ssr.head`), `tech.sup`, `tech.elec`,
@@ -26,7 +26,13 @@ Copy `.env.example` to `.env`; the server loads it on startup. `.env` is ignored
 
 ## Supabase PostgreSQL
 
-The initial Postgres schema is in `supabase/schema.sql`. Set the transaction-pooler URI in server-only `DATABASE_URL`, or enter its host, port, database, and user in the `SUPABASE_URI_*` fields with `SUPABASE_DATABASE_PW` in `.env`. Download the Supabase root certificate from Database Settings → SSL Configuration and save it as `supabase/prod-ca-2021.crt` (or set `PGSSL_CA_FILE`); EMS verifies TLS certificates and hostnames. Never expose connection credentials to browser code or commit them. Run `npm run db:migrate:supabase` once on the confirmed-empty project. Then set `EMS_OWNER_USERNAME`, `EMS_OWNER_NAME`, and a 12+ character `EMS_OWNER_PASSWORD` in `.env` and run `npm run provision:owner`. EMS refuses to create demo users on Supabase.
+`supabase/schema.sql` is the full schema for a brand-new, empty Supabase project. `npm run db:migrate:supabase` applies that initial schema only and refuses to run when `public` already has tables; it is not an incremental migration runner. Apply subsequent files in `supabase/migrations/` manually in the Supabase SQL Editor, in filename order.
+
+For Supabase, `public.schema_migrations` is informational; only the local SQLite runner in `server/migrate.js` uses it to decide which migrations to run. The expiry-alert migration's marker was added manually to the existing databases; the offline-chat migration inserts its own marker. Never put staging credentials in `.env`; use a separate untracked file or a shell-session variable instead.
+
+For every database change, add a new migration file and update `supabase/schema.sql` to match. Apply migrations by hand to staging first, verify, then production. Never edit a migration after it has been applied.
+
+Set the transaction-pooler URI in server-only `DATABASE_URL`, or enter its host, port, database, and user in the `SUPABASE_URI_*` fields with `SUPABASE_DATABASE_PW`. Download the Supabase root certificate from Database Settings → SSL Configuration and save it as `supabase/prod-ca-2021.crt` (or set `PGSSL_CA_FILE`); EMS verifies TLS certificates and hostnames. Never expose connection credentials to browser code or commit them. Then set `EMS_OWNER_USERNAME`, `EMS_OWNER_NAME`, and a 12+ character `EMS_OWNER_PASSWORD` for `npm run provision:owner`. EMS refuses to create demo users on Supabase.
 
 ## Security hardening
 
@@ -37,23 +43,118 @@ The initial Postgres schema is in `supabase/schema.sql`. Set the transaction-poo
 
 ## Docker Compose
 
-The Compose setup uses Supabase by default. Set `DATABASE_URL` and a unique `JWT_SECRET` in `.env`, apply the schema, and provision the first owner before running:
+Compose defaults to production mode and uses Supabase PostgreSQL. Set `DATABASE_URL` (or the `SUPABASE_URI_*` fields) and a unique `JWT_SECRET` in a server-side `.env`; apply the schema and provision the first owner before starting:
 
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
 
-Open `http://localhost:3000`. To use SQLite instead, set `DB_BACKEND=sqlite`; its daily backup service is opt-in with `docker compose --profile sqlite-backup up`. Run `npm run backup` for a manual SQLite backup. Supabase projects use Supabase-managed database backups instead of this SQLite-only script.
+The app port is bound to loopback for a reverse proxy. To use SQLite instead, set `DB_BACKEND=sqlite`; its daily backup service is opt-in with `docker compose --profile sqlite-backup up`. Run `npm run backup` for a manual SQLite backup. The backup service does not back up PostgreSQL: schedule `pg_dump` to encrypted off-host storage and test restoring it; do not assume the Supabase plan includes backups.
+
+## Postgres backups
+
+The scripts use `DATABASE_URL` from the process environment and never print or save it. Install PostgreSQL client tools (`pg_dump`, `pg_restore`, and `psql`) on the backup host. `BACKUP_DIR` is optional and defaults outside the repository to `$HOME/.local/share/ems/postgres-backups`; `BACKUP_KEEP_COUNT` defaults to 14 timestamped custom-format dumps.
+
+Run by hand on Linux/macOS:
+
+```bash
+export BACKUP_DIR="$HOME/.local/share/ems/postgres-backups"
+export BACKUP_KEEP_COUNT=14
+bash scripts/backup-pg.sh
+```
+
+On Windows PowerShell, with `DATABASE_URL` already supplied securely to the process:
+
+```powershell
+$env:BACKUP_DIR = Join-Path $HOME '.local\share\ems\postgres-backups'
+$env:BACKUP_KEEP_COUNT = '14'
+.\scripts\backup-pg.ps1
+```
+
+Schedule the Linux script with cron or a systemd timer on the VPS, and the PowerShell script with Windows Task Scheduler under a dedicated service account. Inject `DATABASE_URL` from a secret manager or protected service environment; do not put it inline in a crontab, task arguments, repository file, or logs. Copy completed dumps off-host with tools such as `rclone` or `scp`, and store them on encrypted storage (or encrypt them before transfer). Dumps contain user password hashes: never keep them in the repository or an unencrypted public location.
+
+Perform a restore drill regularly against a newly created, empty **scratch database on an isolated local PostgreSQL instance**, never over production. For Linux/macOS, first set `RESTORE_ADMIN_URL` to that local instance's maintenance database, choose the dump, and replace the example database URL with the corresponding local connection details:
+
+```bash
+export DUMP_FILE="$BACKUP_DIR/ems-postgres-<timestamp>.dump"
+createdb --maintenance-db "$RESTORE_ADMIN_URL" "ems_restore_check_$(date -u +%Y%m%d%H%M%S)"
+export RESTORE_DATABASE_URL='postgresql://<local-user>@127.0.0.1:<port>/<new-scratch-database>'
+pg_restore --exit-on-error --no-owner --no-privileges --dbname="$RESTORE_DATABASE_URL" "$DUMP_FILE"
+psql "$RESTORE_DATABASE_URL" -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';"
+psql "$RESTORE_DATABASE_URL" -Atc "SELECT 'users',COUNT(*) FROM public.users UNION ALL SELECT 'messages',COUNT(*) FROM public.messages UNION ALL SELECT 'records',COUNT(*) FROM public.records;"
+psql "$RESTORE_DATABASE_URL" -c "SELECT name,applied_at FROM public.schema_migrations ORDER BY name;"
+```
+
+For Windows PowerShell, set `$env:RESTORE_ADMIN_URL` to the local maintenance database, `$env:DUMP_FILE` to the chosen dump, and `$env:RESTORE_DB_NAME` to a new unique name. Run `createdb --maintenance-db $env:RESTORE_ADMIN_URL $env:RESTORE_DB_NAME`, set `$env:RESTORE_DATABASE_URL` to that new local database, run `pg_restore --exit-on-error --no-owner --no-privileges "--dbname=$env:RESTORE_DATABASE_URL" $env:DUMP_FILE`, and execute the same three `psql` queries above. Confirm the restore, table counts, representative row counts, and migration markers before deleting the scratch database.
+
+### Restore (verified 2026-12-08)
+
+A Supabase custom-format dump may include Supabase-specific extensions (for example `supabase_vault`) that are not installed on ordinary PostgreSQL. Restoring the full dump directly to plain PostgreSQL can stop at an unavailable extension. For this drill, restore only the `public` schema to a plain SQL file:
+
+```text
+pg_restore --no-owner --no-privileges -n public -f raw.sql <dump>
+```
+
+The generated SQL may contain Supabase's internal `SET (pg_attver=...)` setting, which plain PostgreSQL does not recognize. Remove every line containing that text before loading. In Windows PowerShell 5, do **not** use `>` to write the filtered file: its default redirection encoding can produce UTF-16 with a BOM, which can make `psql` fail. Read and write explicitly as UTF-8 without a BOM:
+
+```powershell
+$lines = [System.IO.File]::ReadAllLines('raw.sql', [System.Text.Encoding]::UTF8)
+$cleanLines = @($lines | Where-Object { $_ -notmatch 'SET \(pg_attver=' })
+$utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
+[System.IO.File]::WriteAllLines('clean.sql', [string[]]$cleanLines, $utf8NoBom)
+```
+
+Create a new empty UTF-8 scratch database, then restore and stop on the first SQL error. Replace the placeholder with the name/connection for that local scratch database; do not point this drill at production:
+
+```text
+createdb -E UTF8 -T template0 <scratch_db_name>
+psql -v ON_ERROR_STOP=1 --dbname=<scratch_database> -f clean.sql
+```
+
+Verify the expected public table count, migration markers, and representative row counts:
+
+```sql
+SELECT COUNT(*) FROM information_schema.tables
+WHERE table_schema='public' AND table_type='BASE TABLE';
+
+SELECT name, applied_at FROM public.schema_migrations ORDER BY name;
+
+SELECT 'users' AS table_name, COUNT(*) FROM public.users
+UNION ALL
+SELECT 'departments', COUNT(*) FROM public.departments;
+```
+
+The 2026-12-08 production-dump drill restored **64 public tables** and verified `schema_migrations`, `users`, and `departments` counts. This procedure restores only `public`; it does not restore Supabase's `auth` schema or Supabase roles. EMS authentication uses its own `public.users` table. As the database grows or the schema changes, repeat the restore drill and update the expected checks.
+
+Both `raw.sql` and `clean.sql` contain password hashes. Keep them outside the repository and delete them after verification (and remove the scratch database when the drill is complete).
+
+## Moving to a VPS (for example Hetzner)
+
+1. Create a Linux server, install Docker Engine and the Compose plugin, and allow inbound SSH, HTTP (80), and HTTPS (443) in the firewall.
+2. Point the domain's DNS A/AAAA records to the server, then clone this repository.
+3. Copy `.env.example` to `.env` on the server only. Set `NODE_ENV=production`, `TRUST_PROXY=1`, a unique `JWT_SECRET`, the production Supabase connection, and `EMS_IMAGE` to a release-specific image tag. Never commit `.env`.
+4. Confirm the production database migrations have been applied and the first owner is provisioned. Do not run the SQLite backup profile for PostgreSQL.
+5. Build and start one app replica with `docker compose up -d --build`. The Compose file keeps `/app/uploads` persistent and exposes the app only on loopback.
+6. Configure Caddy with [Caddyfile.example](./Caddyfile.example), replacing the placeholder domain. Caddy obtains HTTPS certificates and proxies to `127.0.0.1:3000`.
+7. Schedule `pg_dump` from the VPS to encrypted off-host storage; monitor Docker logs with rotation and periodically test a database restore.
+8. Smoke-test login, creating a custom field, saving a record with it, employee expiry alerts, the supervisor field, and a clerical PDF download.
+9. Keep exactly one app replica while the in-process hourly rules and six-hour expiry timers are enabled. Roll back by setting `EMS_IMAGE` to the previous release tag and running `docker compose up -d` without rebuilding.
+
+Vercel is a public showcase only and must use a separate staging Supabase project with demo data, never the production database.
+- Do not rely on the hourly rules or six-hour expiry timers in serverless functions; they are not a durable scheduler.
+- Socket.IO is initialized only by the standalone server, not by the Vercel Express export.
+- Task proof and voice-note files use local disk and are not durable across serverless instances.
+- Login rate limiting uses in-memory per-process storage, not a shared store across function instances.
 
 ## Vercel
 
-The root `index.js` exports the Express app for Vercel. Import this repository with the project root set to the repository root; Vercel serves files under `public/` and sends dynamic requests to Express. Configure server-only `JWT_SECRET` (unique, at least 32 characters), `DB_BACKEND=postgres`, and either `DATABASE_URL` or the `SUPABASE_URI_HOST`, `SUPABASE_URI_PORT`, `SUPABASE_URI_DATABASE`, `SUPABASE_URI_USER`, and `SUPABASE_DATABASE_PW` fields. The bundled Supabase CA certificate is used for TLS verification. Do not set `DB_BACKEND=sqlite` on Vercel.
+The root `index.js` exports the Express app for Vercel. Use a separate staging Supabase project with demo data for this showcase; never point it at production. Import this repository with the project root set to the repository root; Vercel serves files under `public/` and sends dynamic requests to Express. Configure server-only `JWT_SECRET` (unique, at least 32 characters), `DB_BACKEND=postgres`, and either `DATABASE_URL` or the `SUPABASE_URI_HOST`, `SUPABASE_URI_PORT`, `SUPABASE_URI_DATABASE`, `SUPABASE_URI_USER`, and `SUPABASE_DATABASE_PW` fields. The bundled Supabase CA certificate is used for TLS verification. Do not set `DB_BACKEND=sqlite` on Vercel.
 
 ## What is implemented
 
 | Area | Status |
 |---|---|
-| Offline field work | Service-worker app shell, IndexedDB queue for task actions, basic chat and voice notes with idempotent replay; private task photo proof (JPEG/PNG/WebP, 2 MB); supervisor task updates are attributed to the acting supervisor |
+| Offline field work | Service-worker app shell, IndexedDB queue for task actions and first-party text/voice chat with stable message IDs, read cursors and reconnect backfill; same-tab offline reload shows cached chat read-only, a fresh offline start requires online sign-in, and voice-note audio is not cached for offline playback; private task photo proof (JPEG/PNG/WebP, 2 MB); supervisor task updates are attributed to the acting supervisor |
 | Kiosk / ID-card sign-in | Optional 6–8 digit bcrypt PIN, large keypad, Urdu/English UI and QR scan for `EMS:username` IDs; kiosk sessions expire after 8 hours |
 | Workforce attendance | Daily clock-in/out (manual, department QR `EMS-ATTEND:<CODE>`, or GPS coordinates), supervisor entry with required note, department-scoped views, Pakistan-local work date, and audited actor attribution |
 | Shifts and post roster | Department shifts, daily employee-to-post assignment, overlap-safe unique roster assignment, and roster audit events |
@@ -62,18 +163,18 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 | Login, 7 roles, department-scoped access, audit log | Done |
 | Tasks: assign, timer, start / pause / block (reason required) / progress / review / done, event timeline | Done |
 | Live dashboard (per employee: current task, progress, running timer, idle alert), employee day timeline | Done |
-| Department chat boards: typed messages (task, query, notice, status, suggestion, discussion), notice acknowledgement + "who has seen", message to task, realtime | Done |
+| Department chat boards: typed messages (task, query, notice, status, suggestion, discussion), notice acknowledgement + "who has seen", message to task, realtime, unread counts and offline-first text/voice sync | Done |
 | End-of-Day: planned vs done, per-employee, blockers, overdue, time worked, tomorrow's ranked plan, reassign suggestions, close day and carry forward | Done |
-| Custom task fields per department (text, number, date, select, checkbox, ...) | Done |
-| Custom trades per department (Electrician, Welder, ... added by the head) | Done |
-| Custom registers per department (create your own record type + fields, use immediately) | Done |
+| Custom fields v2 | Task, employee, and register fields; conditional validation, role-filtered values, safe formulas, type-conversion preview, archive/history, English/Urdu metadata; secure custom-file uploads remain deferred |
+| Custom trades | Multiple employee trade assignments with a primary trade, edit/merge, department-scoped trade summaries and EOD reporting |
+| Custom registers | Paginated/searchable records, filters/sorting, saved views, record relations/history, CSV preview/import/export, bulk actions, ten presets, configuration export/import/clone and snapshot restore |
 | Clerical Phase F1 | Template library, versioned drafts, browser print-to-PDF upload, review/return/approve/issue lock, private PDF integrity checks, diary/dispatch register; SQLite local storage and private Supabase Storage adapter |
 | Accounts Phase F2 | Chart of accounts, balanced double-entry documents, monthly accounting periods, maker-checker approval, immutable posting and reversal journals, trial balance, PKR salary profiles and monthly payroll runs with roster-based absences and manual adjustments |
 | 8 departments with starter registers: Clerical, Accounts, Vehicular, Supply, Security, Admin, Technical, **SSR** | Starter (generic registers) |
-| SSR: camera wall (snapshot / MJPEG / HLS), automatic HTTP health checks + offline fault tasks, camera register, searchable extension directory, call log, PBX CDR CSV import & daily call stats, faults | Done |
+| SSR: camera wall (snapshot / MJPEG / HLS), manually invoked HTTP health checks + offline fault tasks, camera register, searchable extension directory, call log, PBX CDR CSV import & daily call stats, faults | Partial: no automatic health polling |
 | Technical: 20-second cross-department fault tickets (QR asset scan, SLA timers/escalation, live status, 1–5 requester rating with low-rating auto-reopen), preventive maintenance schedules | Done |
 | Supply & Store: item master, cross-dept indent → approval → issue, GRN & running stock ledger, low-stock reorder alerts, physical stock-take variance approval | Done |
-| Vehicular & Fleet: vehicle registry, document expiry & km service alerts, driver phone GPS / optional Traccar sync, trail replay, geofence alerts, trips & fuel, maintenance | Done |
+| Vehicular & Fleet: vehicle registry, document expiry & km service alerts, driver phone GPS; manually invoked, environment-configured Traccar sync, trail replay, geofence alerts, trips & fuel, maintenance | Partial: no Traccar admin setup or scheduled polling |
 | Security: visitors with host approval, gate pass and gate check-in/out | Done |
 | Security: ordered QR patrol checkpoints, missed-checkpoint alerts and supervisor resolution | Done |
 | Security: shift handover (acknowledged), incidents (auto-task), panic broadcast, vehicle/material gate log, keys & equipment register | Done |
@@ -81,7 +182,7 @@ The root `index.js` exports the Express app for Vercel. Import this repository w
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
-Biometric attendance hardware integration; Asterisk/FreePBX AMI live call status; Word-like / Excel-like editors (OnlyOffice / Univer integration), WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests. Phase F1 intentionally uses browser-generated PDFs rather than rich document editing; Vercel deployments need server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before enabling private PDF storage. Phase F2 requires its additive Supabase migration before the Accounts APIs can be used in a Postgres deployment.
+Biometric attendance hardware integration; automatic/scheduled SSR camera health polling (checks are manually invoked); Traccar admin configuration and scheduled polling (sync is manually invoked and environment-configured); Asterisk/FreePBX AMI live call status; Word-like / Excel-like editors (OnlyOffice / Univer integration), WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests. Secure file/photo uploads for custom fields are not enabled. Phase F1 intentionally uses browser-generated PDFs rather than rich document editing; Vercel deployments need server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before enabling private PDF storage.
 
 ## Structure
 
@@ -91,14 +192,17 @@ server/
   db.js           SQLite schema (portable SQL)
   auth.js         JWT, roles, department permission helpers
   realtime.js     Socket.IO rooms per department
-  custom.js       custom-field validation
+  custom.js       custom-field validation and role rules
+  formula.js      safe calculated-field parser/evaluator
+  migrate.js      numbered SQLite schema upgrades and pre-rebuild backups
+  config-history.js configuration snapshots and restore
   time.js         local-day helpers (reports)
   seed.js         demo data (departments, SSR, registers, tasks)
-  routes/         org, custom, tasks, chat, clerical, accounts, reports
+  routes/         org, custom, custom-v2, tasks, chat, clerical, accounts, reports
 public/           index.html, app.js (all views), style.css, manifest.json
 scripts/smoke-test.js
 docs/PROMPT.md    master prompt for an AI coding agent
-docs/             roadmap and feature demo guides
+docs/             roadmap, feature guides, and [custom-fields reference](docs/CUSTOM-FIELDS.md)
 ```
 
 ## Design rules to keep

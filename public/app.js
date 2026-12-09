@@ -5,8 +5,10 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, pollTimer: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null };
+const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, pollTimer: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null, offlineMode: false };
 let refreshInFlight = null;
+let sessionResumeInFlight = null;
+const OFFLINE_SESSION_KEY = 'ecmsOfflineSession';
 
 const I18N = {
   en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', tickets: 'Fault Tickets', supply: 'Supply & Indents', fleet: 'Fleet & GPS', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', secops: 'Security Ops', handover: 'Shift handover', incidents: 'Incidents', panic: 'Panic alert', gateLog: 'Vehicle & material', equipment: 'Keys & equipment', clockIn: 'Clock in', clockOut: 'Clock out', clockQr: 'QR', clockGps: 'GPS', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
@@ -45,6 +47,11 @@ Object.assign(I18N.en, {
   noDispatch: 'No dispatch entries yet.', noTemplates: 'No templates yet. A manager can create one.',
   description: 'Description', archive: 'Archive',
   reasonForReturn: 'Reason for return:',
+  logoutQueuedTitle: 'Pending chat updates',
+  logoutQueuedMessage: 'You have {messages} unsent message(s) and {other} other queued update(s). Logging out will discard them and this account’s cached chat on this device.',
+  logoutQueuedConfirm: 'Log out and discard',
+  playVoiceNote: 'Play voice note',
+  voiceOfflineReason: 'Audio is not cached, so voice notes cannot play offline.',
 });
 Object.assign(I18N.ur, {
   clerical: 'دستاویزات و ڈاک', documents: 'دستاویزات', templates: 'نمونے', dispatch: 'ڈائری / ڈاک',
@@ -79,6 +86,11 @@ Object.assign(I18N.ur, {
   noDispatch: 'ابھی ڈاک کا کوئی اندراج نہیں۔', noTemplates: 'ابھی کوئی نمونہ نہیں۔ منتظم بنا سکتا ہے۔',
   description: 'تفصیل', archive: 'غیر فعال کریں',
   reasonForReturn: 'واپسی کی وجہ:',
+  logoutQueuedTitle: 'چیٹ اپ ڈیٹس زیرِ التوا',
+  logoutQueuedMessage: 'آپ کے {messages} پیغامات اور {other} دیگر اپ ڈیٹس زیرِ التوا ہیں۔ لاگ آؤٹ کرنے سے یہ اور اس اکاؤنٹ کی محفوظ چیٹ اس ڈیوائس سے حذف ہو جائے گی۔',
+  logoutQueuedConfirm: 'حذف کر کے لاگ آؤٹ',
+  playVoiceNote: 'وائس نوٹ چلائیں',
+  voiceOfflineReason: 'آڈیو محفوظ نہیں، اس لیے آف لائن وائس نوٹ نہیں چل سکتا۔',
 });
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -118,7 +130,13 @@ async function api(method, url, body, options = {}) {
   const idempotencyKey = options.idempotencyKey || (queueable ? newMutationId() : null);
   const enqueue = async () => {
     if (!queueable || options.replay || !state.user) return null;
-    await window.ecmsOffline.add({ idempotencyKey, userId: Number(state.user.id), method, url, body: body || {}, createdAt: new Date().toISOString(), status: 'pending' });
+    const channelMatch = String(url).match(/^\/channels\/(\d+)\//);
+    await window.ecmsOffline.add({
+      idempotencyKey, userId: Number(state.user.id), method, url, body: body || {},
+      channelId: Number(options.channelId) || (channelMatch ? Number(channelMatch[1]) : null),
+      clientId: body && body.client_id || null,
+      createdAt: new Date().toISOString(), status: 'pending',
+    });
     await refreshOfflineIndicator();
     toast(state.lang === 'ur' ? 'آف لائن: اپ ڈیٹ محفوظ ہے، کنکشن بحال ہونے پر بھیج دی جائے گی۔' : 'Offline: update saved and will sync when connected.');
     return { queued: true, idempotencyKey };
@@ -134,17 +152,33 @@ async function api(method, url, body, options = {}) {
   catch (error) { const queued = await enqueue(); if (queued) return queued; throw error; }
   if (res.status === 401 && !['/auth/login', '/auth/refresh', '/auth/logout'].includes(url)) {
     try { await refreshAccessToken(); res = await request(); }
-    catch { logout(); const error = new Error('Session expired'); error.status = 401; throw error; }
+    catch { expireSession(); const error = new Error('Session expired'); error.status = 401; throw error; }
   }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && state.user) { logout(); const error = new Error('Session expired'); error.status = 401; throw error; }
-  if (!res.ok) { const error = new Error(data.error || 'Request failed'); error.status = res.status; throw error; }
+  if (res.status === 401 && state.user) { expireSession(); const error = new Error('Session expired'); error.status = 401; throw error; }
+  if (!res.ok) {
+    if (res.status >= 500) { const queued = await enqueue(); if (queued) return queued; }
+    const error = new Error(data.error || 'Request failed'); error.status = res.status; throw error;
+  }
   return data;
 }
 function newMutationId() {
   if (globalThis.crypto && crypto.randomUUID) return crypto.randomUUID();
-  const bytes = new Uint8Array(24); crypto.getRandomValues(bytes);
-  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  if (globalThis.crypto && crypto.getRandomValues) {
+    const bytes = new Uint8Array(24); crypto.getRandomValues(bytes);
+    return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+function newClientId() {
+  if (globalThis.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (globalThis.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 let offlineSyncInFlight = false;
 async function refreshOfflineIndicator() {
@@ -152,7 +186,7 @@ async function refreshOfflineIndicator() {
   if (!el || !state.user) return;
   let count = 0;
   try { count = (await window.ecmsOffline.list(state.user.id)).length; } catch {}
-  const offline = !navigator.onLine;
+  const offline = !navigator.onLine || state.offlineMode;
   el.classList.toggle('offline', offline); el.classList.toggle('pending', count > 0);
   el.textContent = state.lang === 'ur'
     ? (offline ? 'آف لائن · ' + count + ' زیرِ التوا' : count ? count + ' زیرِ التوا' : 'آن لائن')
@@ -161,24 +195,151 @@ async function refreshOfflineIndicator() {
 }
 async function syncOfflineQueue(retryBlocked = false) {
   if (offlineSyncInFlight || !navigator.onLine || !state.user || !state.token) return;
+  if (state.offlineMode) {
+    await resumeOnlineSession(false);
+    if (state.offlineMode || !state.user || !state.token) return;
+  }
   offlineSyncInFlight = true; let synced = 0;
+  const blockedChannels = new Set();
   try {
     for (const item of await window.ecmsOffline.list(state.user.id)) {
-      if (item.status === 'blocked' && !retryBlocked) continue;
+      if (item.channelId && blockedChannels.has(item.channelId)) continue;
+      if (['failed', 'blocked'].includes(item.status) && !retryBlocked) {
+        if (item.channelId) blockedChannels.add(item.channelId);
+        continue;
+      }
+      await window.ecmsOffline.update(item.idempotencyKey, { status: 'sending', error: null });
       try {
-        await api(item.method, item.url, item.body, { queueable: true, idempotencyKey: item.idempotencyKey, replay: true });
+        const response = await api(item.method, item.url, item.body, { queueable: true, idempotencyKey: item.idempotencyKey, replay: true });
+        if (item.clientId && response && response.id) {
+          await cacheChatResponse(item.userId, item.channelId, { ...response, sync_status: 'sent' });
+        }
+        await window.ecmsOffline.update(item.idempotencyKey, { status: 'sent', serverId: response && response.id || null });
         await window.ecmsOffline.remove(item.idempotencyKey); synced++;
       } catch (error) {
         if (error.status && error.status >= 400 && error.status < 500 && error.status !== 401) {
-          await window.ecmsOffline.update(item.idempotencyKey, { status: 'blocked', error: error.message });
+          await window.ecmsOffline.update(item.idempotencyKey, { status: 'failed', error: error.message });
+          if (item.channelId) blockedChannels.add(item.channelId);
           toast('A queued update needs attention: ' + error.message, true); continue;
         }
+        await window.ecmsOffline.update(item.idempotencyKey, { status: 'pending', error: error.message });
+        if (item.channelId) blockedChannels.add(item.channelId);
         break;
       }
     }
   } finally { offlineSyncInFlight = false; await refreshOfflineIndicator(); }
-  if (synced && state.user && location.hash) route();
+  if (state.user && !state.offlineMode) {
+    try { await backfillCachedChatChannels(); }
+    catch (error) { toast('Messages are queued, but chat history could not be refreshed: ' + error.message, true); }
+  }
+  if ((synced || location.hash === '#/chat') && state.user) route();
 }
+
+function saveOfflineSession() {
+  if (!state.user) return;
+  const snapshot = {
+    user: {
+      id: Number(state.user.id), full_name: state.user.full_name,
+      role: state.user.role, department_id: state.user.department_id,
+    },
+    depts: state.depts.map((department) => ({
+      id: Number(department.id), code: department.code, name: department.name, name_ur: department.name_ur, icon: department.icon,
+    })),
+    deptId: state.deptId,
+    savedAt: new Date().toISOString(),
+  };
+  sessionStorage.setItem(OFFLINE_SESSION_KEY, JSON.stringify(snapshot));
+}
+
+function restoreOfflineSession() {
+  if (!state.token) return false;
+  let snapshot;
+  try { snapshot = JSON.parse(sessionStorage.getItem(OFFLINE_SESSION_KEY) || 'null'); }
+  catch { return false; }
+  if (!snapshot || !snapshot.user || !Number.isSafeInteger(Number(snapshot.user.id)) || !Array.isArray(snapshot.depts)) return false;
+  state.user = snapshot.user;
+  state.depts = snapshot.depts;
+  state.deptId = Number(snapshot.deptId) || Number(state.user.department_id) || (state.depts[0] && Number(state.depts[0].id)) || null;
+  state.users = [];
+  state.config = { recordTypes: [] };
+  state.offlineMode = true;
+  if (!location.hash || !location.hash.startsWith('#/chat')) location.hash = '#/chat';
+  layout();
+  route();
+  refreshOfflineIndicator();
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = setInterval(() => { if (navigator.onLine) resumeOnlineSession(); }, 10000);
+  return true;
+}
+
+async function resumeOnlineSession(syncQueue = true) {
+  if (!state.offlineMode || !navigator.onLine || sessionResumeInFlight) return;
+  sessionResumeInFlight = (async () => {
+    try {
+      state.user = await api('GET', '/me');
+      if (state.user.must_change_password) { state.offlineMode = false; return forcedPasswordScreen(); }
+      state.depts = await api('GET', '/departments');
+      state.deptId = state.user.department_id || (state.depts[0] && state.depts[0].id);
+      await loadConfig();
+      state.offlineMode = false;
+      saveOfflineSession();
+      connectSocket();
+      layout();
+      if (syncQueue) await syncOfflineQueue();
+      else route();
+    } catch (error) {
+      console.error('Could not resume the authenticated offline chat session:', error.message);
+    }
+  })().finally(() => { sessionResumeInFlight = null; });
+  return sessionResumeInFlight;
+}
+
+async function cacheChatResponse(userId, channelId, message) {
+  if (!Number(userId) || !Number(channelId) || !message || message.id === undefined) return;
+  const cached = await window.ecmsOffline.getChatMessages(userId, channelId) || [];
+  await window.ecmsOffline.putChatMessages(userId, channelId, [...cached, message]);
+}
+
+function isTransientApiError(error) {
+  return !navigator.onLine || !error.status || error.status >= 500;
+}
+
+async function chatChannelList() {
+  const cached = await window.ecmsOffline.getChatChannels(state.user.id);
+  if (state.offlineMode || !navigator.onLine) return cached || [];
+  try {
+    const channels = await api('GET', '/channels');
+    await window.ecmsOffline.putChatChannels(state.user.id, channels);
+    return channels;
+  } catch (error) {
+    if (isTransientApiError(error) && cached !== null) return cached;
+    throw error;
+  }
+}
+
+async function backfillCachedChatChannels() {
+  if (!state.user || !navigator.onLine || state.offlineMode) return;
+  const channels = await api('GET', '/channels');
+  await window.ecmsOffline.putChatChannels(state.user.id, channels);
+  for (const channel of channels) {
+    let cached = await window.ecmsOffline.getChatMessages(state.user.id, channel.id) || [];
+    if (!cached.length) {
+      const latest = await api('GET', `/channels/${channel.id}/messages`);
+      await window.ecmsOffline.putChatMessages(state.user.id, channel.id, latest);
+      continue;
+    }
+    let cursor = cached.reduce((maximum, message) => Math.max(maximum, Number(message.id) || 0), 0);
+    while (cursor > 0) {
+      const page = await api('GET', `/channels/${channel.id}/messages?after=${cursor}&limit=100`);
+      if (!page.rows.length) break;
+      cached = await window.ecmsOffline.putChatMessages(state.user.id, channel.id, page.rows);
+      const next = Number(page.next_cursor);
+      if (!page.has_more || !Number.isSafeInteger(next) || next <= cursor) break;
+      cursor = next;
+    }
+  }
+}
+
 function toast(msg, err) {
   const el = document.createElement('div'); el.className = 'toast' + (err ? ' err' : ''); el.textContent = msg;
   $('#toasts').appendChild(el); setTimeout(() => el.remove(), 4500);
@@ -197,38 +358,71 @@ function modal(title, html, onMount) {
 }
 
 // ---------------------------------------------------------------- custom field rendering (used everywhere)
+let customFieldInputId = 0;
 function fieldInput(f, value) {
-  const id = 'cf_' + f.key; const req = f.required ? ' <b style="color:#d33c3c">*</b>' : '';
+  const name = 'cf_' + f.key; const id = `${name}_${++customFieldInputId}`; const req = f.required ? ' <b style="color:#d33c3c">*</b>' : '';
   const v = value === undefined || value === null ? '' : value;
+  const condition = f.visible_when ? `data-visible-when="${esc(JSON.stringify(f.visible_when))}" hidden` : '';
+  const options = (f.options || []).map((option) => typeof option === 'string' ? { value: option, label: option } : option);
   let input;
   switch (f.type) {
-    case 'textarea': input = `<textarea name="${id}">${esc(v)}</textarea>`; break;
-    case 'number': input = `<input type="number" step="any" name="${id}" value="${esc(v)}">`; break;
-    case 'date': input = `<input type="date" name="${id}" value="${esc(String(v).slice(0, 10))}">`; break;
-    case 'datetime': input = `<input type="datetime-local" name="${id}" value="${esc(v ? new Date(v).toLocaleString('sv').replace(' ', 'T').slice(0, 16) : '')}">`; break;
-    case 'select': input = `<select name="${id}"><option value=""></option>${(f.options || []).map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`; break;
-    case 'checkbox': return `<div class="check"><input type="checkbox" name="${id}" ${v ? 'checked' : ''}><span>${esc(f.label)}</span></div>`;
-    case 'phone': input = `<input type="tel" name="${id}" value="${esc(v)}">`; break;
-    case 'url': input = `<input type="url" name="${id}" value="${esc(v)}" placeholder="https://...">`; break;
-    default: input = `<input type="text" name="${id}" value="${esc(v)}">`;
+    case 'textarea': input = `<textarea id="${esc(id)}" name="${esc(name)}">${esc(v)}</textarea>`; break;
+    case 'number': input = `<input id="${esc(id)}" type="number" step="any" name="${esc(name)}" value="${esc(v)}">`; break;
+    case 'date': input = `<input id="${esc(id)}" type="date" name="${esc(name)}" value="${esc(String(v).slice(0, 10))}">`; break;
+    case 'datetime': input = `<input id="${esc(id)}" type="datetime-local" name="${esc(name)}" value="${esc(v ? new Date(v).toLocaleString('sv').replace(' ', 'T').slice(0, 16) : '')}">`; break;
+    case 'time': input = `<input id="${esc(id)}" type="time" name="${esc(name)}" value="${esc(v)}">`; break;
+    case 'email': input = `<input id="${esc(id)}" type="email" name="${esc(name)}" value="${esc(v)}">`; break;
+    case 'currency': case 'percent': case 'rating':
+      input = `<input id="${esc(id)}" type="number" step="${f.type === 'rating' ? '1' : 'any'}" name="${esc(name)}" value="${esc(v)}">`; break;
+    case 'select': input = `<select id="${esc(id)}" name="${esc(name)}"><option value=""></option>${options.filter((o) => o.active !== false).map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(v) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`; break;
+    case 'multiselect': input = `<select id="${esc(id)}" name="${esc(name)}" multiple>${options.filter((o) => o.active !== false).map((o) => `<option value="${esc(o.value)}" ${(Array.isArray(v) && v.map(String).includes(String(o.value))) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`; break;
+    case 'checkbox': return `<div class="check"><input id="${esc(id)}" type="checkbox" name="${esc(name)}" ${v ? 'checked' : ''}><label for="${esc(id)}">${esc(f.label)}${req}</label></div>`;
+    case 'phone': input = `<input id="${esc(id)}" type="tel" name="${esc(name)}" value="${esc(v)}">`; break;
+    case 'url': input = `<input id="${esc(id)}" type="url" name="${esc(name)}" value="${esc(v)}" placeholder="https://...">`; break;
+    case 'calculated': input = `<input id="${esc(id)}" type="text" name="${esc(name)}" value="${esc(v)}" readonly>`; break;
+    case 'section': return `<div class="full"><h3>${esc(f.label)}</h3></div>`;
+    case 'file': case 'photo': input = `<input id="${esc(id)}" type="text" value="${esc(v)}" data-always-disabled="1" disabled placeholder="Secure upload is not available yet">`; break;
+    default: input = `<input id="${esc(id)}" type="text" name="${esc(name)}" value="${esc(v)}">`;
   }
-  return `<div class="${f.type === 'textarea' ? 'full' : ''}"><label>${esc(f.label)}${req}</label>${input}</div>`;
+  return `<div class="${f.type === 'textarea' ? 'full' : ''}" data-custom-field="${esc(f.key)}" ${condition}><label for="${esc(id)}">${esc(f.label)}${req}</label>${input}</div>`;
 }
 function readFields(root, defs) {
   const out = {};
   for (const f of defs) {
     const el = $(`[name="cf_${f.key}"]`, root); if (!el) continue;
+    if (el.closest('[data-custom-field]')?.hidden) continue;
     if (f.type === 'checkbox') out[f.key] = el.checked;
     else if (f.type === 'datetime') out[f.key] = el.value ? new Date(el.value).toISOString() : '';
+    else if (f.type === 'multiselect') out[f.key] = Array.from(el.selectedOptions).map((option) => option.value);
     else out[f.key] = el.value;
   }
   return out;
+}
+function syncConditionalFields(form, defs) {
+  const values = readFields(form, defs);
+  for (const wrapper of form.querySelectorAll('[data-custom-field]')) {
+    const definition = defs.find((field) => field.key === wrapper.dataset.customField);
+    if (!definition) continue;
+    const visible = !definition.visible_when || window.ECMSFieldConditions.matches(definition.visible_when, values);
+    const required = definition.required || (definition.required_when
+      && window.ECMSFieldConditions.matches(definition.required_when, values));
+    wrapper.hidden = !visible;
+    for (const control of wrapper.querySelectorAll('input,select,textarea')) {
+      control.disabled = !visible || control.dataset.alwaysDisabled === '1';
+      control.required = Boolean(required && visible);
+    }
+  }
 }
 const showValue = (f, v) => {
   if (v === undefined || v === null || v === '') return '';
   if (f.type === 'checkbox') return v ? 'Yes' : 'No';
   if (f.type === 'datetime') return dt(v);
   if (f.type === 'url') return `<a href="${esc(v)}" target="_blank" rel="noopener">link</a>`;
+  if (f.type === 'select' || f.type === 'multiselect') {
+    const options = (f.options || []).map((option) => typeof option === 'string' ? { value: option, label: option } : option);
+    const values = Array.isArray(v) ? v : [v];
+    return values.map((value) => esc((options.find((option) => String(option.value) === String(value)) || {}).label || value)).join(', ');
+  }
   return esc(v);
 };
 
@@ -238,11 +432,11 @@ function loginScreen() {
   $('#app').innerHTML = `<div class="login-wrap"><div class="login-card">
     <h1>ECMS</h1><p>Enterprise Command &amp; Management System</p>
     <div class="tabs"><button class="active" id="password-tab">${t('passwordLogin')}</button><button id="kiosk-tab">${t('kiosk')}</button></div>
-    <form id="lf"><label>${t('username')}</label><input name="u" autocomplete="username" autofocus required>
-      <label>${t('password')}</label><input name="p" type="password" autocomplete="current-password" required>
+    <form id="lf"><label for="login-username">${t('username')}</label><input id="login-username" name="u" autocomplete="username" autofocus required>
+      <label for="login-password">${t('password')}</label><input id="login-password" name="p" type="password" autocomplete="current-password" required>
       <div class="row" style="margin-top:16px"><button class="btn grow" type="submit">${t('login')}</button></div></form>
-    <form id="kiosk-login" hidden><label>${t('employeeId')}</label><div class="row"><input id="kiosk-user" class="grow" autocomplete="username" required><button class="btn sec" type="button" id="scan-id">📷 ${t('scanId')}</button></div>
-      <label>${t('pin')}</label><input id="kiosk-pin" type="password" inputmode="numeric" pattern="[0-9]{6,8}" maxlength="8" autocomplete="one-time-code" required>
+    <form id="kiosk-login" hidden><label for="kiosk-user">${t('employeeId')}</label><div class="row"><input id="kiosk-user" class="grow" autocomplete="username" required><button class="btn sec" type="button" id="scan-id">📷 ${t('scanId')}</button></div>
+      <label for="kiosk-pin">${t('pin')}</label><input id="kiosk-pin" type="password" inputmode="numeric" pattern="[0-9]{6,8}" maxlength="8" autocomplete="one-time-code" required>
       <div class="pin-pad">${'1234567890'.split('').map((n) => `<button class="btn sec" type="button" data-pin="${n}">${n}</button>`).join('')}<button class="btn sec" type="button" data-pin="clear">⌫</button></div>
       <button class="btn green big grow" type="submit">🪪 ${t('login')}</button></form>
     <div class="row end" style="margin-top:14px"><button class="btn sec" type="button" id="lang">${state.lang === 'en' ? 'اردو' : 'English'}</button></div>
@@ -297,11 +491,64 @@ async function scanKioskId() {
   });
 }
 
-function logout() {
+function confirmDiscardOutbox(messageCount, otherCount) {
+  const message = t('logoutQueuedMessage')
+    .replace('{messages}', String(messageCount))
+    .replace('{other}', String(otherCount));
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (discard) => {
+      if (settled) return;
+      settled = true;
+      close();
+      resolve(discard);
+    };
+    const close = modal(t('logoutQueuedTitle'), `<p>${esc(message)}</p>
+      <div class="row end" style="margin-top:14px">
+        <button id="logout-cancel" class="btn sec" type="button" autofocus>${t('cancel')}</button>
+        <button id="logout-discard" class="btn red" type="button">${t('logoutQueuedConfirm')}</button>
+      </div>`);
+    const overlay = $$('.modal-bg').at(-1);
+    $('#logout-cancel', overlay).onclick = () => finish(false);
+    $('#logout-discard', overlay).onclick = () => finish(true);
+    $('.x', overlay).onclick = () => finish(false);
+    overlay.addEventListener('mousedown', (event) => {
+      if (event.target === overlay) finish(false);
+    }, true);
+    overlay.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') finish(false);
+    });
+    $('#logout-cancel', overlay).focus();
+  });
+}
+
+function endSession() {
   fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
-  sessionStorage.removeItem('ecmsToken'); localStorage.removeItem('ecmsToken'); state.token = null; state.user = null;
+  sessionStorage.removeItem('ecmsToken'); sessionStorage.removeItem(OFFLINE_SESSION_KEY);
+  localStorage.removeItem('ecmsToken'); state.token = null; state.user = null; state.offlineMode = false;
+  if (state.cleanup) { state.cleanup(); state.cleanup = null; }
+  state.onEvent = null;
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = null;
   if (state.socket) state.socket.close(); state.socket = null;
   loginScreen();
+}
+
+function expireSession() {
+  endSession();
+}
+
+async function logout() {
+  const userId = state.user && Number(state.user.id);
+  if (userId) {
+    const queued = await window.ecmsOffline.list(userId);
+    if (queued.length) {
+      const messageCount = queued.filter((item) => /\/(?:messages|voice-notes)$/.test(item.url)).length;
+      if (!await confirmDiscardOutbox(messageCount, queued.length - messageCount)) return;
+    }
+    await window.ecmsOffline.clearUserData(userId);
+  }
+  endSession();
 }
 
 function changePasswordModal() {
@@ -356,16 +603,25 @@ function forcedPasswordScreen() {
 
 async function boot() {
   if (!state.token) {
-    try { await refreshAccessToken(); } catch { return loginScreen(); }
+    try { await refreshAccessToken(); } catch { return restoreOfflineSession() || loginScreen(); }
   }
   try {
     state.user = await api('GET', '/me');
     if (state.user.must_change_password) return forcedPasswordScreen();
     state.depts = await api('GET', '/departments');
-  } catch { return loginScreen(); }
+  } catch (error) {
+    if ((!error.status || error.status >= 500) && restoreOfflineSession()) return;
+    return loginScreen();
+  }
   state.deptId = state.user.department_id || (state.depts[0] && state.depts[0].id);
   if (!state.deptId) { emptyOrganizationScreen(); return; }
-  await loadConfig();
+  try { await loadConfig(); }
+  catch (error) {
+    if ((!error.status || error.status >= 500) && restoreOfflineSession()) return;
+    throw error;
+  }
+  state.offlineMode = false;
+  saveOfflineSession();
   connectSocket();
   layout();
   route();
@@ -383,7 +639,7 @@ function emptyOrganizationScreen() {
        <button class="btn grow" style="margin-top:14px">Create department</button></form>`
     : '<p class="muted">No department has been set up yet. Ask your EMS owner to create the first department.</p>';
   $('#app').innerHTML = `<div class="login-wrap"><section class="login-card"><h1>Set up EMS</h1>${ownerForm}<button id="empty-logout" class="btn sec" style="margin-top:12px">${t('logout')}</button></section></div>`;
-  $('#empty-logout').onclick = logout;
+  $('#empty-logout').onclick = guard(logout);
   const form = $('#first-dept-form');
   if (form) form.onsubmit = guard(async (event) => {
     event.preventDefault();
@@ -427,7 +683,7 @@ function connectSocket() {
       if (state.socket !== socket) return;
       socket.auth = { token };
       socket.connect();
-    } catch { logout(); }
+    } catch { expireSession(); }
   });
   socket.on('disconnect', async (reason) => {
     if (reason !== 'io server disconnect' || state.socket !== socket) return;
@@ -436,7 +692,7 @@ function connectSocket() {
       if (state.socket !== socket) return;
       socket.auth = { token };
       socket.connect();
-    } catch { logout(); }
+    } catch { expireSession(); }
   });
   for (const ev of ['task:update', 'live:update', 'message:new', 'notice:ack', 'record:change', 'attendance:update', 'roster:update', 'leave:update', 'visitor:update', 'patrol:update', 'handover:update', 'incident:update', 'panic:alert', 'gate:update', 'equipment:update', 'ticket:update', 'pm:update', 'ssr:health', 'ssr:calls', 'supply:update', 'vehicle:update', 'vehicle:geofence', 'presence']) {
     state.socket.on(ev, (p) => {
@@ -510,10 +766,10 @@ function layout() {
     <div class="main"><div class="top">
       <button class="btn sec menu-btn" id="menu">☰</button>
       <div class="title">${d ? esc(d.icon || '') + ' ' + esc(d.name) : 'ECMS'}</div>
-      ${allDepts() ? `<select id="deptsel">${state.depts.map((x) => `<option value="${x.id}" ${x.id === state.deptId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+      ${allDepts() ? `<select id="deptsel" aria-label="Department">${state.depts.map((x) => `<option value="${x.id}" ${x.id === state.deptId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
       <span class="muted small">${esc(state.user.full_name)} · ${esc(state.user.role)}</span><button id="sync-status" class="sync-status" type="button" aria-live="polite"></button></div>
       <div id="panic-banner"></div><div id="view"></div></div></div>`;
-  $('#logout').onclick = logout;
+  $('#logout').onclick = guard(logout);
   $('#pwchange').onclick = changePasswordModal;
   $('#kiosk-pin').onclick = kioskPinModal;
   $('#langbtn').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); layout(); route(); };
@@ -526,11 +782,20 @@ function layout() {
   $('#sync-status').onclick = () => syncOfflineQueue(true);
 }
 
+window.addEventListener('online', () => {
+  if (state.offlineMode) resumeOnlineSession();
+  else syncOfflineQueue();
+});
+window.addEventListener('offline', () => {
+  if (location.hash.startsWith('#/chat')) route();
+});
+
 function route() {
   if (!state.user) return;
   if (state.cleanup) { state.cleanup(); state.cleanup = null; }
   state.onEvent = null;
   const h = location.hash || (state.user.role === 'field' ? '#/my' : '#/live');
+  if (state.offlineMode && !h.startsWith('#/chat')) { location.hash = '#/chat'; return; }
   $$('#side a[data-h]').forEach((a) => a.classList.toggle('active', a.dataset.h === h || (h.startsWith('#/rec') && a.dataset.h === h)));
   const [, name, arg] = h.split('/');
   const view = views[name] || views.live;
@@ -1075,38 +1340,157 @@ async function taskModal(id, reload) {
 
 // ===== Chat boards =====
 views.chat = async (root) => {
-  const channels = await api('GET', '/channels');
-  let cur = (channels.find((c) => c.department_id === state.deptId) || channels[0]);
-  let msgs = []; let kindFilter = '';
+  let cancelled = false;
+  let channelLoad = 0;
+  const cleanup = () => { cancelled = true; channelLoad++; };
+  state.cleanup = cleanup;
+  let channels = await chatChannelList();
+  if (cancelled) return;
+  const channelStorageKey = `ecmsChatChannel:${Number(state.user.id)}`;
+  const savedChannelId = Number(sessionStorage.getItem(channelStorageKey));
+  let cur = channels.find((c) => Number(c.id) === savedChannelId)
+    || channels.find((c) => Number(c.department_id) === Number(state.deptId))
+    || channels[0] || null;
+  let msgs = []; let channelItems = []; let kindFilter = '';
   let recorder = null; let voiceStream = null; let voiceChunks = [];
   const KIND_ICON = { discussion: '💬', task: '📌', query: '❓', notice: '📢', status: '📍', suggestion: '💡' };
-  async function openChannel(ch) {
-    cur = ch; msgs = await api('GET', `/channels/${ch.id}/messages${kindFilter ? '?kind=' + kindFilter : ''}`); draw(true);
+  const statusLabel = { pending: 'Pending', sending: 'Sending', failed: 'Failed', blocked: 'Failed', sent: 'Sent' };
+  async function channelOutbox(channelId) {
+    return (await window.ecmsOffline.list(state.user.id)).filter((item) => Number(item.channelId) === Number(channelId));
   }
-  const mgrHere = () => (cur.department_id ? (state.user.role === 'owner' || (isMgr() && state.user.department_id === cur.department_id)) : ['owner', 'head'].includes(state.user.role));
+  function localMessage(item) {
+    const voice = /\/voice-notes$/.test(item.url);
+    const clientId = item.clientId || item.body?.client_id;
+    return {
+      id: `pending-${clientId || item.idempotencyKey}`,
+      client_id: clientId,
+      user_id: Number(state.user.id),
+      user_name: state.user.full_name,
+      kind: voice ? 'discussion' : item.body?.kind || 'discussion',
+      body: voice ? `voice-note:${clientId || item.idempotencyKey}` : item.body?.body || '',
+      created_at: item.body?.client_created_at || item.createdAt,
+      pending: true,
+      sync_status: item.status === 'blocked' ? 'failed' : item.status || 'pending',
+      queue_sequence: item.sequence,
+      queue_key: item.idempotencyKey,
+      queue_error: item.error,
+      acks: 0,
+      acked: false,
+    };
+  }
+  async function openChannel(ch) {
+    const requestId = ++channelLoad;
+    cur = ch;
+    if (!cur) { msgs = []; draw(false); return; }
+    const channelId = Number(ch.id);
+    sessionStorage.setItem(channelStorageKey, String(channelId));
+    const cachedMessages = await window.ecmsOffline.getChatMessages(state.user.id, channelId);
+    if (cancelled || requestId !== channelLoad) return;
+    const cache = cachedMessages || [];
+    let messages = cache;
+    if (state.offlineMode || !navigator.onLine) messages = cache;
+    else {
+      try {
+        const url = `/channels/${channelId}/messages${kindFilter ? '?kind=' + kindFilter : ''}`;
+        const latest = await api('GET', url);
+        if (cancelled || requestId !== channelLoad) return;
+        messages = await window.ecmsOffline.putChatMessages(state.user.id, channelId, latest);
+      } catch (error) {
+        if (cancelled || requestId !== channelLoad) return;
+        if (!isTransientApiError(error) || cachedMessages === null) throw error;
+        messages = cache;
+      }
+    }
+    if (cancelled || requestId !== channelLoad) return;
+    msgs = kindFilter ? messages.filter((message) => message.kind === kindFilter) : messages;
+    channelItems = await channelOutbox(channelId);
+    if (cancelled || requestId !== channelLoad) return;
+    const pendingAcks = new Set(channelItems.map((item) => {
+      const match = String(item.url).match(/^\/messages\/(\d+)\/ack$/);
+      return match ? Number(match[1]) : null;
+    }).filter(Boolean));
+    msgs = window.ecmsOffline.reconcileMessages(
+      msgs.map((message) => pendingAcks.has(Number(message.id)) ? { ...message, acked: true, ack_pending: true } : message),
+      channelItems.filter((item) => /\/(?:messages|voice-notes)$/.test(item.url)).map(localMessage),
+    );
+    cur = channels.find((channel) => Number(channel.id) === channelId) || ch;
+    const lastMessageId = msgs.reduce((maximum, message) => Math.max(maximum, Number(message.id) || 0), 0);
+    if (state.user.role !== 'auditor' && lastMessageId > Number(cur.last_read_message_id || 0)) {
+      cur.last_read_message_id = lastMessageId;
+      cur.unread_count = 0;
+      await window.ecmsOffline.putChatChannels(state.user.id, channels);
+      if (cancelled || requestId !== channelLoad) return;
+      const result = await api('POST', `/channels/${channelId}/read-cursor`, { last_read_message_id: lastMessageId }, { queueable: true, channelId });
+      if (cancelled || requestId !== channelLoad) return;
+      if (!result.queued) {
+        cur.last_read_message_id = Number(result.last_read_message_id);
+        await window.ecmsOffline.putChatChannels(state.user.id, channels);
+      } else channelItems = await channelOutbox(channelId);
+    }
+    if (cancelled || requestId !== channelLoad) return;
+    draw(true);
+  }
+  async function refreshChannelList() {
+    channels = await chatChannelList();
+    if (cancelled) return;
+    const selectedChannel = cur && channels.find((channel) => Number(channel.id) === Number(cur.id));
+    if (selectedChannel) cur = selectedChannel;
+    else {
+      cur = channels.find((channel) => Number(channel.department_id) === Number(state.deptId)) || channels[0] || null;
+      return openChannel(cur);
+    }
+    const list = $('.chlist', root);
+    if (list) {
+      list.innerHTML = channels.map(channelLinkHtml).join('');
+      bindChannelLinks(list);
+    }
+  }
+  function channelLinkHtml(channel) {
+    return `<a data-c="${channel.id}" class="${Number(channel.id) === Number(cur && cur.id) ? 'active' : ''}"># ${esc(channel.name)}${Number(channel.unread_count) ? ` <b class="pill">${Number(channel.unread_count)}</b>` : ''}<div class="small muted">${esc(channel.department_name || 'Whole organization')}</div></a>`;
+  }
+  function bindChannelLinks(container) {
+    $$('[data-c]', container).forEach((link) => {
+      link.onclick = guard(() => openChannel(channels.find((channel) => Number(channel.id) === Number(link.dataset.c))));
+    });
+  }
+  const mgrHere = () => cur && (cur.department_id ? (state.user.role === 'owner' || (isMgr() && Number(state.user.department_id) === Number(cur.department_id))) : ['owner', 'head'].includes(state.user.role));
   function msgHtml(m) {
-    const mine = m.user_id === state.user.id;
+    const mine = Number(m.user_id) === Number(state.user.id);
     const voice = /^voice-note:([0-9a-f-]{36})$/i.exec(m.body || '');
-    return `<div class="msg k-${m.kind} ${mine ? 'mine' : ''}" data-id="${m.id}">
-      <div><span class="who">${esc(m.user_name)}</span><span class="when">${KIND_ICON[m.kind]} ${m.kind} · ${dt(m.created_at)}${m.pending ? " · waiting to sync" : ""}</span></div>
-      ${voice ? `<div>${m.pending ? '<span class="muted small">Voice note waiting to sync</span>' : `<button class="btn sec sm" data-voice="${voice[1]}">▶ Play voice note</button>`}</div>` : `<div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>`}
+    const voiceUnavailable = state.offlineMode || !navigator.onLine;
+    const syncStatus = m.sync_status || (m.pending ? 'pending' : '');
+    const syncControls = m.pending ? `<span class="small ${syncStatus === 'failed' ? 'sync-error' : 'muted'}"> · ${esc(statusLabel[syncStatus] || 'Pending')}${m.queue_error ? `: ${esc(m.queue_error)}` : ''}</span><button class="btn sm" data-retry="${esc(m.queue_key)}">Retry</button><button class="btn sec sm" data-discard="${esc(m.queue_key)}">Discard</button>` : syncStatus === 'sent' ? '<span class="small muted"> · Sent</span>' : '';
+    return `<div class="msg k-${esc(m.kind)} ${mine ? 'mine' : ''} ${syncStatus === 'failed' ? 'sync-failed' : ''}" data-id="${esc(m.id)}">
+      <div><span class="who">${esc(m.user_name)}</span><span class="when">${KIND_ICON[m.kind]} ${esc(m.kind)} · ${dt(m.created_at)}${syncControls}</span></div>
+      ${voice ? `<div>${m.pending ? '<span class="muted small">Voice note is stored on this device</span>' : voiceUnavailable ? `<button class="btn sec sm" type="button" disabled title="${esc(t('voiceOfflineReason'))}">▶ ${esc(t('playVoiceNote'))}</button><span class="muted small">${esc(t('voiceOfflineReason'))}</span>` : `<button class="btn sec sm" data-voice="${voice[1]}">▶ ${esc(t('playVoiceNote'))}</button>`}</div>` : `<div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>`}
       ${m.task_id ? `<div class="small" style="margin-top:4px">📌 Task #${m.task_id}: <span class="pill ${m.task_status}">${STATUS[m.task_status] || ''}</span> ${m.task_progress ?? 0}%</div>` : ''}
-      ${m.kind === 'notice' ? `<div class="row small" style="margin-top:4px"><span class="muted">👁 ${m.acks || 0} seen</span>${m.acked ? '<span class="muted">✓ You acknowledged</span>' : `<button class="btn sm" data-ack="${m.id}">Got it ✓</button>`}${m.user_id === state.user.id || mgrHere() ? `<button class="btn sec sm" data-who="${m.id}">Who?</button>` : ''}</div>` : ''}
-      ${!m.task_id && ['query', 'discussion', 'suggestion', 'status'].includes(m.kind) && isMgr() ? `<div class="row end"><button class="btn sec sm" data-totask="${m.id}">→ Make task</button></div>` : ''}</div>`;
+      ${m.kind === 'notice' ? `<div class="row small" style="margin-top:4px"><span class="muted">👁 ${m.acks || 0} seen</span>${m.acked ? `<span class="muted">✓ ${m.ack_pending ? 'Acknowledgement queued' : 'You acknowledged'}</span>` : state.user.role === 'auditor' ? '' : `<button class="btn sm" data-ack="${m.id}">Got it ✓</button>`}${!state.offlineMode && (Number(m.user_id) === Number(state.user.id) || mgrHere()) ? `<button class="btn sec sm" data-who="${m.id}">Who?</button>` : ''}</div>` : ''}
+      ${!state.offlineMode && !m.task_id && ['query', 'discussion', 'suggestion', 'status'].includes(m.kind) && isMgr() ? `<div class="row end"><button class="btn sec sm" data-totask="${m.id}">→ Make task</button></div>` : ''}</div>`;
   }
   function draw(scroll) {
-    const taskOk = cur.department_id ? mgrHere() : false;
+    if (cancelled) return;
+    if (!cur) {
+      root.innerHTML = `<div class="card">${state.offlineMode ? 'No cached chat boards are available in this tab.' : 'No chat boards are available.'}</div>`;
+      return;
+    }
+    const renderedChannelId = Number(cur.id);
+    const taskOk = !state.offlineMode && cur.department_id ? mgrHere() : false;
+    const auxiliaryQueue = channelItems.filter((item) => !/\/(?:messages|voice-notes)$/.test(item.url));
+    const queueLabel = (item) => /\/ack$/.test(item.url) ? 'Notice acknowledgement'
+      : /\/read-cursor$/.test(item.url) ? 'Read position update' : 'Chat update';
     root.innerHTML = `<div class="chat">
-      <div class="card chlist">${channels.map((c) => `<a data-c="${c.id}" class="${c.id === cur.id ? 'active' : ''}"># ${esc(c.name)}<div class="small muted">${esc(c.department_name || 'Whole organization')}</div></a>`).join('')}</div>
+      <div class="card chlist">${channels.map(channelLinkHtml).join('')}</div>
       <div class="chatbox"><div class="row" style="padding:8px 12px;border-bottom:1px solid var(--line)"><b class="grow"># ${esc(cur.name)}</b>
         <select id="kf" class="inline"><option value="">All messages</option>${['notice', 'task', 'query', 'suggestion', 'status', 'discussion'].map((k) => `<option value="${k}" ${k === kindFilter ? 'selected' : ''}>${KIND_ICON[k]} ${k}</option>`).join('')}</select></div>
+        ${state.offlineMode ? '<div class="small muted" style="padding:8px 12px">Cached history is read-only. New text, voice notes, acknowledgements and read updates stay on this tab until authenticated sync returns.</div>' : ''}
+        ${auxiliaryQueue.length ? `<div class="card" style="margin:8px"><b>Queued chat updates</b>${auxiliaryQueue.map((item) => `<div class="row small" style="margin-top:6px"><span class="grow ${item.status === 'failed' ? 'sync-error' : ''}">${esc(queueLabel(item))} · ${esc(statusLabel[item.status] || 'Pending')}${item.error ? `: ${esc(item.error)}` : ''}</span><button class="btn sm" data-retry="${esc(item.idempotencyKey)}">Retry</button><button class="btn sec sm" data-discard="${esc(item.idempotencyKey)}">Discard</button></div>`).join('')}</div>` : ''}
         <div class="msgs" id="msgs">${msgs.map(msgHtml).join('') || '<div class="muted" style="margin:auto">No messages yet.</div>'}</div>
         ${state.user.role === 'auditor' ? '<div class="composer muted">Read-only (auditor)</div>' : `<form class="composer" id="cf">
-          <div class="row"><select name="kind" class="inline"><option value="discussion">💬 Discussion</option><option value="query">❓ Query</option><option value="status">📍 Status update</option><option value="suggestion">💡 Suggestion</option>${mgrHere() ? '<option value="notice">📢 Notice</option>' : ''}${taskOk ? '<option value="task">📌 Assign task</option>' : ''}</select>
+          <div class="row"><select name="kind" class="inline"><option value="discussion">💬 Discussion</option><option value="query">❓ Query</option><option value="status">📍 Status update</option><option value="suggestion">💡 Suggestion</option>${!state.offlineMode && mgrHere() ? '<option value="notice">📢 Notice</option>' : ''}${taskOk ? '<option value="task">📌 Assign task</option>' : ''}</select>
           <select name="assignee_id" class="inline" id="asg" style="display:none">${state.users.filter((u) => u.department_id === cur.department_id).map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></div>
           <div class="row"><textarea name="body" dir="auto" class="grow" style="min-height:44px" placeholder="Type a message..." required></textarea><button class="btn sec" type="button" id="voice-note">🎙 Voice note</button><button class="btn" type="submit">Send</button></div></form>`}</div></div>`;
-    $$('[data-c]', root).forEach((a) => (a.onclick = guard(() => openChannel(channels.find((c) => c.id === Number(a.dataset.c))))));
-    $('#kf', root).onchange = guard((e) => { kindFilter = e.target.value; return openChannel(cur); });
+    bindChannelLinks(root);
+    $('#kf', root).onchange = guard((e) => { kindFilter = e.target.value; return openChannel(channels.find((channel) => Number(channel.id) === renderedChannelId)); });
     const form = $('#cf', root);
     if (form) {
       form.elements.kind.onchange = () => ($('#asg', root).style.display = form.elements.kind.value === 'task' ? '' : 'none');
@@ -1127,48 +1511,71 @@ views.chat = async (root) => {
           const mime = blob.type.split(';')[0];
           if (!['audio/webm', 'audio/mp4'].includes(mime)) { button.disabled = false; button.textContent = '🎙 Voice note'; throw new Error('This browser produced an unsupported audio format'); }
           const dataUrl = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Could not read the recording')); reader.readAsDataURL(blob); });
-          const response = await api('POST', `/channels/${cur.id}/voice-notes`, { mime, dataUrl }, { queueable: true });
+          await api('POST', `/channels/${renderedChannelId}/voice-notes`, {
+            mime, dataUrl, client_id: newClientId(), client_created_at: new Date().toISOString(),
+          }, { queueable: true, channelId: renderedChannelId });
           button.disabled = false; button.textContent = '🎙 Voice note';
-          if (response.queued) { msgs.push({ id: 'pending-' + response.idempotencyKey, user_id: state.user.id, user_name: state.user.full_name, kind: 'discussion', body: `voice-note:${response.idempotencyKey}`, created_at: new Date().toISOString(), pending: true }); draw(true); }
-          else await openChannel(cur);
+          if (Number(cur && cur.id) === renderedChannelId) await openChannel(cur);
         });
         recorder.start(); button.textContent = '⏹ Stop recording';
       });
       form.onsubmit = guard(async (e) => {
         e.preventDefault();
-        const payload = { kind: form.elements.kind.value, body: form.elements.body.value };
+        const payload = { kind: form.elements.kind.value, body: form.elements.body.value, client_id: newClientId(), client_created_at: new Date().toISOString() };
         if (payload.kind === 'task') payload.assignee_id = Number(form.elements.assignee_id.value);
-        const queued = await api('POST', `/channels/${cur.id}/messages`, payload, { queueable: ['discussion', 'query', 'status', 'suggestion'].includes(payload.kind) });
+        await api('POST', `/channels/${renderedChannelId}/messages`, payload, {
+          queueable: ['discussion', 'query', 'status', 'suggestion'].includes(payload.kind), channelId: renderedChannelId,
+        });
         form.elements.body.value = '';
-        if (queued.queued) {
-          msgs.push({ id: 'pending-' + queued.idempotencyKey, user_id: state.user.id, user_name: state.user.full_name, kind: payload.kind, body: payload.body, created_at: new Date().toISOString(), acks: 0, acked: false, pending: true });
-          draw(true);
-        }
+        if (Number(cur && cur.id) === renderedChannelId) await openChannel(cur);
       });
     }
     const box = $('#msgs', root); if (scroll) box.scrollTop = box.scrollHeight;
-    box.onclick = guard(async (e) => {
+    root.onclick = guard(async (e) => {
       const voice = e.target.closest('[data-voice]'); const ack = e.target.closest('[data-ack]'); const who = e.target.closest('[data-who]'); const tt = e.target.closest('[data-totask]');
+      const retry = e.target.closest('[data-retry]'); const discard = e.target.closest('[data-discard]');
+      if (retry) {
+        await window.ecmsOffline.update(retry.dataset.retry, { status: 'pending', error: null });
+        await syncOfflineQueue(true);
+        if (Number(cur && cur.id) === renderedChannelId) return openChannel(cur);
+        return;
+      }
+      if (discard) {
+        await window.ecmsOffline.remove(discard.dataset.discard);
+        await refreshOfflineIndicator();
+        if (Number(cur && cur.id) === renderedChannelId) return openChannel(cur);
+        return;
+      }
       if (voice) {
-        const response = await fetch(`/api/channels/${cur.id}/voice-notes/${voice.dataset.voice}`, { headers: { Authorization: `Bearer ${state.token}` } });
+        const response = await fetch(`/api/channels/${renderedChannelId}/voice-notes/${voice.dataset.voice}`, { headers: { Authorization: `Bearer ${state.token}` } });
         if (!response.ok) throw new Error('Could not load voice note');
         const url = URL.createObjectURL(await response.blob()); const audio = document.createElement('audio'); audio.controls = true; audio.autoplay = true; audio.src = url;
         audio.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true }); voice.replaceWith(audio); return;
       }
-      if (ack) { await api('POST', `/messages/${ack.dataset.ack}/ack`); return openChannel(cur); }
+      if (ack) {
+        await api('POST', `/messages/${ack.dataset.ack}/ack`, {}, { queueable: true, channelId: renderedChannelId });
+        if (Number(cur && cur.id) === renderedChannelId) return openChannel(cur);
+        return;
+      }
       if (who) { const r = await api('GET', `/messages/${who.dataset.who}/acks`); modal('Notice acknowledgements', `<h3>✓ Seen (${r.seen.length})</h3>${r.seen.map((u) => esc(u.full_name)).join(', ') || '-'}<h3>⏳ Pending (${r.pending.length})</h3>${r.pending.map((u) => esc(u.full_name)).join(', ') || '-'}`); }
       if (tt) {
         const dep = cur.department_id || state.deptId;
         const emps = state.users.filter((u) => u.department_id === dep && u.role !== 'auditor');
         modal('Make this a task', `<label>Assign to</label><select id="who">${emps.map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select><label>Priority</label><select id="pri"><option>normal</option><option>urgent</option><option>high</option><option>low</option></select><div class="row end" style="margin-top:14px"><button class="btn" id="go">Create task</button></div>`, (b, close) => {
-          $('#go', b).onclick = guard(async () => { await api('POST', `/messages/${tt.dataset.totask}/to-task`, { assignee_id: Number($('#who', b).value), priority: $('#pri', b).value }); close(); toast('Task created'); openChannel(cur); });
+          $('#go', b).onclick = guard(async () => { await api('POST', `/messages/${tt.dataset.totask}/to-task`, { assignee_id: Number($('#who', b).value), priority: $('#pri', b).value }); close(); toast('Task created'); if (Number(cur && cur.id) === renderedChannelId) openChannel(cur); });
         });
       }
     });
   }
-  state.onEvent = (ev, p) => {
-    if (ev === 'message:new' && (!p.channel_id || p.channel_id === cur.id)) guard(() => openChannel(cur))();
-    if (ev === 'notice:ack') guard(() => openChannel(cur))();
+  state.onEvent = (ev, p = {}) => {
+    if (ev === 'message:new') guard(async () => {
+      await refreshChannelList();
+      if (!p.channel_id || Number(p.channel_id) === Number(cur && cur.id)) await openChannel(cur);
+    })();
+    if (ev === 'notice:ack') guard(async () => {
+      await refreshChannelList();
+      await openChannel(cur);
+    })();
     if (ev === 'task:update') guard(() => openChannel(cur))();
   };
   await openChannel(cur);
@@ -1193,6 +1600,8 @@ views.eod = async (root) => {
         <div class="tile"><b>${dur(T.worked_seconds)}</b><span>Time worked</span></div></div>
       <h3>By employee</h3><div class="tablewrap"><table><tr><th>Employee</th><th>Assigned</th><th>Done</th><th>Open</th><th>Blocked</th><th>Overdue</th><th>Avg progress</th><th>Time worked</th></tr>
       ${r.per_employee.map((p) => `<tr><td>${esc(p.name)}</td><td>${p.assigned}</td><td>${p.done}</td><td>${p.open}</td><td>${p.blocked}</td><td>${p.overdue}</td><td>${p.avg_progress}%</td><td>${dur(p.worked_seconds)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No data for this day.</td></tr>'}</table></div>
+      <h3>By trade</h3><div class="tablewrap"><table><tr><th>Trade</th><th>Assigned</th><th>Done</th><th>Open</th><th>Blocked</th><th>Overdue</th><th>Time worked</th></tr>
+      ${(r.per_trade || []).map((trade) => `<tr><td>${esc(trade.name)}</td><td>${trade.assigned}</td><td>${trade.done}</td><td>${trade.open}</td><td>${trade.blocked}</td><td>${trade.overdue}</td><td>${dur(trade.worked_seconds)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No trade data for this day.</td></tr>'}</table></div>
       ${r.blockers.length ? `<h3>⛔ Blockers needing a decision</h3><div class="tablewrap"><table><tr><th>Task</th><th>Who</th><th>Reason</th></tr>${r.blockers.map((b) => `<tr><td>${esc(b.title)}</td><td>${esc(b.assignee)}</td><td>${esc(b.reason)}</td></tr>`).join('')}</table></div>` : ''}
       ${r.overdue.length ? `<h3>⏰ Overdue</h3><div class="tablewrap"><table><tr><th>Task</th><th>Who</th><th>Was due</th></tr>${r.overdue.map((b) => `<tr><td>${esc(b.title)}</td><td>${esc(b.assignee)}</td><td>${dt(b.due_at)}</td></tr>`).join('')}</table></div>` : ''}
       <h3>🗓 Suggested plan for ${r.tomorrow.date}</h3>
@@ -1218,26 +1627,141 @@ function expiryClass(f, v) {
   return days < 0 ? 'expired' : days <= 30 ? 'warn' : '';
 }
 function renderRegister(root, rt, opts = {}) {
-  let rows = []; let q = '';
-  async function load() { rows = await api('GET', `/records?record_type=${rt.id}&q=${encodeURIComponent(q)}`); draw(); }
+  let rows = []; let q = ''; let page = 1; let result = { total: 0, pages: 0 }; let savedViews = null; let activeView = null; let boardMode = false;
+  async function load() {
+    if (savedViews === null) savedViews = await api('GET', `/saved-views?record_type=${rt.id}`);
+    const params = new URLSearchParams({ record_type: rt.id, q, page, page_size: 50 });
+    const config = activeView && activeView.config || {};
+    for (const [key, value] of Object.entries(config.filters || {})) params.set(`filter[${key}]`, String(value));
+    if (config.sort) params.set('sort', config.sort);
+    if (config.direction) params.set('direction', config.direction);
+    result = await api('GET', `/records?${params.toString()}`);
+    rows = result.rows || []; page = result.page || 1; draw();
+  }
   function draw() {
     const canEdit = state.user.role !== 'auditor';
+    const fields = activeView && activeView.config.columns && activeView.config.columns.length
+      ? rt.fields.filter((field) => activeView.config.columns.includes(field.key)) : rt.fields;
+    const statusKey = rt.status_field_key || (rt.fields.some((field) => field.key === 'status') ? 'status' : '');
+    const statusField = rt.fields.find((field) => field.key === statusKey && field.type === 'select');
+    const statusOptions = statusField ? (statusField.options || []).map((option) => typeof option === 'string'
+      ? { value: option, label: option, active: true }
+      : { ...option, value: String(option.value), label: String(option.label ?? option.value) }).filter((option) => option.active !== false) : [];
+    const registerEditRoles = rt.config?.permissions?.edit || ['owner', 'head', 'supervisor', 'staff'];
+    const canChangeStatus = Boolean(statusField && state.user.role !== 'auditor' && registerEditRoles.includes(state.user.role)
+      && (!statusField.edit_roles?.length || statusField.edit_roles.includes(state.user.role)));
+    const canBoard = Boolean(statusField && statusOptions.length);
     const hasStock = rt.fields.some((f) => /^qty/.test(f.key)) && rt.fields.some((f) => f.key === 'min_qty');
     const hasExpiry = rt.fields.some((f) => f.type === 'date' && /expiry|due_date|next_service/.test(f.key));
     const legend = [hasStock ? 'Orange row = stock at or below minimum.' : '', hasExpiry ? 'Red date = expired, amber = within 30 days.' : ''].filter(Boolean).join(' ');
+    const recordList = boardMode && canBoard
+      ? `<div class="kanban-board">${(() => {
+        const buckets = statusOptions.map((option) => ({
+          value: option.value, label: option.label,
+          records: rows.filter((record) => String(record.data[statusKey] ?? '') === String(option.value)),
+        }));
+        const otherRecords = rows.filter((record) => !statusOptions.some((option) => String(option.value) === String(record.data[statusKey] ?? '')));
+        if (otherRecords.length) buckets.push({ value: null, label: 'Other / unset', records: otherRecords });
+        return buckets.map((bucket) => `<section class="kanban-column"><div class="row"><b class="grow">${esc(bucket.label)}</b><span class="pill">${bucket.records.length}</span></div>
+          <div class="kanban-cards">${bucket.records.map((record) => {
+            const currentStatus = String(record.data[statusKey] ?? '');
+            const optionIsKnown = statusOptions.some((option) => String(option.value) === currentStatus);
+            const summary = fields.filter((field) => field.key !== statusKey && field.type !== 'section'
+              && record.data[field.key] !== undefined && record.data[field.key] !== null && record.data[field.key] !== '')
+              .slice(0, 3).map((field) => `<div class="small muted">${esc(field.label)}: ${showValue(field, record.data[field.key])}</div>`).join('');
+            return `<article class="kanban-card"><div class="row"><b class="grow">${esc(record.title || `Record #${record.id}`)}</b>${canEdit && state.user.role !== 'field' ? `<button class="btn sec sm" data-e="${record.id}">Edit</button>` : ''}</div>
+              ${summary}${canChangeStatus ? `<select data-board-status="${record.id}" aria-label="Status for ${esc(record.title || `record ${record.id}`)}">
+                ${!optionIsKnown ? `<option value="${esc(currentStatus)}" selected>${esc(currentStatus || 'No status')}</option>` : ''}
+                ${statusOptions.map((option) => `<option value="${esc(option.value)}" ${String(option.value) === currentStatus ? 'selected' : ''}>${esc(option.label)}</option>`).join('')}
+              </select>` : `<span class="pill">${esc(currentStatus || 'No status')}</span>`}</article>`;
+          }).join('') || '<div class="muted small">No records</div>'}</div></section>`).join('');
+      })()}</div>`
+      : `<div class="tablewrap"><table><tr>${isMgr() ? '<th><input id="select-all" type="checkbox" aria-label="Select records"></th>' : ''}${fields.map((f) => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr>
+        ${rows.map((r) => `<tr class="${lowStock(rt, r.data) ? 'low' : ''}">${isMgr() ? `<td><input class="record-select" type="checkbox" value="${r.id}" aria-label="${esc(`Select ${r.title || `record ${r.id}`}`)}"></td>` : ''}${fields.map((f) => `<td class="${expiryClass(f, r.data[f.key])}">${showValue(f, r.data[f.key])}</td>`).join('')}<td style="white-space:nowrap">${canEdit && (state.user.role !== 'field') ? `<button class="btn sec sm" data-e="${r.id}">Edit</button>` : ''}${isMgr() ? ` <button class="btn sec sm" data-d="${r.id}">✕</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="${fields.length + 1 + (isMgr() ? 1 : 0)}" class="muted">No records yet.</td></tr>`}</table></div>`;
     root.innerHTML = `<div class="row" style="margin-bottom:10px">${opts.noTitle ? '' : `<h2 class="grow" style="margin:0">${esc(rt.icon || '')} ${esc(rt.name)}</h2>`}${opts.noTitle ? '<span class="grow"></span>' : ''}
-      <input id="q" class="inline" placeholder="Search..." value="${esc(q)}" style="min-width:160px">${canEdit ? '<button class="btn" id="add">+ Add</button>' : ''}</div>
-      <div class="tablewrap"><table><tr>${rt.fields.map((f) => `<th>${esc(f.label)}</th>`).join('')}<th></th></tr>
-      ${rows.map((r) => `<tr class="${lowStock(rt, r.data) ? 'low' : ''}">${rt.fields.map((f) => `<td class="${expiryClass(f, r.data[f.key])}">${showValue(f, r.data[f.key])}</td>`).join('')}<td style="white-space:nowrap">${canEdit && (state.user.role !== 'field') ? `<button class="btn sec sm" data-e="${r.id}">Edit</button>` : ''}${isMgr() ? ` <button class="btn sec sm" data-d="${r.id}">✕</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="${rt.fields.length + 1}" class="muted">No records yet.</td></tr>`}</table></div>
+      <select id="saved-view" class="inline" aria-label="Saved register view"><option value="">All records</option>${(savedViews || []).map((view) => `<option value="${view.id}" ${activeView && activeView.id === view.id ? 'selected' : ''}>${esc(view.name)}${view.shared ? ' · shared' : ''}</option>`).join('')}</select>
+      <input id="q" class="inline" aria-label="Search register records" placeholder="Search..." value="${esc(q)}" style="min-width:160px">${canEdit ? '<button class="btn" id="add">+ Add</button><button class="btn sec sm" id="save-view">Save view</button>' : ''}
+      ${canBoard ? `<button class="btn sec sm" id="toggle-board">${boardMode ? 'Table' : 'Board'}</button>` : ''}
+      ${isMgr() ? '<button class="btn sec sm" id="export-csv">Export CSV</button><button class="btn sec sm" id="import-csv">Import CSV</button>' : ''}</div>
+      ${recordList}
+      ${isMgr() ? '<div class="row" style="margin-top:8px"><button class="btn sec sm" id="bulk-archive">Archive selected</button></div>' : ''}
+      <div class="row" style="margin-top:8px"><span class="muted small">${result.total || 0} records · page ${page} of ${Math.max(1, result.pages || 0)}</span><span class="grow"></span><button class="btn sec sm" id="prev" ${page <= 1 ? 'disabled' : ''}>Previous</button><button class="btn sec sm" id="next" ${page >= (result.pages || 0) ? 'disabled' : ''}>Next</button></div>
       ${legend ? `<div class="muted small" style="margin-top:6px">${legend}</div>` : ''}`;
-    let tm; $('#q', root).oninput = (e) => { q = e.target.value; clearTimeout(tm); tm = setTimeout(() => guard(load)(), 250); };
+    $('#toggle-board', root)?.addEventListener('click', () => { boardMode = !boardMode; draw(); });
+    let tm; $('#q', root).oninput = (e) => { q = e.target.value; page = 1; clearTimeout(tm); tm = setTimeout(() => guard(load)(), 250); };
+    $('#saved-view', root).onchange = guard(async (e) => {
+      activeView = (savedViews || []).find((view) => String(view.id) === e.target.value) || null;
+      q = activeView && activeView.config.search || ''; page = 1; await load();
+    });
+    $('#prev', root).onclick = guard(async () => { if (page > 1) { page--; await load(); } });
+    $('#next', root).onclick = guard(async () => { if (page < result.pages) { page++; await load(); } });
+    const saveView = $('#save-view', root);
+    if (saveView) saveView.onclick = () => modal('Save register view', `<form id="save-register-view"><label for="saved-register-view-name">Name</label><input id="saved-register-view-name" name="name" maxlength="80" required>${['owner', 'head'].includes(state.user.role) ? '<label class="check"><input name="shared" type="checkbox"> Share with department</label>' : ''}<div class="row end" style="margin-top:14px"><button class="btn">Save view</button></div></form>`, (body, close) => {
+      $('#save-register-view', body).onsubmit = guard(async (event) => {
+        event.preventDefault(); const form = event.currentTarget;
+        const sharedInput = form.elements.shared;
+        const config = { columns: fields.map((field) => field.key), filters: {}, sort: 'id', direction: 'desc', search: q };
+        const saved = await api('POST', '/saved-views', { record_type_id: rt.id, name: form.elements.name.value, shared: Boolean(sharedInput && sharedInput.checked), config });
+        close(); savedViews = null; activeView = saved; await load();
+      });
+    });
+    const exportCsv = $('#export-csv', root);
+    if (exportCsv) exportCsv.onclick = guard(async () => {
+      const response = await fetch(`/api/records/export?record_type=${rt.id}`, { headers: { Authorization: `Bearer ${state.token}` } });
+      if (!response.ok) throw new Error('Could not export register records');
+      const blob = await response.blob(); const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob); link.download = `${rt.code || 'register'}-records.csv`; link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+    const importCsv = $('#import-csv', root);
+    if (importCsv) importCsv.onclick = () => modal('Import CSV records', '<form id="register-import"><input name="file" type="file" accept=".csv,text/csv" aria-label="CSV file to import" required><div class="row end" style="margin-top:14px"><button class="btn">Preview and import</button></div></form>', (body, close) => {
+      $('#register-import', body).onsubmit = guard(async (event) => {
+        event.preventDefault(); const file = event.currentTarget.elements.file.files[0]; if (!file) return;
+        const csv = await file.text();
+        const preview = await api('POST', '/records/import/preview', { record_type_id: rt.id, csv });
+        if (preview.errors.length) throw new Error(`CSV has ${preview.errors.length} invalid row(s); no records were imported`);
+        if (!confirm(`Import ${preview.valid} records?`)) return;
+        const applied = await api('POST', '/records/import/apply', { record_type_id: rt.id, csv });
+        close(); toast(`Imported ${applied.imported} records`); await load();
+      });
+    });
+    const selectAll = $('#select-all', root);
+    if (selectAll) selectAll.onchange = () => $$('.record-select', root).forEach((input) => { input.checked = selectAll.checked; });
+    $$('[data-board-status]', root).forEach((select) => {
+      select.onchange = guard(async (event) => {
+        const record = rows.find((item) => item.id === Number(event.currentTarget.dataset.boardStatus));
+        if (!record || !statusField) return;
+        const data = { ...record.data, [statusKey]: event.currentTarget.value };
+        const revealsRequiredField = rt.fields.some((field) => field.required_when
+          && window.ECMSFieldConditions.matches(field.required_when, data)
+          && !window.ECMSFieldConditions.matches(field.required_when, record.data));
+        if (revealsRequiredField) {
+          event.currentTarget.value = String(record.data[statusKey] ?? '');
+          edit(record, { [statusKey]: data[statusKey] });
+          return;
+        }
+        await api('PUT', `/records/${record.id}`, { data });
+        toast('Status updated'); await load();
+      });
+    });
+    const bulkArchive = $('#bulk-archive', root);
+    if (bulkArchive) bulkArchive.onclick = guard(async () => {
+      const ids = $$('.record-select:checked', root).map((input) => Number(input.value));
+      if (!ids.length) return toast('Select at least one record.', true);
+      if (!confirm(`Archive ${ids.length} selected record(s)?`)) return;
+      await api('POST', '/records/bulk', { action: 'archive', ids }); await load();
+    });
     const add = $('#add', root); if (add) add.onclick = () => edit();
     $$('[data-e]', root).forEach((b) => (b.onclick = () => edit(rows.find((r) => r.id === Number(b.dataset.e)))));
     $$('[data-d]', root).forEach((b) => (b.onclick = guard(async () => { if (confirm('Delete this record?')) { await api('DELETE', `/records/${b.dataset.d}`); load(); } })));
   }
-  function edit(rec) {
-    modal(`${rec ? 'Edit' : 'Add'} - ${esc(rt.name)}`, `<form id="rf"><div class="form-grid">${rt.fields.map((f) => fieldInput(f, rec && rec.data[f.key])).join('')}</div><div class="row end" style="margin-top:14px"><button class="btn" type="submit">Save</button></div></form>`, (body, close) => {
-      $('#rf', body).onsubmit = guard(async (e) => {
+  function edit(rec, overrides = {}) {
+    modal(`${rec ? 'Edit' : 'Add'} - ${esc(rt.name)}`, `<form id="rf"><div class="form-grid">${rt.fields.map((f) => fieldInput(f, Object.hasOwn(overrides, f.key) ? overrides[f.key] : rec && rec.data[f.key])).join('')}</div><div class="row end" style="margin-top:14px"><button class="btn" type="submit">Save</button></div></form>`, (body, close) => {
+      const form = $('#rf', body);
+      const syncFields = () => syncConditionalFields(form, rt.fields);
+      form.addEventListener('input', syncFields); form.addEventListener('change', syncFields);
+      syncFields();
+      form.onsubmit = guard(async (e) => {
         e.preventDefault(); const data = readFields(e.target, rt.fields);
         if (rec) await api('PUT', `/records/${rec.id}`, { data }); else await api('POST', '/records', { record_type_id: rt.id, data });
         close(); toast('Saved'); load();
@@ -1362,8 +1886,8 @@ views.wall = async (root) => {
       return;
     }
     if (tab !== 'wall') { const rt = byCode(tab); return rt ? renderRegister(box, rt, { noTitle: true }) : (box.innerHTML = '<div class="card">Register missing.</div>'); }
-    const [camsRaw, health] = await Promise.all([api('GET', `/records?record_type=${byCode('camera').id}`), api('GET', '/ssr/cameras/health').catch(() => ({ rows: [] }))]);
-    const cams = camsRaw.filter((c) => c.data.camera_name);
+    const [camsRaw, health] = await Promise.all([api('GET', `/records?record_type=${byCode('camera').id}&page_size=100`), api('GET', '/ssr/cameras/health').catch(() => ({ rows: [] }))]);
+    const cams = (camsRaw.rows || []).filter((c) => c.data.camera_name);
     const online = cams.filter((c) => c.data.status === 'Online').length;
     box.innerHTML = `<div class="row" style="margin-bottom:10px"><span class="pill Online">${online} online</span><span class="pill Offline">${cams.length - online} not online</span>${state.user.role !== 'auditor' ? '<button class="btn sec sm" id="run-cam-health">🩺 Run health check</button>' : ''}<span class="grow"></span>
       <label style="margin:0">Columns</label><select id="cols" class="inline">${[1, 2, 3, 4].map((n) => `<option ${n === cols ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
@@ -1625,20 +2149,22 @@ views.clerical = async (root) => {
     registered: t('registered'), in_progress: t('inProgress'), replied: t('replied'), closed: t('closed'), filed: t('filed'),
   }[status] || status);
 
+  let clericalFieldInputId = 0;
   function fieldInputs(fields, values = {}) {
     return fields.map((field) => {
       const value = values[field.key] === undefined || values[field.key] === null ? '' : values[field.key];
       const required = field.required ? 'required' : '';
+      const id = `clerical_doc_field_${++clericalFieldInputId}`;
       let input;
       if (field.type === 'textarea') {
-        input = `<textarea name="${esc(field.key)}" maxlength="${field.max_length}" ${required}>${esc(value)}</textarea>`;
+        input = `<textarea id="${id}" name="${esc(field.key)}" maxlength="${field.max_length}" ${required}>${esc(value)}</textarea>`;
       } else if (field.type === 'select') {
-        input = `<select name="${esc(field.key)}" ${required}><option value="">—</option>${field.options.map((option) => `<option value="${esc(option)}" ${String(value) === option ? 'selected' : ''}>${esc(option)}</option>`).join('')}</select>`;
+        input = `<select id="${id}" name="${esc(field.key)}" ${required}><option value="">—</option>${field.options.map((option) => `<option value="${esc(option)}" ${String(value) === option ? 'selected' : ''}>${esc(option)}</option>`).join('')}</select>`;
       } else {
         const type = field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text';
-        input = `<input name="${esc(field.key)}" type="${type}" value="${esc(value)}" ${field.type === 'number' ? 'step="any"' : ''} ${field.type === 'text' ? `maxlength="${field.max_length}"` : ''} ${required}>`;
+        input = `<input id="${id}" name="${esc(field.key)}" type="${type}" value="${esc(value)}" ${field.type === 'number' ? 'step="any"' : ''} ${field.type === 'text' ? `maxlength="${field.max_length}"` : ''} ${required}>`;
       }
-      return `<label>${esc(field.label)}${field.required ? ' *' : ''}${input}</label>`;
+      return `<div><label for="${id}">${esc(field.label)}${field.required ? ' *' : ''}</label>${input}</div>`;
     }).join('');
   }
 
@@ -1792,9 +2318,9 @@ views.clerical = async (root) => {
       const editorData = editVersion ? editVersion.data : {};
       const documentForm = canCreate && (editingDocument || templates.length) ? `<div class="card clerical-card"><h3>${editingDocument ? t('edit') : t('newDocument')}</h3>
         <form id="clerical-document-form" class="form-grid">
-          ${editingDocument ? `<div class="full small muted">${esc(editingDocument.reference_no)}</div>` : `<label class="full">${t('templates')}<select name="template_id" id="clerical-template-select" required>${templates.map((template) => `<option value="${template.id}" ${Number(template.id) === Number(selectedTemplateId) ? 'selected' : ''}>${esc(template.name)}</option>`).join('')}</select></label>`}
-          <label>${t('referenceNo')}<input name="reference_no" maxlength="80" required value="${esc(editingDocument?.reference_no || '')}"></label>
-          <label>${t('subject')}<input name="title" maxlength="200" required value="${esc(editingDocument?.title || '')}"></label>
+          ${editingDocument ? `<div class="full small muted">${esc(editingDocument.reference_no)}</div>` : `<div class="full"><label for="clerical-template-select">${t('templates')}</label><select name="template_id" id="clerical-template-select" required>${templates.map((template) => `<option value="${template.id}" ${Number(template.id) === Number(selectedTemplateId) ? 'selected' : ''}>${esc(template.name)}</option>`).join('')}</select></div>`}
+          <div><label for="clerical-reference-no">${t('referenceNo')}</label><input id="clerical-reference-no" name="reference_no" maxlength="80" required value="${esc(editingDocument?.reference_no || '')}"></div>
+          <div><label for="clerical-document-title">${t('subject')}</label><input id="clerical-document-title" name="title" maxlength="200" required value="${esc(editingDocument?.title || '')}"></div>
           <div id="clerical-document-fields" class="form-grid full">${fieldInputs(editorFields, editorData)}</div>
           <div class="row full"><button class="btn green">${t('save')}</button>${editingDocument ? `<button class="btn sec" type="button" id="clerical-cancel-edit">${t('cancel')}</button>` : ''}</div>
         </form></div>` : (!templates.length ? `<div class="card muted">${t('noTemplates')}</div>` : '');
@@ -2205,38 +2731,280 @@ views.accounts = async (root) => {
 
 // ===== Setup: custom fields, record types, trades, employees =====
 views.admin = async (root) => {
-  const FT = ['text', 'textarea', 'number', 'date', 'datetime', 'select', 'checkbox', 'phone', 'url'];
+  const FT = ['text', 'textarea', 'number', 'date', 'datetime', 'time', 'select', 'multiselect', 'checkbox', 'phone', 'url', 'email', 'currency', 'percent', 'rating', 'lookup_user', 'lookup_trade', 'lookup_record', 'calculated', 'section', 'signature_text', 'geo', 'qr_code'];
   async function load() {
-    await loadConfig(); const cfg = state.config; const d = dept();
+    await loadConfig();
+    const cfg = state.config; const d = dept();
+    const [employeeFields, presets, rules, expiryData, employeeExpiryData] = await Promise.all([
+      api('GET', `/fields?dept=${state.deptId}&scope=employee`),
+      api('GET', '/register-presets'),
+      ['owner', 'head'].includes(state.user.role) ? api('GET', `/rules?dept=${state.deptId}`) : Promise.resolve([]),
+      state.user.role === 'head' ? api('GET', `/employee-expiry?dept=${state.deptId}`) : Promise.resolve({ rows: [] }),
+      api('GET', `/employee-expiry/badges?dept=${state.deptId}`),
+    ]);
+    const expiryRows = expiryData.rows || [];
+    const employeeExpiryBadges = employeeExpiryData.badges || [];
+    const expiryBadgesByEmployee = new Map();
+    for (const badge of employeeExpiryBadges) {
+      const badges = expiryBadgesByEmployee.get(Number(badge.employee_id)) || [];
+      badges.push(badge);
+      expiryBadgesByEmployee.set(Number(badge.employee_id), badges);
+    }
     const canResetUsers = state.user.role === 'owner' || (['head', 'supervisor'].includes(state.user.role) && state.user.department_id === state.deptId);
-    const fieldForm = (scope, rtId) => `<form class="row addfield" data-scope="${scope}" data-rt="${rtId || ''}" style="margin-top:8px">
-      <input name="label" placeholder="Field name" required class="inline"><select name="type" class="inline">${FT.map((x) => `<option>${x}</option>`).join('')}</select>
-      <input name="options" placeholder="Options (a, b, c) for select" class="inline"><label class="check" style="margin:0"><input type="checkbox" name="required"> required</label><button class="btn sm" type="submit">Add field</button></form>`;
-    const fieldList = (defs) => defs.map((f) => `<span class="pill normal" style="margin:2px">${esc(f.label)} · ${f.type}${f.required ? '*' : ''} <a data-df="${f.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join(' ') || '<span class="muted small">none yet</span>';
+    const canConfigure = ['owner', 'head'].includes(state.user.role) && (state.user.role === 'owner' || state.user.department_id === state.deptId);
+    const ruleFields = (rt, predicate) => rt ? rt.fields.filter(predicate) : [];
+    const ruleFieldOptions = (rt, predicate) => ruleFields(rt, predicate).map((field) => `<option value="${esc(field.key)}">${esc(field.label)}</option>`).join('');
+    const initialRuleType = cfg.recordTypes[0];
+    const initialStatusFields = ruleFields(initialRuleType, (field) => ['select', 'text'].includes(field.type));
+    const initialDateFields = ruleFields(initialRuleType, (field) => ['date', 'datetime'].includes(field.type));
+    const fieldForm = (scope, rtId) => `    <form class="row addfield" data-scope="${scope}" data-rt="${rtId || ''}" style="margin-top:8px">
+    <input name="label" aria-label="Field name" placeholder="Field name" required class="inline"><select name="type" aria-label="Field type" class="inline">${FT.map((x) => `<option>${x}</option>`).join('')}</select>
+    <input name="options" aria-label="Field options" placeholder="Options (a, b, c) for select" class="inline"><select name="lookup_register" aria-label="Lookup register" class="inline"><option value="">Lookup register</option>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select><input name="formula" aria-label="Field formula" placeholder="Formula for calculated fields" class="inline">
+      ${scope === 'employee' ? '<label class="inline" for="employee-expiry-alert-days">Expiry alert days (date fields)</label><input id="employee-expiry-alert-days" name="expiry_alert_days" value="30" placeholder="30, 7, 1" class="inline">' : ''}
+      <label class="check" for="field-required-${scope}-${rtId || 'new'}" style="margin:0"><input id="field-required-${scope}-${rtId || 'new'}" type="checkbox" name="required"> required</label><button class="btn sm" type="submit">Add field</button></form>`;
+    const fieldList = (defs) => defs.map((f) => `<span class="pill normal" style="margin:2px">${esc(f.label)} · ${f.type}${f.required ? '*' : ''}${f.scope === 'employee' && f.type === 'date' ? ` · alerts ${(f.rules?.expiry_alert_days || [30]).join(', ')}d` : ''} <a data-df="${f.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join(' ') || '<span class="muted small">none yet</span>';
+    const expiryBadge = (row) => {
+      if (row.status === 'expired') return `<span class="pill blocked">Expired ${Math.abs(row.days_until)}d ago</span>`;
+      if (row.status === 'due') return '<span class="pill high">Due today</span>';
+      if (row.status === 'expiring') return `<span class="pill high">${row.days_until}d left</span>`;
+      if (row.status === 'valid') return `<span class="pill done">${row.days_until}d left</span>`;
+      if (row.status === 'invalid') return '<span class="pill blocked">Invalid date</span>';
+      return '<span class="pill idle">Not set</span>';
+    };
+    const expiryList = state.user.role === 'head' ? `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">Employee expiry dates</h3>
+      <div class="tablewrap"><table><tr><th>Employee</th><th>Field</th><th>Expiry date</th><th>Alert thresholds</th><th>Status</th></tr>
+      ${expiryRows.map((row) => `<tr><td>${esc(row.employee_name)}</td><td>${esc(row.field_label)}</td><td>${esc(row.expiry_date || '—')}</td><td>${esc(row.alert_thresholds.join(', '))} days</td><td>${expiryBadge(row)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No employee date fields.</td></tr>'}</table></div></div>` : '';
     root.innerHTML = `<h2>Setup: ${esc(d.name)}</h2>
       <div class="muted small" style="margin-bottom:12px">Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.</div>
+      ${canConfigure ? '<div class="row" style="margin-bottom:10px"><button class="btn sec sm" data-config-export>Export configuration</button><button class="btn sec sm" data-config-import>Import configuration</button><button class="btn sec sm" data-config-history>History / restore</button></div>' : ''}
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 Trades / tradesman types</h3>
-        <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || '<span class="muted">none</span>'}</div>
-        <form class="row" id="tf" style="margin-top:8px"><input name="name" placeholder="New trade (e.g. Welder, Painter, Mason)" required class="inline" style="min-width:260px"><button class="btn sm">Add trade</button></form></div>
+        <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} ${canConfigure ? `<button class="btn sec sm" data-et="${x.id}">Edit</button><button class="btn sec sm" data-mt="${x.id}">Merge</button>` : ''} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || '<span class="muted">none</span>'}</div>
+        <form class="row" id="tf" style="margin-top:8px"><input name="name" aria-label="New trade name" placeholder="New trade (e.g. Welder, Painter, Mason)" required class="inline" style="min-width:260px"><button class="btn sm">Add trade</button></form></div>
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🗂 Extra fields on every task</h3><div>${fieldList(cfg.taskFields)}</div>${fieldForm('task')}</div>
+      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🧾 Employee custom fields</h3><div>${fieldList(employeeFields)}</div>${fieldForm('employee')}</div>
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">📋 Registers (your own functionalities)</h3>
-        ${cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b><button class="btn sec sm" data-drt="${rt.id}">Remove register</button></div><div>${fieldList(rt.fields)}</div>${fieldForm('record', rt.id)}</div>`).join('')}
-        <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" value="📋" class="inline" style="width:60px"><input name="name" placeholder="New register name (e.g. Tradesman Job Card, Garden Log)" required class="inline" style="min-width:300px"><button class="btn sm">Create register</button></form>
+        ${cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b>${canConfigure ? `<button class="btn sec sm" data-clone="${rt.id}">Clone</button>` : ''}<button class="btn sec sm" data-drt="${rt.id}">Archive</button></div><div>${fieldList(rt.fields)}</div>${fieldForm('record', rt.id)}</div>`).join('')}
+        <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" aria-label="New register icon" value="📋" class="inline" style="width:60px"><input name="name" aria-label="New register name" placeholder="New register name (e.g. Tradesman Job Card, Garden Log)" required class="inline" style="min-width:300px"><button class="btn sm">Create register</button></form>
+        <form class="row" id="presetForm" style="border-top:1px solid var(--line);padding-top:10px"><select name="preset" aria-label="Register preset" class="inline">${presets.map((p) => `<option value="${esc(p.id)}">${esc(p.category || '')} · ${esc(p.name)} (${p.fields} fields)</option>`).join('')}</select><button class="btn sec sm">Apply preset</button></form>
         <div class="muted small">After creating a register, add its fields above, then use it from the Registers menu.</div></div>
+      ${canConfigure ? `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">⚙️ Register rules</h3>
+        <form id="ruleBuilder" class="form-grid" style="margin-bottom:12px">
+          <label>Rule name<input name="name" maxlength="120" required></label>
+          <label>Register<select name="record_type_id" required>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select></label>
+          <label>Trigger<select name="trigger"><option value="status_for">Status stays unchanged</option><option value="date_within">Date is within a window</option></select></label>
+          <fieldset data-rule-group="status"><legend>Status trigger</legend>
+            <label>Status field<select name="status_field">${ruleFieldOptions(initialRuleType, (field) => ['select', 'text'].includes(field.type))}</select></label>
+            <label>Status value<input name="status_value" maxlength="120" required></label>
+            <label>Days unchanged<input name="days" type="number" min="1" max="3650" value="3" required></label>
+          </fieldset>
+          <fieldset data-rule-group="date" disabled hidden><legend>Date window</legend>
+            <label>Date field<select name="date_field">${ruleFieldOptions(initialRuleType, (field) => ['date', 'datetime'].includes(field.type))}</select></label>
+            <label>Days before<input name="days_before" type="number" min="0" max="3650" value="30" required></label>
+          </fieldset>
+          <fieldset data-rule-group="condition"><legend>Additional condition (optional)</legend>
+            <label>Field<select name="condition_field"><option value="">None</option>${ruleFieldOptions(initialRuleType, (field) => !['section', 'calculated'].includes(field.type))}</select></label>
+            <label>Operator<select name="condition_op"><option value="eq">equals</option><option value="ne">does not equal</option><option value="contains">contains</option><option value="not_empty">is not empty</option><option value="empty">is empty</option></select></label>
+            <label>Value<input name="condition_value" maxlength="200"></label>
+          </fieldset>
+          <label>Action<select name="action"><option value="create_task">Create follow-up task</option><option value="alert">Send in-app alert</option></select></label>
+          <label>Task title / alert message<input name="action_text" maxlength="300" required placeholder="Use {{field_key}} to include a record value"></label>
+          <button class="btn" type="submit">Save rule</button>
+        </form>
+        ${rules.map((rule) => `<div class="row" style="padding:5px 0"><span class="grow">${esc(rule.name)} · ${esc(rule.trigger)}</span><button class="btn sec sm" data-rule-toggle="${rule.id}" data-active="${rule.active ? '1' : '0'}">${rule.active ? 'Disable' : 'Enable'}</button><button class="btn sec sm" data-rule-delete="${rule.id}">Archive</button></div>`).join('')}</div>` : ''}
       <div class="card"><h3 style="margin-top:0">👥 Employees</h3>
-        <div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trade</th>${canResetUsers ? '<th>Account</th>' : ''}</tr>${state.users.map((u) => `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${u.role}</td><td>${esc(u.trade || '')}</td>${canResetUsers ? `<td>${u.id === state.user.id ? '<span class="muted">—</span>' : `<button class="btn sec sm" data-reset="${u.id}">Reset password</button>`}</td>` : ''}</tr>`).join('')}</table></div>
-        <form class="row" id="uf" style="margin-top:10px"><input name="full_name" placeholder="Full name" maxlength="120" required class="inline"><input name="username" placeholder="Username" maxlength="80" required class="inline"><input name="password" type="password" minlength="12" maxlength="128" placeholder="Password (min 12)" required class="inline">
-          <select name="role" class="inline"><option value="field">Field worker</option><option value="staff">Staff</option><option value="supervisor">Supervisor</option>${state.user.role !== 'supervisor' ? '<option value="head">Head</option>' : ''}</select>
-          <select name="trade_id" class="inline"><option value="">No trade</option>${cfg.trades.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn sm">Add employee</button></form></div>`;
+        <div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trades</th>${employeeExpiryBadges.length ? '<th>Expiry</th>' : ''}${canConfigure ? '<th>Direct supervisor</th><th>Employee data</th>' : ''}${canResetUsers ? '<th>Account</th>' : ''}</tr>${state.users.map((u) => {
+        const supervisors = state.users.filter((candidate) => candidate.role === 'supervisor'
+          && Number(candidate.department_id) === Number(u.department_id) && candidate.id !== u.id);
+        const currentIsAvailable = supervisors.some((candidate) => Number(candidate.id) === Number(u.supervisor_id));
+        const unavailableAssignment = u.supervisor_id && !currentIsAvailable
+          ? `<option value="${u.supervisor_id}" selected disabled>Unavailable assignment</option>` : '';
+        const badges = expiryBadgesByEmployee.get(Number(u.id)) || [];
+        const expiryBadgeCells = employeeExpiryBadges.length
+          ? `<td>${badges.map((badge) => `<span class="pill ${badge.status === 'expired' ? 'blocked' : 'high'}">${badge.status === 'expired' ? 'Expired' : 'Expiring soon'} · ${esc(badge.field_label)}</span>`).join(' ') || '<span class="muted">—</span>'}</td>`
+          : '';
+        return `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.trades || []).map((trade) => trade.name).join(', ') || u.trade || '')}${canConfigure ? ` <button class="btn sec sm" data-trades="${u.id}">Edit trades</button>` : ''}</td>${expiryBadgeCells}${canConfigure ? `<td><select class="inline" data-supervisor="${u.id}" data-current-supervisor="${u.supervisor_id || ''}" aria-label="Direct supervisor for ${esc(u.full_name)}"><option value="">None</option>${unavailableAssignment}${supervisors.map((candidate) => `<option value="${candidate.id}" ${Number(candidate.id) === Number(u.supervisor_id) ? 'selected' : ''}>${esc(candidate.full_name)}</option>`).join('')}</select></td><td><button class="btn sec sm" data-ec="${u.id}">Edit fields</button></td>` : ''}${canResetUsers ? `<td>${u.id === state.user.id ? '<span class="muted">—</span>' : `<button class="btn sec sm" data-reset="${u.id}">Reset password</button>`}</td>` : ''}</tr>`;
+      }).join('')}</table></div>
+        <form class="row" id="uf" style="margin-top:10px"><input name="full_name" aria-label="Employee full name" placeholder="Full name" maxlength="120" required class="inline"><input name="username" aria-label="Employee username" placeholder="Username" maxlength="80" required class="inline"><input name="password" aria-label="Employee password" type="password" minlength="12" maxlength="128" placeholder="Password (min 12)" required class="inline">
+          <select name="role" aria-label="Employee role" class="inline"><option value="field">Field worker</option><option value="staff">Staff</option><option value="supervisor">Supervisor</option>${state.user.role !== 'supervisor' ? '<option value="head">Head</option>' : ''}</select>
+          <select name="trade_id" aria-label="Employee trade" class="inline"><option value="">No trade</option>${cfg.trades.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn sm">Add employee</button></form></div>${expiryList}`;
     $('#tf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/trades', { department_id: state.deptId, name: e.target.elements.name.value }); await refreshAll(); });
     $('#rtf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/record-types', { department_id: state.deptId, name: e.target.elements.name.value, icon: e.target.elements.icon.value }); await refreshAll(); });
+    $('#presetForm', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', `/register-presets/${encodeURIComponent(e.target.elements.preset.value)}/apply`, { department_id: state.deptId }); await refreshAll(); toast('Register preset applied'); });
     $('#uf', root).onsubmit = guard(async (e) => { e.preventDefault(); const f = e.target; await api('POST', '/users', { department_id: state.deptId, full_name: f.elements.full_name.value, username: f.elements.username.value, password: f.elements.password.value, role: f.elements.role.value, trade_id: f.elements.trade_id.value || null }); await refreshAll(); toast('Employee added'); });
+    const ruleBuilder = $('#ruleBuilder', root);
+    if (ruleBuilder) {
+      const selectedRuleType = () => cfg.recordTypes.find((rt) => String(rt.id) === ruleBuilder.elements.record_type_id.value);
+      const syncRuleBuilder = () => {
+        const type = selectedRuleType(); const statusFields = ruleFields(type, (field) => ['select', 'text'].includes(field.type));
+        const dateFields = ruleFields(type, (field) => ['date', 'datetime'].includes(field.type));
+        const conditionFields = ruleFields(type, (field) => !['section', 'calculated'].includes(field.type));
+        const replaceOptions = (select, fields, includeNone) => {
+          const current = select.value;
+          select.innerHTML = `${includeNone ? '<option value="">None</option>' : ''}${fields.map((field) => `<option value="${esc(field.key)}">${esc(field.label)}</option>`).join('')}`;
+          if (fields.some((field) => field.key === current)) select.value = current;
+        };
+        replaceOptions(ruleBuilder.elements.status_field, statusFields, false);
+        replaceOptions(ruleBuilder.elements.date_field, dateFields, false);
+        replaceOptions(ruleBuilder.elements.condition_field, conditionFields, true);
+        const useStatus = ruleBuilder.elements.trigger.value === 'status_for';
+        ruleBuilder.querySelector('[data-rule-group="status"]').hidden = !useStatus;
+        ruleBuilder.querySelector('[data-rule-group="status"]').disabled = !useStatus;
+        ruleBuilder.querySelector('[data-rule-group="date"]').hidden = useStatus;
+        ruleBuilder.querySelector('[data-rule-group="date"]').disabled = useStatus;
+        ruleBuilder.elements.action_text.placeholder = ruleBuilder.elements.action.value === 'create_task'
+          ? 'Use {{field_key}} to include a record value' : 'A short in-app notification';
+      };
+      ruleBuilder.addEventListener('change', syncRuleBuilder); syncRuleBuilder();
+      ruleBuilder.onsubmit = guard(async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget; const useStatus = form.elements.trigger.value === 'status_for';
+        const conditions = useStatus ? {
+          status_field: form.elements.status_field.value,
+          status_value: form.elements.status_value.value,
+          days: Number(form.elements.days.value),
+        } : {
+          date_field: form.elements.date_field.value,
+          days_before: Number(form.elements.days_before.value),
+        };
+        if (form.elements.condition_field.value) {
+          conditions.all = [{
+            field: form.elements.condition_field.value,
+            op: form.elements.condition_op.value,
+            ...(form.elements.condition_op.value === 'empty' || form.elements.condition_op.value === 'not_empty'
+              ? {} : { value: form.elements.condition_value.value }),
+          }];
+        }
+        const action = form.elements.action.value === 'create_task'
+          ? { type: 'create_task', title: form.elements.action_text.value, assignee: 'supervisor' }
+          : { type: 'alert', message: form.elements.action_text.value };
+        await api('POST', '/rules', {
+          department_id: state.deptId, record_type_id: Number(form.elements.record_type_id.value),
+          name: form.elements.name.value, trigger: form.elements.trigger.value, conditions, actions: [action],
+        });
+        await refreshAll(); toast('Rule saved');
+      });
+    }
     $$('.addfield', root).forEach((f) => (f.onsubmit = guard(async (e) => {
       e.preventDefault();
-      await api('POST', '/fields', { department_id: state.deptId, scope: f.dataset.scope, record_type_id: f.dataset.rt ? Number(f.dataset.rt) : undefined, label: f.elements.label.value, type: f.elements.type.value, options: f.elements.options.value, required: f.elements.required.checked });
+      await api('POST', '/fields', { department_id: state.deptId, scope: f.dataset.scope, record_type_id: f.dataset.rt ? Number(f.dataset.rt) : undefined, label: f.elements.label.value, type: f.elements.type.value, options: f.elements.options.value, lookup: f.elements.lookup_register.value ? { register_id: Number(f.elements.lookup_register.value) } : undefined, formula: f.elements.formula.value, required: f.elements.required.checked, rules: f.dataset.scope === 'employee' && f.elements.type.value === 'date' ? { expiry_alert_days: f.elements.expiry_alert_days.value } : undefined });
       await refreshAll();
     })));
+    $$('[data-supervisor]', root).forEach((select) => {
+      select.onchange = guard(async (event) => {
+        const input = event.currentTarget;
+        try {
+          await api('PUT', `/users/${input.dataset.supervisor}/supervisor`, {
+            supervisor_id: input.value || null,
+          });
+          await refreshAll();
+        } catch (error) {
+          input.value = input.dataset.currentSupervisor;
+          throw error;
+        }
+      });
+    });
     root.onclick = guard(async (e) => {
+      const editTrade = e.target.closest('button[data-et]');
+      if (editTrade) {
+        const trade = cfg.trades.find((item) => item.id === Number(editTrade.dataset.et));
+        if (!trade) return;
+        modal(`Edit trade - ${esc(trade.name)}`, `<form id="tradeEdit"><label>Name</label><input name="name" maxlength="100" required value="${esc(trade.name)}"><label>Description</label><input name="description" maxlength="1000" value="${esc(trade.description || '')}"><label>Color</label><input name="color" type="color" value="${/^#[0-9a-f]{6}$/i.test(trade.color || '') ? trade.color : '#2563eb'}"><div class="row end" style="margin-top:14px"><button class="btn">Save</button></div></form>`, (body, close) => {
+          $('#tradeEdit', body).onsubmit = guard(async (submitEvent) => { submitEvent.preventDefault(); const form = submitEvent.currentTarget; await api('PUT', `/trades/${trade.id}`, { name: form.elements.name.value, description: form.elements.description.value, color: form.elements.color.value }); close(); await refreshAll(); });
+        });
+        return;
+      }
+      const mergeTrade = e.target.closest('button[data-mt]');
+      if (mergeTrade) {
+        const source = cfg.trades.find((item) => item.id === Number(mergeTrade.dataset.mt));
+        const targets = cfg.trades.filter((item) => item.id !== Number(mergeTrade.dataset.mt));
+        if (!source || !targets.length) return toast('Add another trade before merging.', true);
+        modal(`Merge ${esc(source.name)}`, `<form id="tradeMerge"><label>Merge into</label><select name="target">${targets.map((item) => `<option value="${item.id}">${esc(item.name)}</option>`).join('')}</select><div class="row end" style="margin-top:14px"><button class="btn">Merge</button></div></form>`, (body, close) => {
+          $('#tradeMerge', body).onsubmit = guard(async (submitEvent) => { submitEvent.preventDefault(); if (!confirm(`Move assignments and records from ${source.name} into the selected trade?`)) return; await api('POST', '/trades/merge', { source_trade_id: source.id, target_trade_id: Number(submitEvent.currentTarget.elements.target.value) }); close(); await refreshAll(); });
+        });
+        return;
+      }
+      const editAssignments = e.target.closest('button[data-trades]');
+      if (editAssignments) {
+        const employee = state.users.find((item) => item.id === Number(editAssignments.dataset.trades));
+        if (!employee) return;
+        const current = new Map((employee.trades || []).map((item) => [item.id, item]));
+        modal(`Trades - ${esc(employee.full_name)}`, `<form id="employeeTrades"><div class="form-grid">${cfg.trades.map((trade) => {
+          const assignment = current.get(trade.id); const level = assignment && assignment.level || 'skilled';
+          return `<div class="card"><label class="check"><input type="checkbox" name="trade" value="${trade.id}" ${assignment ? 'checked' : ''}>${esc(trade.name)}</label><label>Level</label><select name="level_${trade.id}"><option ${level === 'apprentice' ? 'selected' : ''}>apprentice</option><option ${level === 'skilled' ? 'selected' : ''}>skilled</option><option ${level === 'master' ? 'selected' : ''}>master</option></select><label class="check"><input type="radio" name="primary" value="${trade.id}" ${assignment && assignment.primary_flag ? 'checked' : ''}>Primary trade</label></div>`;
+        }).join('')}</div><div class="row end" style="margin-top:14px"><button class="btn">Save trades</button></div></form>`, (body, close) => {
+          $('#employeeTrades', body).onsubmit = guard(async (submitEvent) => {
+            submitEvent.preventDefault();
+            const form = submitEvent.currentTarget;
+            const primary = form.querySelector('input[name="primary"]:checked')?.value;
+            const trades = Array.from(form.querySelectorAll('input[name="trade"]:checked')).map((input) => ({
+              trade_id: Number(input.value), level: form.elements[`level_${input.value}`].value, primary: input.value === primary,
+            }));
+            await api('PUT', `/users/${employee.id}/trades`, { trades });
+            close(); await refreshAll();
+          });
+        });
+        return;
+      }
+      const editEmployeeFields = e.target.closest('button[data-ec]');
+      if (editEmployeeFields) {
+        const employee = state.users.find((item) => item.id === Number(editEmployeeFields.dataset.ec));
+        if (!employee) return;
+        const response = await api('GET', `/users/${employee.id}/custom`);
+        modal(`Employee fields - ${esc(employee.full_name)}`, `<form id="employeeCustom"><div class="form-grid">${employeeFields.map((field) => fieldInput(field, response.data.data[field.key])).join('')}</div><div class="row end" style="margin-top:14px"><button class="btn">Save</button></div></form>`, (body, close) => {
+          $('#employeeCustom', body).onsubmit = guard(async (submitEvent) => { submitEvent.preventDefault(); await api('PUT', `/users/${employee.id}/custom`, { data: readFields(submitEvent.currentTarget, employeeFields) }); close(); toast('Employee fields saved'); });
+        });
+        return;
+      }
+      const clone = e.target.closest('button[data-clone]');
+      if (clone) {
+        const source = cfg.recordTypes.find((item) => item.id === Number(clone.dataset.clone));
+        if (!source) return;
+        const name = prompt('Name for the cloned register:', `${source.name} copy`);
+        if (name) { await api('POST', `/record-types/${source.id}/clone`, { name }); await refreshAll(); }
+        return;
+      }
+      const toggleRule = e.target.closest('button[data-rule-toggle]');
+      if (toggleRule) { await api('PUT', `/rules/${toggleRule.dataset.ruleToggle}`, { active: toggleRule.dataset.active !== '1' }); await refreshAll(); return; }
+      const deleteRule = e.target.closest('button[data-rule-delete]');
+      if (deleteRule) { if (confirm('Archive this automation rule?')) { await api('DELETE', `/rules/${deleteRule.dataset.ruleDelete}`); await refreshAll(); } return; }
+      const exportConfig = e.target.closest('button[data-config-export]');
+      if (exportConfig) {
+        const response = await fetch(`/api/configuration/export?dept=${state.deptId}`, { headers: { Authorization: `Bearer ${state.token}` } });
+        if (!response.ok) throw new Error('Could not export department configuration');
+        const blob = new Blob([JSON.stringify(await response.json(), null, 2)], { type: 'application/json' });
+        const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `${d.code}-configuration.json`; link.click(); URL.revokeObjectURL(link.href);
+        return;
+      }
+      const importConfig = e.target.closest('button[data-config-import]');
+      if (importConfig) {
+        modal('Import department configuration', `<form id="configImport"><p class="muted small">Imports merge configuration by trade name, register code and field key. Existing record data is preserved.</p><input name="file" type="file" accept="application/json" required><div class="row end" style="margin-top:14px"><button class="btn">Preview and apply</button></div></form>`, (body, close) => {
+          $('#configImport', body).onsubmit = guard(async (submitEvent) => {
+            submitEvent.preventDefault();
+            const file = submitEvent.currentTarget.elements.file.files[0];
+            if (!file) return;
+            const document = JSON.parse(await file.text());
+            const configuration = document.configuration || document;
+            const preview = await api('POST', '/configuration/import/preview', { department_id: state.deptId, configuration });
+            if (!confirm(`Apply ${preview.counts.registers} registers and ${preview.counts.trades} trades? This is a merge and does not delete existing data.`)) return;
+            await api('POST', '/configuration/import/apply', { department_id: state.deptId, configuration });
+            close(); await refreshAll(); toast('Configuration imported');
+          });
+        });
+        return;
+      }
+      const configHistory = e.target.closest('button[data-config-history]');
+      if (configHistory) {
+        const versions = await api('GET', `/schema-versions?dept=${state.deptId}`);
+        modal('Configuration history', `<div class="tablewrap"><table><tr><th>Changed</th><th>Scope</th><th>Note</th><th></th></tr>${versions.map((version) => `<tr><td>${dt(version.created_at)}</td><td>${esc(version.scope)}</td><td>${esc(version.note || '')}</td><td><button class="btn sec sm" data-restore-version="${version.id}">Restore</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">No configuration versions yet.</td></tr>'}</table></div>`, (body, close) => {
+          body.onclick = guard(async (event) => {
+            const restore = event.target.closest('button[data-restore-version]');
+            if (!restore || !confirm('Restore this configuration snapshot? Existing records will be preserved.')) return;
+            await api('POST', `/schema-versions/${restore.dataset.restoreVersion}/restore`, {});
+            close(); await refreshAll(); toast('Configuration restored');
+          });
+        });
+        return;
+      }
       const reset = e.target.closest('button[data-reset]');
       if (reset) {
         const employee = state.users.find((u) => u.id === Number(reset.dataset.reset));

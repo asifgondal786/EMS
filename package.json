@@ -9,7 +9,9 @@
     "backup": "node server/backup.js",
     "db:migrate:supabase": "node server/migrate-supabase.js",
     "provision:owner": "node server/provision-owner.js",
-    "test": "node scripts/smoke-test.js"
+    "test": "node scripts/label-audit.js && node scripts/test-supabase-isolation.js",
+    "test:pg": "node scripts/test-pg.js",
+    "verify:migrations": "node scripts/verify-migrations.js"
   },
   "engines": {
     "node": "22.x"
@@ -26,6 +28,7 @@
     "socket.io": "^4.8.0"
   },
   "devDependencies": {
+    "playwright": "^1.65.2",
     "socket.io-client": "^4.8.4"
   }
 }

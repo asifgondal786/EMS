@@ -1,7 +1,7 @@
 const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
-const { emitDept, emitOrg } = require('../realtime');
+const { emitDept, emitTaskUpdate, emitOrg } = require('../realtime');
 const { todayLocal, addDays } = require('../time');
 
 const r = asyncRouter();
@@ -94,7 +94,7 @@ r.post('/tech/tickets', auth, async (req, res) => {
   const [task] = await db.prepare(`SELECT t.*, a.full_name AS assignee_name, s.full_name AS assigner_name
     FROM tasks t LEFT JOIN users a ON a.id=t.assignee_id LEFT JOIN users s ON s.id=t.assigner_id WHERE t.id=?`).all(taskId);
   if (task) task.custom = JSON.parse(task.custom || '{}');
-  emitDept(tech.id, 'task:update', task);
+  await emitTaskUpdate(tech.id, task);
   emitDept(tech.id, 'live:update', { department_id: tech.id });
   emitOrg('ticket:update', { id: ticketId, department_id: tech.id });
   if (assignedTo) emitDept(tech.id, 'notify', { user_id: assignedTo, text: `New fault ticket: ${title}` });

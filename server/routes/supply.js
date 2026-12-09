@@ -11,6 +11,7 @@ const activeSupDept = () => db.prepare("SELECT id, name FROM departments WHERE c
 r.get('/supply/items', auth, async (req, res) => {
   const sup = await activeSupDept();
   if (!sup) return res.json({ department_id: null, rows: [] });
+  if (!canAccessDept(req.user, sup.id)) return res.status(403).json({ error: 'No access to Supply items' });
   const q = String(req.query.q || '').trim().toLowerCase();
   let rows = await db.prepare('SELECT * FROM supply_items WHERE department_id=? AND active=1 ORDER BY name').all(sup.id);
   if (q) rows = rows.filter((x) => `${x.item_code} ${x.name} ${x.category || ''} ${x.location || ''}`.toLowerCase().includes(q));

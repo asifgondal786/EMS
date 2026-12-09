@@ -7,6 +7,18 @@ const localRoot = process.env.PRIVATE_DOCUMENT_DIR || path.join(__dirname, '..',
 const storageError = (status, message) => Object.assign(new Error(message), { status });
 const validKey = (key) => /^\d+\/\d+\/\d+\/[0-9a-f-]{36}\.pdf$/i.test(key);
 
+function useLocalStorage() {
+  if (dialect === 'sqlite') return true;
+  if (process.env.ECMS_PG_SMOKE_LOCAL !== '1') return false;
+  let hostname;
+  try { hostname = new URL(process.env.DATABASE_URL || '').hostname; }
+  catch { throw storageError(500, 'Local PostgreSQL smoke storage requires a loopback DATABASE_URL'); }
+  if (!['localhost', '127.0.0.1', '::1'].includes(hostname)) {
+    throw storageError(500, 'Local PostgreSQL smoke storage requires a loopback DATABASE_URL');
+  }
+  return true;
+}
+
 function localPath(key) {
   if (!validKey(key)) throw storageError(400, 'Invalid document storage key');
   const file = path.resolve(localRoot, ...key.split('/'));
@@ -29,7 +41,7 @@ function remoteObjectUrl(base, key) {
 
 async function upload(key, bytes) {
   if (!validKey(key)) throw storageError(400, 'Invalid document storage key');
-  if (dialect === 'sqlite') {
+  if (useLocalStorage()) {
     const file = localPath(key);
     await fs.promises.mkdir(path.dirname(file), { recursive: true });
     await fs.promises.writeFile(file, bytes, { flag: 'wx', mode: 0o600 });
@@ -53,7 +65,7 @@ async function upload(key, bytes) {
 
 async function download(key) {
   if (!validKey(key)) throw storageError(400, 'Invalid document storage key');
-  if (dialect === 'sqlite') return fs.promises.readFile(localPath(key));
+  if (useLocalStorage()) return fs.promises.readFile(localPath(key));
   const { base, key: serviceKey } = remoteConfig();
   const response = await fetch(remoteObjectUrl(base, key), {
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
@@ -68,7 +80,7 @@ async function download(key) {
 
 async function remove(key) {
   if (!validKey(key)) throw storageError(400, 'Invalid document storage key');
-  if (dialect === 'sqlite') {
+  if (useLocalStorage()) {
     try { await fs.promises.unlink(localPath(key)); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     return;

@@ -27,6 +27,7 @@ Each has: chat board, task engine, registers (record types) and custom fields/tr
 - `server/db.js` schema; all timestamps stored as UTC ISO strings; "a day" uses `server/time.js` (TZ_OFFSET_MIN, default Pakistan UTC+5).
 - Event sourcing for work: `task_events` row for every change; reports derive from events.
 - Custom layer: `field_defs` (scope task|record|employee), `record_types`, `records(data JSON)`, `trades`. Validation in `server/custom.js`.
+- Custom Fields/Register Engine v2: numbered SQLite upgrades in `server/migrate.js`; additive PostgreSQL schema/migration; safe formulas, conditional/role-based fields, paginated searchable records, saved views, snapshots, rules, presets, CSV and multi-trade assignment. See `docs/CUSTOM-FIELDS.md`. The PostgreSQL migration is repository-only until separately applied.
 - Realtime: Socket.IO rooms `dept:<id>`; emit `task:update`, `live:update`, `message:new`, `notice:ack`, `record:change`.
 - Client: one `public/app.js`, views in the `views` object, `api()` helper, `modal()`, `fieldInput()/readFields()` for dynamic forms.
 - Add features as modules under `server/routes/`; add tests to `scripts/smoke-test.js` for every endpoint.

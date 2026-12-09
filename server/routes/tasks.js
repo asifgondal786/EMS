@@ -3,8 +3,8 @@ const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { idempotent } = require('../idempotency');
 const { auth, isManager, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
-const { loadDefs, validate } = require('../custom');
-const { emitDept, isOnline } = require('../realtime');
+const { loadDefs, validate, fieldCanView, fieldCanEdit } = require('../custom');
+const { emitDept, emitTaskUpdate, isOnline } = require('../realtime');
 const { todayLocal, dayRange } = require('../time');
 
 const r = asyncRouter();
@@ -14,8 +14,8 @@ const IDLE_MINUTES = Number(process.env.IDLE_MINUTES || 30);
 const parseTask = (t) => t && ({ ...t, custom: JSON.parse(t.custom || '{}') });
 const secondsSince = (iso) => Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
 
-async function taskQuery(where, args) {
-  return (await db.prepare(`
+async function taskQuery(where, args, user = null) {
+  const tasks = (await db.prepare(`
     SELECT t.*, a.full_name AS assignee_name, s.full_name AS assigner_name, tr.name AS trade_name
     FROM tasks t
     LEFT JOIN users a ON a.id = t.assignee_id
@@ -24,6 +24,33 @@ async function taskQuery(where, args) {
     WHERE ${where} ORDER BY
       CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.due_at IS NULL, t.due_at, t.id DESC
   `).all(...args)).map(parseTask);
+  if (!user) return tasks;
+  const definitions = new Map();
+  for (const task of tasks) {
+    if (!definitions.has(task.department_id)) definitions.set(task.department_id, await loadDefs({ deptId: task.department_id, scope: 'task' }));
+    task.custom = visibleTaskData(user, definitions.get(task.department_id), task.custom);
+  }
+  return tasks;
+}
+
+function visibleTaskData(user, definitions, data) {
+  return Object.fromEntries(Object.entries(data || {}).filter(([key]) => {
+    const definition = definitions.find((field) => field.key === key);
+    return !definition || fieldCanView(user, definition);
+  }));
+}
+
+async function validateTaskCustom(user, departmentId, input, previous = {}, relax = false) {
+  const definitions = await loadDefs({ deptId: departmentId, scope: 'task' });
+  const values = input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : {};
+  for (const field of definitions) {
+    if (!fieldCanEdit(user, field) && Object.hasOwn(values, field.key)
+      && JSON.stringify(values[field.key]) !== JSON.stringify(previous[field.key])) {
+      throw httpErr(403, `You cannot edit the ${field.label} field`);
+    }
+    if (!fieldCanEdit(user, field)) delete values[field.key];
+  }
+  return validate(definitions, values, { previous, relax, role: user.role, userId: user.id });
 }
 
 async function addEvent(taskId, userId, type, fromStatus, toStatus, progress, note) {
@@ -31,9 +58,9 @@ async function addEvent(taskId, userId, type, fromStatus, toStatus, progress, no
     .run(taskId, userId, type, fromStatus, toStatus, progress, note || null, now());
 }
 
-async function push(deptId, taskId) {
-  const [t] = await taskQuery('t.id=?', [taskId]);
-  emitDept(deptId, 'task:update', t);
+async function push(deptId, taskId, user) {
+  const [t] = await taskQuery('t.id=?', [taskId], user);
+  await emitTaskUpdate(deptId, t);
   emitDept(deptId, 'live:update', { department_id: deptId });
   return t;
 }
@@ -50,7 +77,7 @@ async function createTask(user, b, extra = {}) {
   const au = await db.prepare('SELECT id, department_id FROM users WHERE id=? AND active=1').get(assignee);
   if (!au || au.department_id !== deptId) throw httpErr(400, 'Assignee must be an active employee of this department');
   if (assignee !== user.id && !canManageDept(user, deptId)) throw httpErr(403, 'Only a supervisor, head or owner can assign work to others');
-  const v = validate(await loadDefs({ deptId, scope: 'task' }), b.custom, { relax: !!extra.relax });
+  const v = await validateTaskCustom(user, deptId, b.custom, {}, !!extra.relax);
   if (!v.ok) throw httpErr(400, v.errors.join('; '));
   const priority = PRIORITIES.includes(b.priority) ? b.priority : 'normal';
   const t = now();
@@ -61,7 +88,7 @@ async function createTask(user, b, extra = {}) {
   await addEvent(info.lastInsertRowid, user.id, 'created', null, 'not_started', 0, null);
   await audit(user.id, 'create', 'task', info.lastInsertRowid, { assignee });
   emitDept(deptId, 'notify', { user_id: assignee, text: `New task: ${title}` });
-  return await push(deptId, info.lastInsertRowid);
+  return await push(deptId, info.lastInsertRowid, user);
 }
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
 
@@ -75,7 +102,7 @@ r.get('/tasks', auth, async (req, res) => {
   if (req.query.open === '1') where.push("t.status != 'done'");
   // Field workers only see their own tasks.
   if (req.user.role === 'field') { where.push('t.assignee_id=?'); args.push(req.user.id); }
-  res.json(await taskQuery(where.join(' AND '), args));
+  res.json(await taskQuery(where.join(' AND '), args, req.user));
 });
 
 r.post('/tasks', auth, async (req, res) => {
@@ -84,7 +111,7 @@ r.post('/tasks', auth, async (req, res) => {
 });
 
 r.get('/tasks/:id', auth, async (req, res) => {
-  const [t] = await taskQuery('t.id=?', [req.params.id]);
+  const [t] = await taskQuery('t.id=?', [req.params.id], req.user);
   if (!t) return res.status(404).json({ error: 'Not found' });
   if (!canAccessDept(req.user, t.department_id)) return res.status(403).json({ error: 'No access' });
   const events = await db.prepare(`SELECT e.*, u.full_name AS user_name FROM task_events e LEFT JOIN users u ON u.id=e.user_id WHERE e.task_id=? ORDER BY e.id`).all(t.id);
@@ -149,7 +176,7 @@ r.post('/tasks/:id/action', auth, idempotent(async (req, res) => {
     .run(status, prog, spent, timer, blocked, completed, ts, t.id);
   await addEvent(t.id, u.id, action, t.status, status, prog, note);
   await audit(u.id, action, 'task', t.id);
-  res.json(await push(t.department_id, t.id));
+  res.json(await push(t.department_id, t.id, u));
 }));
 
 r.put('/tasks/:id', auth, async (req, res) => {
@@ -160,7 +187,8 @@ r.put('/tasks/:id', auth, async (req, res) => {
   const title = b.title === undefined ? t.title : String(b.title).trim();
   const description = b.description === undefined ? (t.description || '') : String(b.description);
   if (!title || title.length > 200 || description.length > 5000) return res.status(400).json({ error: 'Task title or description is invalid or too long' });
-  const v = b.custom !== undefined ? validate(await loadDefs({ deptId: t.department_id, scope: 'task' }), b.custom) : { ok: true, data: JSON.parse(t.custom) };
+  const previous = JSON.parse(t.custom || '{}');
+  const v = b.custom !== undefined ? await validateTaskCustom(req.user, t.department_id, b.custom, previous) : { ok: true, data: previous };
   if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
   const assignee = b.assignee_id ? Number(b.assignee_id) : t.assignee_id;
   await db.prepare('UPDATE tasks SET title=?, description=?, assignee_id=?, trade_id=?, priority=?, due_at=?, est_minutes=?, custom=?, updated_at=? WHERE id=?')
@@ -168,7 +196,7 @@ r.put('/tasks/:id', auth, async (req, res) => {
       PRIORITIES.includes(b.priority) ? b.priority : t.priority, b.due_at ?? t.due_at, b.est_minutes ?? t.est_minutes, JSON.stringify(v.data), now(), t.id);
   if (assignee !== t.assignee_id) await addEvent(t.id, req.user.id, 'reassigned', t.status, t.status, t.progress, `Reassigned to user ${assignee}`);
   await audit(req.user.id, 'update', 'task', t.id);
-  res.json(await push(t.department_id, t.id));
+  res.json(await push(t.department_id, t.id, req.user));
 });
 
 // ---------- live board ----------
