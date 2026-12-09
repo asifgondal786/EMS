@@ -117,6 +117,18 @@ const ok = (name) => console.log('  PASS', name);
       const r = await api('POST', '/api/auth/login', { username: u, password: p });
       assert.equal(r.status, 200, 'login ' + u); tokens[u] = r.data.token;
     }
+    const cookiePair = (response) => response.setCookie && response.setCookie.split(';', 1)[0];
+    const originalLogin = await api('POST', '/api/auth/login', { username: 'tech.sup', password: 'ecms123' });
+    const staleCookie = cookiePair(originalLogin);
+    assert(staleCookie && staleCookie.startsWith('ecms_refresh='));
+    const rotatedSession = await api('POST', '/api/auth/refresh', null, null, { Cookie: staleCookie });
+    assert.equal(rotatedSession.status, 200);
+    const currentCookie = cookiePair(rotatedSession);
+    assert(currentCookie && currentCookie !== staleCookie);
+    assert.equal((await api('POST', '/api/auth/refresh', null, null, { Cookie: staleCookie })).status, 401);
+    assert.equal((await api('POST', '/api/auth/logout', null, null, { Cookie: staleCookie })).status, 200);
+    assert.equal((await api('POST', '/api/auth/refresh', null, null, { Cookie: currentCookie })).status, 401);
+    ok('logout with a stale rotated refresh cookie revokes its active session');
     let kioskPin = await api('POST', '/api/auth/kiosk-pin', { current_password: 'ecms123', pin: '123456' }, 'tech.elec');
     assert.equal(kioskPin.status, 200); assert.equal(kioskPin.data.enabled, true);
     assert.equal((await api('POST', '/api/auth/login', { username: 'tech.elec', pin: '000000' })).status, 401);
