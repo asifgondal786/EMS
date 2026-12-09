@@ -5,9 +5,10 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, pollTimer: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null, offlineMode: false };
+const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, pollTimer: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null, offlineMode: false, pendingLogout: false };
 let refreshInFlight = null;
 let sessionResumeInFlight = null;
+let pendingLogoutInFlight = null;
 const OFFLINE_SESSION_KEY = 'ecmsOfflineSession';
 
 const I18N = {
@@ -50,6 +51,8 @@ Object.assign(I18N.en, {
   logoutQueuedTitle: 'Pending chat updates',
   logoutQueuedMessage: 'You have {messages} unsent message(s) and {other} other queued update(s). Logging out will discard them and this account’s cached chat on this device.',
   logoutQueuedConfirm: 'Log out and discard',
+  logoutPendingNotice: 'A previous logout still needs server confirmation. Connect to the internet to finish signing out before another account can sign in.',
+  retryLogout: 'Retry logout',
   playVoiceNote: 'Play voice note',
   voiceOfflineReason: 'Audio is not cached, so voice notes cannot play offline.',
 });
@@ -89,6 +92,8 @@ Object.assign(I18N.ur, {
   logoutQueuedTitle: 'چیٹ اپ ڈیٹس زیرِ التوا',
   logoutQueuedMessage: 'آپ کے {messages} پیغامات اور {other} دیگر اپ ڈیٹس زیرِ التوا ہیں۔ لاگ آؤٹ کرنے سے یہ اور اس اکاؤنٹ کی محفوظ چیٹ اس ڈیوائس سے حذف ہو جائے گی۔',
   logoutQueuedConfirm: 'حذف کر کے لاگ آؤٹ',
+  logoutPendingNotice: 'پچھلے لاگ آؤٹ کی سرور سے تصدیق باقی ہے۔ دوسرے اکاؤنٹ میں داخل ہونے سے پہلے انٹرنیٹ سے جڑ کر لاگ آؤٹ مکمل کریں۔',
+  retryLogout: 'لاگ آؤٹ دوبارہ کریں',
   playVoiceNote: 'وائس نوٹ چلائیں',
   voiceOfflineReason: 'آڈیو محفوظ نہیں، اس لیے آف لائن وائس نوٹ نہیں چل سکتا۔',
 });
@@ -439,10 +444,16 @@ function loginScreen() {
       <label for="kiosk-pin">${t('pin')}</label><input id="kiosk-pin" type="password" inputmode="numeric" pattern="[0-9]{6,8}" maxlength="8" autocomplete="one-time-code" required>
       <div class="pin-pad">${'1234567890'.split('').map((n) => `<button class="btn sec" type="button" data-pin="${n}">${n}</button>`).join('')}<button class="btn sec" type="button" data-pin="clear">⌫</button></div>
       <button class="btn green big grow" type="submit">🪪 ${t('login')}</button></form>
+    ${state.pendingLogout ? `<div class="card" role="status"><p>${t('logoutPendingNotice')}</p><button class="btn" type="button" id="retry-pending-logout">${t('retryLogout')}</button></div>` : ''}
     <div class="row end" style="margin-top:14px"><button class="btn sec" type="button" id="lang">${state.lang === 'en' ? 'اردو' : 'English'}</button></div>
     <div class="demo"><b>Demo logins</b> (password <code>ecms123</code>, owner <code>owner123</code>):<br>
     owner · tech.head · tech.sup · tech.elec · adm.sup · adm.garden · ssr.head · ssr.op1 · sec.head · acc.head</div></div></div>`;
   const passwordForm = $('#lf'); const kioskForm = $('#kiosk-login');
+  if (state.pendingLogout) {
+    passwordForm.querySelectorAll('input,button').forEach((control) => { control.disabled = true; });
+    kioskForm.querySelectorAll('input,button').forEach((control) => { control.disabled = true; });
+    $('#retry-pending-logout').onclick = guard(processPendingLogout);
+  }
   const setMode = (kiosk) => { passwordForm.hidden = kiosk; kioskForm.hidden = !kiosk; $('#password-tab').classList.toggle('active', !kiosk); $('#kiosk-tab').classList.toggle('active', kiosk); (kiosk ? $('#kiosk-user') : passwordForm.elements.u).focus(); };
   $('#password-tab').onclick = () => setMode(false); $('#kiosk-tab').onclick = () => setMode(true);
   $$('.pin-pad [data-pin]').forEach((button) => button.onclick = () => {
@@ -453,6 +464,7 @@ function loginScreen() {
   });
   $('#lang').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); loginScreen(); };
   const doLogin = async (body) => {
+    if (state.pendingLogout) { await processPendingLogout(); return; }
     try { const r = await api('POST', '/auth/login', body); state.token = r.token; sessionStorage.setItem('ecmsToken', r.token); await boot(); }
     catch (err) { toast(err.message, true); }
   };
@@ -522,8 +534,8 @@ function confirmDiscardOutbox(messageCount, otherCount) {
   });
 }
 
-function endSession() {
-  fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+function endSession({ skipServerLogout = false } = {}) {
+  if (!skipServerLogout) fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
   sessionStorage.removeItem('ecmsToken'); sessionStorage.removeItem(OFFLINE_SESSION_KEY);
   localStorage.removeItem('ecmsToken'); state.token = null; state.user = null; state.offlineMode = false;
   if (state.cleanup) { state.cleanup(); state.cleanup = null; }
@@ -538,17 +550,67 @@ function expireSession() {
   endSession();
 }
 
+async function processPendingLogout() {
+  if (pendingLogoutInFlight) return pendingLogoutInFlight;
+  pendingLogoutInFlight = (async () => {
+    let pending;
+    try { pending = await window.ecmsOffline.getPendingLogout(); }
+    catch (error) {
+      state.pendingLogout = true;
+      console.error('Could not check for a pending logout:', error.message);
+      endSession({ skipServerLogout: true });
+      toast(t('logoutPendingNotice'), true);
+      return true;
+    }
+    if (!pending) {
+      const wasPending = state.pendingLogout;
+      state.pendingLogout = false;
+      if (wasPending && !state.user) loginScreen();
+      return false;
+    }
+
+    state.pendingLogout = true;
+    endSession({ skipServerLogout: true });
+    try {
+      if (Number.isSafeInteger(Number(pending.userId)) && Number(pending.userId) > 0) {
+        await window.ecmsOffline.clearUserData(pending.userId);
+      }
+      if (!navigator.onLine) {
+        toast(t('logoutPendingNotice'), true);
+        return true;
+      }
+      const response = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      if (!response.ok) throw new Error(`Server logout failed (${response.status}).`);
+      await window.ecmsOffline.clearPendingLogout();
+      state.pendingLogout = false;
+      loginScreen();
+      return true;
+    } catch (error) {
+      state.pendingLogout = true;
+      console.error('Could not complete the pending server logout:', error.message);
+      loginScreen();
+      toast(t('logoutPendingNotice'), true);
+      return true;
+    }
+  })().finally(() => { pendingLogoutInFlight = null; });
+  return pendingLogoutInFlight;
+}
+
 async function logout() {
   const userId = state.user && Number(state.user.id);
-  if (userId) {
-    const queued = await window.ecmsOffline.list(userId);
-    if (queued.length) {
-      const messageCount = queued.filter((item) => /\/(?:messages|voice-notes)$/.test(item.url)).length;
-      if (!await confirmDiscardOutbox(messageCount, queued.length - messageCount)) return;
-    }
-    await window.ecmsOffline.clearUserData(userId);
+  if (!userId) {
+    endSession();
+    return;
   }
-  endSession();
+  const queued = await window.ecmsOffline.list(userId);
+  if (queued.length) {
+    const messageCount = queued.filter((item) => /\/(?:messages|voice-notes)$/.test(item.url)).length;
+    if (!await confirmDiscardOutbox(messageCount, queued.length - messageCount)) return;
+  }
+  await window.ecmsOffline.markLogoutPending(userId);
+  state.pendingLogout = true;
+  endSession({ skipServerLogout: true });
+  await processPendingLogout();
 }
 
 function changePasswordModal() {
@@ -602,6 +664,7 @@ function forcedPasswordScreen() {
 }
 
 async function boot() {
+  if (await processPendingLogout()) return;
   if (!state.token) {
     try { await refreshAccessToken(); } catch { return restoreOfflineSession() || loginScreen(); }
   }
@@ -783,8 +846,11 @@ function layout() {
 }
 
 window.addEventListener('online', () => {
-  if (state.offlineMode) resumeOnlineSession();
-  else syncOfflineQueue();
+  processPendingLogout().then((pending) => {
+    if (pending) return;
+    if (state.offlineMode) return resumeOnlineSession();
+    return syncOfflineQueue();
+  });
 });
 window.addEventListener('offline', () => {
   if (location.hash.startsWith('#/chat')) route();

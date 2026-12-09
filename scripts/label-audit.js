@@ -308,6 +308,17 @@ async function saveScreenshot(page, name) {
       await window.ecmsOffline.remove(idempotencyKey);
     });
     console.log('  PASS IndexedDB chat cache, ordered outbox persistence and logout cache clearing');
+    const refreshStatuses = [];
+    const trackRefresh = (response) => {
+      if (response.url().includes('/api/auth/refresh')) refreshStatuses.push(response.status());
+    };
+    page.on('response', trackRefresh);
+    await page.evaluate(() => sessionStorage.removeItem('ecmsToken'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#logout').waitFor({ timeout: 10000 });
+    if (!refreshStatuses.includes(200)) throw new Error('Normal reload did not restore the session using its valid refresh cookie');
+    page.off('response', trackRefresh);
+    console.log('  PASS normal reload restores the session from a valid refresh cookie');
     const logoutAuditUserId = await page.evaluate(async () => {
       const user = await (await fetch('/api/me', {
         headers: { Authorization: `Bearer ${sessionStorage.getItem('ecmsToken')}` },
@@ -343,10 +354,90 @@ async function saveScreenshot(page, name) {
     }
     await page.locator('#logout-cancel').click();
     if (!await page.locator('#logout').count()) throw new Error('Canceling queued logout ended the session');
+    const logoutRoute = '**/api/auth/logout';
+    await page.route(logoutRoute, (route) => route.abort());
     await page.locator('#logout').click();
     await page.locator('#logout-discard').waitFor();
     await page.locator('#logout-discard').click();
     await page.locator('#lf').waitFor({ timeout: 10000 });
+    const failedLogoutMarker = await page.evaluate(() => window.ecmsOffline.getPendingLogout());
+    if (!failedLogoutMarker || failedLogoutMarker.userId !== logoutAuditUserId) {
+      throw new Error('Failed server logout did not preserve the pending marker');
+    }
+    if (await page.locator('#lf input').first().isEnabled()) throw new Error('Login stayed enabled while server logout was pending');
+    const blockedRefreshStatuses = [];
+    const trackBlockedRefresh = (response) => {
+      if (response.url().includes('/api/auth/refresh')) blockedRefreshStatuses.push(response.status());
+    };
+    page.on('response', trackBlockedRefresh);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#retry-pending-logout').waitFor({ timeout: 10000 });
+    if (blockedRefreshStatuses.length) throw new Error(`Pending logout boot attempted refresh: ${blockedRefreshStatuses.join(', ')}`);
+    if (await page.locator('#logout').count()) throw new Error('Pending logout restored the authenticated session after reload');
+    page.off('response', trackBlockedRefresh);
+    await page.unroute(logoutRoute);
+    await page.locator('#retry-pending-logout').click();
+    await page.waitForFunction(async () => !(await window.ecmsOffline.getPendingLogout()), null, { timeout: 10000 });
+    if (await page.locator('#logout').count()) throw new Error('Completing pending logout restored a session instead of showing login');
+    console.log('  PASS failed server logout keeps marker and blocks refresh/session restoration');
+    await page.locator('#login-username').fill('owner');
+    await page.locator('#login-password').fill('owner123');
+    await page.locator('#lf button[type="submit"]').click();
+    await page.locator('#logout').waitFor({ timeout: 10000 });
+    const offlineLogoutUserId = await page.evaluate(async () => {
+      const response = await fetch('/api/me', {
+        headers: { Authorization: `Bearer ${sessionStorage.getItem('ecmsToken')}` },
+      });
+      return Number((await response.json()).id);
+    });
+    await page.evaluate(async (userId) => {
+      await window.ecmsOffline.add({
+        idempotencyKey: 'browser-offline-chat-offline-logout',
+        userId, channelId: 987655, method: 'POST', url: '/channels/987655/messages',
+        body: { kind: 'discussion', body: 'offline logout discard check' },
+        createdAt: new Date().toISOString(), status: 'pending',
+      });
+      await window.ecmsOffline.putChatChannels(userId, [{ id: 987655, name: 'Offline logout board' }]);
+      await window.ecmsOffline.putChatMessages(userId, 987655, [{
+        id: 23, kind: 'discussion', body: 'offline logout cache check', created_at: new Date().toISOString(),
+      }]);
+    }, offlineLogoutUserId);
+    await context.setOffline(true);
+    await page.locator('#logout').click();
+    await page.locator('#logout-discard').waitFor({ timeout: 10000 });
+    await page.locator('#logout-discard').click();
+    await page.locator('#lf').waitFor({ timeout: 10000 });
+    const offlineMarker = await page.evaluate(() => window.ecmsOffline.getPendingLogout());
+    const offlineCleanup = await page.evaluate(async (userId) => ({
+      queue: await window.ecmsOffline.list(userId),
+      channels: await window.ecmsOffline.getChatChannels(userId),
+      messages: await window.ecmsOffline.getChatMessages(userId, 987655),
+    }), offlineLogoutUserId);
+    if (!offlineMarker || offlineMarker.userId !== offlineLogoutUserId || offlineCleanup.queue.length
+      || offlineCleanup.channels !== null || offlineCleanup.messages !== null) {
+      throw new Error('Offline confirmed logout did not retain its marker while clearing only the confirmed user data');
+    }
+    const onlineAuthEvents = [];
+    const trackLogoutAndRefresh = (response) => {
+      if (response.url().includes('/api/auth/logout')) onlineAuthEvents.push(`logout:${response.status()}`);
+      if (response.url().includes('/api/auth/refresh')) onlineAuthEvents.push(`refresh:${response.status()}`);
+    };
+    page.on('response', trackLogoutAndRefresh);
+    await context.setOffline(false);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#lf').waitFor({ timeout: 10000 });
+    await page.waitForFunction(async () => !(await window.ecmsOffline.getPendingLogout()), null, { timeout: 10000 });
+    page.off('response', trackLogoutAndRefresh);
+    const logoutSuccessIndex = onlineAuthEvents.indexOf('logout:200');
+    const refreshIndex = onlineAuthEvents.findIndex((event) => event.startsWith('refresh:'));
+    if (logoutSuccessIndex < 0 || onlineAuthEvents.includes('refresh:200')
+      || (refreshIndex >= 0 && logoutSuccessIndex > refreshIndex)) {
+      throw new Error(`Pending logout was not revoked before any refresh/session restoration: ${onlineAuthEvents}`);
+    }
+    if (await page.locator('#logout').count() || await page.evaluate(() => sessionStorage.getItem('ecmsToken'))) {
+      throw new Error('Online boot after offline logout restored a session without password login');
+    }
+    console.log('  PASS offline logout survives reload and revokes before any refresh; password login remains required');
     const logoutCleanup = await page.evaluate(async (userId) => ({
       userOutbox: await window.ecmsOffline.list(userId),
       otherUserOutbox: await window.ecmsOffline.list(userId + 1000000),
@@ -358,7 +449,7 @@ async function saveScreenshot(page, name) {
       throw new Error(`Confirmed logout did not clear only the current user's offline data: ${JSON.stringify(logoutCleanup)}`);
     }
     await page.evaluate(async (userId) => window.ecmsOffline.remove('browser-offline-chat-other-user'), logoutAuditUserId);
-    console.log('  PASS explicit logout warns with count, focuses Cancel, preserves on cancel, and clears only the confirmed user');
+    console.log('  PASS logout confirmation preserves data on cancel and clears only the confirmed user');
     await context.close();
   } finally {
     if (browser) await browser.close();
