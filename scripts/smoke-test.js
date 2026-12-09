@@ -473,6 +473,27 @@ const ok = (name) => console.log('  PASS', name);
     ok('task custom field role filtering across API and realtime payloads');
     const users = (await api('GET', `/api/users?dept=${tech.id}`, null, 'tech.sup')).data;
     const elec = users.find((u) => u.username === 'tech.elec');
+    for (const role of ['auditor', 'itadmin']) {
+      for (const manager of ['tech.head', 'tech.sup']) {
+        const attempted = await api('POST', '/api/users', {
+          department_id: tech.id,
+          username: `blocked-${role}-${manager.replace('.', '-')}`,
+          full_name: 'Blocked Privileged Account',
+          password: 'a-secure-test-password',
+          role,
+        }, manager);
+        assert.equal(attempted.status, 403, `${manager} must not create ${role} accounts`);
+      }
+    }
+    const ownerCreatedAdmin = await api('POST', '/api/users', {
+      department_id: tech.id,
+      username: 'owner-created-itadmin',
+      full_name: 'Owner Created IT Admin',
+      password: 'a-secure-test-password',
+      role: 'itadmin',
+    }, 'owner');
+    assert.equal(ownerCreatedAdmin.status, 201);
+    ok('only owners can create auditor and IT administrator accounts');
     const conversionField = await api('POST', '/api/fields', { department_id: tech.id, scope: 'employee', key: 'conversion_check', label: 'Conversion check', type: 'text' }, 'tech.head');
     assert.equal(conversionField.status, 201);
     assert.equal((await api('PUT', `/api/users/${elec.id}/custom`, { data: { conversion_check: 'not-a-number' } }, 'tech.head')).status, 200);

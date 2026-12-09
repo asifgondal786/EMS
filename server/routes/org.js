@@ -188,7 +188,8 @@ r.post('/users', auth, async (req, res) => {
     return res.status(400).json({ error: 'A user field exceeds its maximum length' });
   if (password.length < 12) return res.status(400).json({ error: 'Password must be at least 12 characters' });
   const role = ROLES.includes(b.role) ? b.role : 'staff';
-  if (role === 'owner' && req.user.role !== 'owner') return res.status(403).json({ error: 'Only an owner can create an owner' });
+  if (['owner', 'auditor', 'itadmin'].includes(role) && req.user.role !== 'owner')
+    return res.status(403).json({ error: 'Only an owner can create privileged accounts' });
   const tradeId = b.trade_id ? Number(b.trade_id) : null;
   if (b.trade_id && (!Number.isSafeInteger(tradeId)
     || !await db.prepare('SELECT id FROM trades WHERE id=? AND department_id=? AND active=1').get(tradeId, deptId))) {
