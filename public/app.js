@@ -52,8 +52,9 @@ Object.assign(I18N.en, {
   logoutQueuedTitle: 'Pending chat updates',
   logoutQueuedMessage: 'You have {messages} unsent message(s) and {other} other queued update(s). Logging out will discard them and this account’s cached chat on this device.',
   logoutQueuedConfirm: 'Log out and discard',
-  logoutPendingNotice: 'A previous logout still needs server confirmation. Connect to the internet to finish signing out before another account can sign in.',
-  retryLogout: 'Retry logout',
+  logoutPendingNotice: 'Secure sign-out jari hai...',
+  logoutPendingOffline: 'Secure sign-out jari hai... Internet se connect karein; logout khud dobara try hoga.',
+  logoutPendingFailed: 'Secure sign-out jari hai... Server logout confirm nahin hua; login attempt ya agle online event par dobara try hoga.',
   playVoiceNote: 'Play voice note',
   voiceOfflineReason: 'Audio is not cached, so voice notes cannot play offline.',
 });
@@ -93,8 +94,9 @@ Object.assign(I18N.ur, {
   logoutQueuedTitle: 'چیٹ اپ ڈیٹس زیرِ التوا',
   logoutQueuedMessage: 'آپ کے {messages} پیغامات اور {other} دیگر اپ ڈیٹس زیرِ التوا ہیں۔ لاگ آؤٹ کرنے سے یہ اور اس اکاؤنٹ کی محفوظ چیٹ اس ڈیوائس سے حذف ہو جائے گی۔',
   logoutQueuedConfirm: 'حذف کر کے لاگ آؤٹ',
-  logoutPendingNotice: 'پچھلے لاگ آؤٹ کی سرور سے تصدیق باقی ہے۔ دوسرے اکاؤنٹ میں داخل ہونے سے پہلے انٹرنیٹ سے جڑ کر لاگ آؤٹ مکمل کریں۔',
-  retryLogout: 'لاگ آؤٹ دوبارہ کریں',
+  logoutPendingNotice: 'Secure sign-out jari hai...',
+  logoutPendingOffline: 'Secure sign-out jari hai... انٹرنیٹ سے جڑیں؛ لاگ آؤٹ خود دوبارہ کوشش کرے گا۔',
+  logoutPendingFailed: 'Secure sign-out jari hai... سرور لاگ آؤٹ کی تصدیق نہیں ہوئی؛ اگلی لاگ اِن کوشش یا آن لائن ایونٹ پر دوبارہ کوشش ہوگی۔',
   playVoiceNote: 'وائس نوٹ چلائیں',
   voiceOfflineReason: 'آڈیو محفوظ نہیں، اس لیے آف لائن وائس نوٹ نہیں چل سکتا۔',
 });
@@ -445,16 +447,11 @@ function loginScreen() {
       <label for="kiosk-pin">${t('pin')}</label><input id="kiosk-pin" type="password" inputmode="numeric" pattern="[0-9]{6,8}" maxlength="8" autocomplete="one-time-code" required>
       <div class="pin-pad">${'1234567890'.split('').map((n) => `<button class="btn sec" type="button" data-pin="${n}">${n}</button>`).join('')}<button class="btn sec" type="button" data-pin="clear">⌫</button></div>
       <button class="btn green big grow" type="submit">🪪 ${t('login')}</button></form>
-    ${state.pendingLogout ? `<div class="card" role="status"><p>${t('logoutPendingNotice')}</p><button class="btn" type="button" id="retry-pending-logout">${t('retryLogout')}</button></div>` : ''}
+    ${state.pendingLogout ? `<div class="card" role="status"><p id="pending-logout-status">${t('logoutPendingNotice')}</p></div>` : ''}
     <div class="row end" style="margin-top:14px"><button class="btn sec" type="button" id="lang">${state.lang === 'en' ? 'اردو' : 'English'}</button></div>
     <div class="demo"><b>Demo logins</b> (password <code>ecms123</code>, owner <code>owner123</code>):<br>
     owner · tech.head · tech.sup · tech.elec · adm.sup · adm.garden · ssr.head · ssr.op1 · sec.head · acc.head</div></div></div>`;
   const passwordForm = $('#lf'); const kioskForm = $('#kiosk-login');
-  if (state.pendingLogout) {
-    passwordForm.querySelectorAll('input,button').forEach((control) => { control.disabled = true; });
-    kioskForm.querySelectorAll('input,button').forEach((control) => { control.disabled = true; });
-    $('#retry-pending-logout').onclick = guard(processPendingLogout);
-  }
   const setMode = (kiosk) => { passwordForm.hidden = kiosk; kioskForm.hidden = !kiosk; $('#password-tab').classList.toggle('active', !kiosk); $('#kiosk-tab').classList.toggle('active', kiosk); (kiosk ? $('#kiosk-user') : passwordForm.elements.u).focus(); };
   $('#password-tab').onclick = () => setMode(false); $('#kiosk-tab').onclick = () => setMode(true);
   $$('.pin-pad [data-pin]').forEach((button) => button.onclick = () => {
@@ -465,7 +462,8 @@ function loginScreen() {
   });
   $('#lang').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); loginScreen(); };
   const doLogin = async (body) => {
-    if (state.pendingLogout) { await processPendingLogout(); return; }
+    await processPendingLogout();
+    if (state.pendingLogout) return;
     try { const r = await api('POST', '/auth/login', body); state.token = r.token; sessionStorage.setItem('ecmsToken', r.token); await boot(); }
     catch (err) { toast(err.message, true); }
   };
@@ -559,8 +557,10 @@ async function processPendingLogout() {
     catch (error) {
       state.pendingLogout = true;
       console.error('Could not check for a pending logout:', error.message);
-      endSession({ skipServerLogout: true });
-      toast(t('logoutPendingNotice'), true);
+      if (state.user || state.token) endSession({ skipServerLogout: true });
+      if (!$('#lf')) loginScreen();
+      const status = $('#pending-logout-status');
+      if (status) status.textContent = t('logoutPendingFailed');
       return true;
     }
     if (!pending) {
@@ -571,13 +571,15 @@ async function processPendingLogout() {
     }
 
     state.pendingLogout = true;
-    endSession({ skipServerLogout: true });
+    if (state.user || state.token) endSession({ skipServerLogout: true });
+    if (!$('#lf')) loginScreen();
     try {
       if (Number.isSafeInteger(Number(pending.userId)) && Number(pending.userId) > 0) {
         await window.ecmsOffline.clearUserData(pending.userId);
       }
       if (!navigator.onLine) {
-        toast(t('logoutPendingNotice'), true);
+        const status = $('#pending-logout-status');
+        if (status) status.textContent = t('logoutPendingOffline');
         return true;
       }
       const response = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
@@ -589,8 +591,9 @@ async function processPendingLogout() {
     } catch (error) {
       state.pendingLogout = true;
       console.error('Could not complete the pending server logout:', error.message);
-      loginScreen();
-      toast(t('logoutPendingNotice'), true);
+      if (!$('#lf')) loginScreen();
+      const status = $('#pending-logout-status');
+      if (status) status.textContent = navigator.onLine ? t('logoutPendingFailed') : t('logoutPendingOffline');
       return true;
     }
   })().finally(() => { pendingLogoutInFlight = null; });
