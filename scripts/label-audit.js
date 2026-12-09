@@ -364,26 +364,46 @@ async function saveScreenshot(page, name) {
     if (!failedLogoutMarker || failedLogoutMarker.userId !== logoutAuditUserId) {
       throw new Error('Failed server logout did not preserve the pending marker');
     }
-    if (await page.locator('#lf input').first().isEnabled()) throw new Error('Login stayed enabled while server logout was pending');
+    if (!(await page.locator('#login-username').isEnabled()) || !(await page.locator('#login-password').isEnabled())) {
+      throw new Error('Login form was disabled while server logout was pending');
+    }
+    if (!(await page.locator('#pending-logout-status').innerText()).includes('confirm nahin hua')) {
+      throw new Error('Pending logout failure status was not shown on the login screen');
+    }
+    if (await page.locator('#retry-pending-logout').count()) throw new Error('Pending logout still shows a retry button');
     const blockedRefreshStatuses = [];
     const trackBlockedRefresh = (response) => {
       if (response.url().includes('/api/auth/refresh')) blockedRefreshStatuses.push(response.status());
     };
     page.on('response', trackBlockedRefresh);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.locator('#retry-pending-logout').waitFor({ timeout: 10000 });
+    await page.locator('#pending-logout-status').waitFor({ timeout: 10000 });
     if (blockedRefreshStatuses.length) throw new Error(`Pending logout boot attempted refresh: ${blockedRefreshStatuses.join(', ')}`);
     if (await page.locator('#logout').count()) throw new Error('Pending logout restored the authenticated session after reload');
-    page.off('response', trackBlockedRefresh);
-    await page.unroute(logoutRoute);
-    await page.locator('#retry-pending-logout').click();
-    await page.waitForFunction(async () => !(await window.ecmsOffline.getPendingLogout()), null, { timeout: 10000 });
-    if (await page.locator('#logout').count()) throw new Error('Completing pending logout restored a session instead of showing login');
-    console.log('  PASS failed server logout keeps marker and blocks refresh/session restoration');
     await page.locator('#login-username').fill('owner');
     await page.locator('#login-password').fill('owner123');
     await page.locator('#lf button[type="submit"]').click();
+    await page.waitForFunction(() => document.querySelector('#pending-logout-status')?.textContent.includes('confirm nahin hua'));
+    if (blockedRefreshStatuses.length || await page.locator('#logout').count()) {
+      throw new Error('Failed login-submit logout retry attempted refresh or restored a session');
+    }
+    page.off('response', trackBlockedRefresh);
+    await page.unroute(logoutRoute);
+    const pendingLoginEvents = [];
+    const trackPendingLogin = (response) => {
+      if (response.url().includes('/api/auth/logout')) pendingLoginEvents.push(`logout:${response.status()}`);
+      if (response.url().includes('/api/auth/login')) pendingLoginEvents.push(`login:${response.status()}`);
+    };
+    page.on('response', trackPendingLogin);
+    await page.locator('#lf button[type="submit"]').click();
     await page.locator('#logout').waitFor({ timeout: 10000 });
+    page.off('response', trackPendingLogin);
+    const pendingLogoutSuccess = pendingLoginEvents.indexOf('logout:200');
+    const pendingLoginSuccess = pendingLoginEvents.indexOf('login:200');
+    if (pendingLogoutSuccess < 0 || pendingLoginSuccess < pendingLogoutSuccess) {
+      throw new Error(`Pending logout retry did not complete before continuing the login submit: ${pendingLoginEvents}`);
+    }
+    console.log('  PASS failed logout keeps marker and blocks refresh; login submit retries logout then continues');
     const offlineLogoutUserId = await page.evaluate(async () => {
       const response = await fetch('/api/me', {
         headers: { Authorization: `Bearer ${sessionStorage.getItem('ecmsToken')}` },
@@ -407,6 +427,11 @@ async function saveScreenshot(page, name) {
     await page.locator('#logout-discard').waitFor({ timeout: 10000 });
     await page.locator('#logout-discard').click();
     await page.locator('#lf').waitFor({ timeout: 10000 });
+    if (!(await page.locator('#login-username').isEnabled())
+      || !(await page.locator('#pending-logout-status').innerText()).includes('Secure sign-out jari hai')) {
+      throw new Error('Offline logout did not leave an enabled login form and pending status');
+    }
+    if (await page.locator('#retry-pending-logout').count()) throw new Error('Offline logout still shows a retry button');
     const offlineMarker = await page.evaluate(() => window.ecmsOffline.getPendingLogout());
     const offlineCleanup = await page.evaluate(async (userId) => ({
       queue: await window.ecmsOffline.list(userId),
@@ -424,6 +449,7 @@ async function saveScreenshot(page, name) {
     };
     page.on('response', trackLogoutAndRefresh);
     await context.setOffline(false);
+    await page.waitForFunction(async () => !(await window.ecmsOffline.getPendingLogout()), null, { timeout: 10000 });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('#lf').waitFor({ timeout: 10000 });
     await page.waitForFunction(async () => !(await window.ecmsOffline.getPendingLogout()), null, { timeout: 10000 });
