@@ -565,6 +565,35 @@ CREATE TABLE IF NOT EXISTS notice_acks (
   PRIMARY KEY (message_id, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS chat_attachment_quotas (
+  user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  bytes_used BIGINT NOT NULL DEFAULT 0 CHECK (bytes_used >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS chat_attachments (
+  id TEXT PRIMARY KEY,
+  message_id BIGINT REFERENCES messages(id),
+  channel_id BIGINT NOT NULL REFERENCES channels(id),
+  uploader_id BIGINT NOT NULL REFERENCES users(id),
+  storage_key TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('image','pdf')),
+  mime TEXT NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp','application/pdf')),
+  size BIGINT NOT NULL CHECK (size > 0),
+  sha256 TEXT NOT NULL,
+  scan_status TEXT NOT NULL CHECK (scan_status IN ('pending','clean','infected','error')),
+  created_at TIMESTAMPTZ NOT NULL,
+  deleted_at TIMESTAMPTZ,
+  original_name TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_attachments_channel_message
+  ON chat_attachments(channel_id,message_id,scan_status,deleted_at);
+CREATE INDEX IF NOT EXISTS idx_chat_attachments_uploader
+  ON chat_attachments(uploader_id,deleted_at,scan_status);
+
+INSERT INTO public.schema_migrations (name, applied_at)
+VALUES ('20261209120000_chat_attachments.sql', NOW())
+ON CONFLICT (name) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS channel_read_cursors (
   user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   channel_id BIGINT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
@@ -614,6 +643,8 @@ ALTER TABLE public.task_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.channels ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notice_acks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.chat_attachment_quotas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.chat_attachments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.channel_read_cursors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.daily_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;

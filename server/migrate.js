@@ -256,6 +256,36 @@ const migrations = [
       `);
     },
   },
+  {
+    name: '011-chat-attachments',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS chat_attachment_quotas (
+          user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          bytes_used INTEGER NOT NULL DEFAULT 0 CHECK (bytes_used >= 0)
+        );
+        CREATE TABLE IF NOT EXISTS chat_attachments (
+          id TEXT PRIMARY KEY,
+          message_id INTEGER REFERENCES messages(id),
+          channel_id INTEGER NOT NULL REFERENCES channels(id),
+          uploader_id INTEGER NOT NULL REFERENCES users(id),
+          storage_key TEXT NOT NULL UNIQUE,
+          kind TEXT NOT NULL CHECK (kind IN ('image','pdf')),
+          mime TEXT NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp','application/pdf')),
+          size INTEGER NOT NULL CHECK (size > 0),
+          sha256 TEXT NOT NULL,
+          scan_status TEXT NOT NULL CHECK (scan_status IN ('pending','clean','infected','error')),
+          created_at TEXT NOT NULL,
+          deleted_at TEXT,
+          original_name TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_chat_attachments_channel_message
+          ON chat_attachments(channel_id,message_id,scan_status,deleted_at);
+        CREATE INDEX IF NOT EXISTS idx_chat_attachments_uploader
+          ON chat_attachments(uploader_id,deleted_at,scan_status);
+      `);
+    },
+  },
 ];
 
 function run(db, file) {

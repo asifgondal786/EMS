@@ -40,6 +40,7 @@ const assert = require('assert');
 const Database = require('better-sqlite3');
 const proofDir = path.join(os.tmpdir(), `ems-private-media-smoke-${process.pid}`);
 process.env.PRIVATE_MEDIA_DIR = proofDir;
+process.env.CHAT_ATTACHMENT_MIN_FREE_PERCENT = '0';
 const { io } = require('socket.io-client');
 
 let base; const tokens = {};
@@ -120,7 +121,7 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(legacy.prepare('SELECT type FROM field_defs WHERE id=1').get().type, 'multiselect');
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM employee_trades WHERE user_id=1 AND trade_id=1').get().n, 1);
     assert.equal(legacy.prepare("SELECT COUNT(*) AS n FROM records_fts WHERE records_fts MATCH 'camera'").get().n, 1);
-    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 10);
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 11);
     legacy.close();
     ok('custom-field migrations upgrade a legacy seeded database idempotently without losing records');
     require('./offline-chat.test').run();
@@ -678,6 +679,8 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('GET', `/api/channels/${board.id}/voice-notes/${voiceId}`, null, 'ssr.op1')).status, 403);
     assert.equal((await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: 'data:audio/webm;base64,Zm9v' }, 'tech.elec')).status, 400);
     ok('voice note upload, private department-scoped playback and idempotent replay');
+    await require('./chat-attachments.test').run({ base, tokens, api, db, proofId, voiceId });
+    ok('chat attachment signatures, scanner fail-closed, quota, private authorization and legacy media isolation');
     const chatBody = 'Offline queue replay smoke check';
     const chatKey = 'offline-chat-replay-smoke-001';
     const firstMessage = await api('POST', '/api/channels/' + board.id + '/messages', { kind: 'discussion', body: chatBody }, 'tech.elec', { 'Idempotency-Key': chatKey });
@@ -1216,6 +1219,6 @@ const ok = (name) => console.log('  PASS', name);
 
     console.log('\nALL TESTS PASSED');
     sock.close();
-  } catch (e) { console.error('\nFAILED:', e.message); process.exitCode = 1; }
+  } catch (e) { console.error('\nFAILED:', e.stack || e.message); process.exitCode = 1; }
   server.close(); await fs.promises.rm(proofDir, { recursive: true, force: true }); await fs.promises.rm(privateDocumentDir, { recursive: true, force: true }); setTimeout(() => process.exit(process.exitCode || 0), 100);
 })();

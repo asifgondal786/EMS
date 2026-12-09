@@ -121,6 +121,10 @@ td.warn { color: #b27a00; font-weight: 600; } td.expired { color: var(--red); fo
 .msg.sync-failed { border-color: var(--red); }
 .sync-error { color: var(--red); font-weight: 600; }
 .composer { border-top: 1px solid var(--line); padding: 10px; display: grid; gap: 8px; }
+.chat-attachment { margin: 8px 0; }
+.chat-attachment-chip { display: inline-block; margin-inline-end: 8px; font-size: 13px; }
+.chat-attachment-thumb { display: block; max-width: min(100%, 360px); max-height: 320px; object-fit: contain; border-radius: 8px; margin-top: 8px; }
+#chat-attachment-status { overflow-wrap: anywhere; }
 
 /* modal + toast */
 .modal-bg { position: fixed; inset: 0; background: #0007; display: grid; place-items: center; z-index: 50; padding: 12px; }

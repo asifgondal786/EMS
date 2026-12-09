@@ -37,6 +37,7 @@ app.use(helmet({
   },
 }));
 // Photo proof gets a route-specific parser limit before the standard small JSON limit.
+app.use('/api', require('./routes/chat-attachments'));
 app.use('/api/tasks/:id/proof', express.json({ limit: '3mb' }), require('./routes/task-proof'));
 app.use('/api/channels/:id/voice-notes', express.json({ limit: '3mb' }), require('./routes/voice-notes'));
 app.use('/api/clerical/documents/:id/pdf', express.json({ limit: '4.2mb' }));

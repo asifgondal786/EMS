@@ -6,6 +6,8 @@ Add private, auditable file attachments to chat without turning the existing voi
 
 This is a design only. No endpoint, schema, scanner, or storage code is changed here.
 
+**CHAT-3 Phase 1 status:** implemented locally; staging application is pending. No remote database has been accessed.
+
 ## 2. Verified current implementation
 
 - Both `server/routes/voice-notes.js` and `server/routes/task-proof.js` use `PRIVATE_MEDIA_DIR`; if it is unset, the root is `uploads/private-media`.
@@ -99,7 +101,7 @@ The current SQLite backup profile is not a media backup. The PostgreSQL `pg_dump
 5. **Retention, quota, monitoring, and backup - migration only if policy fields were omitted from Phase 1.** Add scheduled expiry/orphan reconciliation, disk and scanner alerts, per-user/department quotas, media backup, and restore procedure. Test boundary dates, missing/orphaned files, disk-full behavior, recoverability, checksum verification, and a database-plus-media restore drill.
 6. **Optional offline attachment support - separate later session; no server migration expected if metadata is stable.** Only proceed after quota testing. Store binary `Blob`s in a versioned IndexedDB object store, impose aggregate byte/count limits, show usage and deletion warnings, and replay uploads idempotently after online password re-authentication. Test quota exhaustion, tab restart, storage eviction, ordered retry, duplicate replay, and user isolation.
 
-## 8. Asif ke faisle
+## 8. Earlier recommendations (superseded by dated decisions below)
 
 1. **Kya upload hoga?** Recommendation: chat images, PDF, and voice; no SVG, office files, archives, or executables.
 2. **Per-file limits?** Recommendation: voice 2 MiB, image 5 MiB, PDF 10 MiB, enforced during streaming and at proxy level.
@@ -110,6 +112,25 @@ The current SQLite backup profile is not a media backup. The PostgreSQL `pg_dump
 7. **Backup target/retention?** Recommendation: encrypted off-host backup of `uploads/`, paired with database snapshots and checksum-based restore drills. Choose destination, retention period, and recovery-point objective.
 8. **Who may upload/download?** Recommendation: inherit chat channel visibility for chat files and keep task-proof assignee/department-manager policy. Confirm whether auditors may read voice/files; current voice reads allow channel readers while task proof denies auditors.
 9. **Legacy media migration?** Recommendation: leave existing UUID-based voice notes and task-proof events readable; use new metadata for new attachments, then plan a separately tested backfill if a unified media table is needed.
+
+## 10. Decisions (Asif, 2026-12-09)
+
+These decisions supersede conflicting recommendations above for CHAT-3 Phase 1:
+
+1. **Types:** The initial release accepts JPEG, PNG, and WebP images plus the existing voice-note formats. PDF is listed as a future type but disabled by `CHAT_ATTACHMENT_PDF_ENABLED=false` by default.
+2. **Size:** Existing voice notes remain capped at 2 MiB; images are capped server-side at 5 MiB. The optional future PDF limit follows the earlier 10 MiB proposal and only applies if its explicit feature flag is enabled.
+3. **Validation:** Do not trust the MIME header alone. Match file signatures, MIME, and an extension allowlist; generate storage names on the server. Keep only a sanitized original filename as metadata.
+4. **Retention:** Do not automatically delete attachments. Retention policy is deferred.
+5. **Antivirus:** Scanning fails closed. The Phase 1 client interface uses the internal ClamAV-compatible `INSTREAM` protocol; no daemon is installed in this phase. Missing, unreachable, or failing scanner means quarantine/rejection and no serving. Tests use scanner stubs.
+6. **Quota and disk floor:** Enforce a configurable 100 MiB per-user quota and a configurable free-space floor. The default floor is 15% of the media volume, following the earlier disk-headroom recommendation; it can be changed with `CHAT_ATTACHMENT_MIN_FREE_PERCENT`.
+7. **Offline:** New image attachments are online-only and show a disabled control with an explanation offline. Existing voice-note offline queuing is unchanged.
+8. **Backup:** Add the encrypted off-host media backup design hook only. Do not select or hardcode a destination or retention period.
+9. **Access:** Upload permission matches chat-send permission; auditors remain read-only. Downloads recheck the user's channel visibility every time. No public/static media serving.
+10. **Legacy media:** Existing voice-note and task-proof files stay in place and keep their current routes. New metadata applies only to new chat attachments.
+
+## 11. Phase 1 implementation boundary
+
+Phase 1 includes additive SQLite/Postgres metadata and quota tables, private streamed upload/download/delete endpoints, signature and size checks, ClamAV-compatible fail-closed scanning and quarantine state, channel authorization, and the online-only chat image control. It does not include scheduled retention, automatic cleanup, a running ClamAV daemon, off-host backup execution, or offline attachment queuing. The SQLite and Postgres schemas are additive; existing voice and task-proof rows/files are not backfilled or moved.
 
 ## 9. Risks and weak points
 

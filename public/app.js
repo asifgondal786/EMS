@@ -61,6 +61,15 @@ Object.assign(I18N.en, {
   logoutPendingFailed: 'Secure sign-out jari hai... Server logout confirm nahin hua; login attempt ya agle online event par dobara try hoga.',
   playVoiceNote: 'Play voice note',
   voiceOfflineReason: 'Audio is not cached, so voice notes cannot play offline.',
+  attachImage: 'Attach image',
+  attachmentOfflineReason: 'Attachments can only be uploaded while online.',
+  attachmentSizeError: 'Images must be 5 MB or smaller.',
+  attachmentTypeError: 'Choose a JPEG, PNG or WebP image.',
+  uploadingAttachment: 'Uploading and scanning…',
+  attachmentReady: 'Scanned and ready to send',
+  removeAttachment: 'Remove attachment',
+  attachmentView: 'View image',
+  attachmentScanFailed: 'Upload was rejected or quarantined. Remove it before continuing.',
 });
 Object.assign(I18N.ur, {
   clerical: 'دستاویزات و ڈاک', documents: 'دستاویزات', templates: 'نمونے', dispatch: 'ڈائری / ڈاک',
@@ -104,6 +113,15 @@ Object.assign(I18N.ur, {
   logoutPendingFailed: 'Secure sign-out jari hai... سرور لاگ آؤٹ کی تصدیق نہیں ہوئی؛ اگلی لاگ اِن کوشش یا آن لائن ایونٹ پر دوبارہ کوشش ہوگی۔',
   playVoiceNote: 'وائس نوٹ چلائیں',
   voiceOfflineReason: 'آڈیو محفوظ نہیں، اس لیے آف لائن وائس نوٹ نہیں چل سکتا۔',
+  attachImage: 'تصویر منسلک کریں',
+  attachmentOfflineReason: 'منسلکات صرف آن لائن اپ لوڈ ہو سکتی ہیں۔',
+  attachmentSizeError: 'تصویر 5 ایم بی یا اس سے چھوٹی ہونی چاہیے۔',
+  attachmentTypeError: 'JPEG، PNG یا WebP تصویر منتخب کریں۔',
+  uploadingAttachment: 'اپ لوڈ اور اسکین ہو رہا ہے…',
+  attachmentReady: 'اسکین مکمل، بھیجنے کے لیے تیار',
+  removeAttachment: 'منسلکہ ہٹائیں',
+  attachmentView: 'تصویر دیکھیں',
+  attachmentScanFailed: 'اپ لوڈ مسترد یا قرنطینہ ہوا۔ جاری رکھنے سے پہلے اسے ہٹائیں۔',
 });
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
@@ -1486,6 +1504,8 @@ views.chat = async (root) => {
     || channels[0] || null;
   let msgs = []; let channelItems = []; let kindFilter = '';
   let recorder = null; let voiceStream = null; let voiceChunks = [];
+  let uploadedAttachment = null; let quarantinedAttachmentId = null; let attachmentObjectUrl = null;
+  let uploadingAttachment = false;
   const KIND_ICON = { discussion: '💬', task: '📌', query: '❓', notice: '📢', status: '📍', suggestion: '💡' };
   const statusLabel = { pending: 'Pending', sending: 'Sending', failed: 'Failed', blocked: 'Failed', sent: 'Sent' };
   async function channelOutbox(channelId) {
@@ -1595,7 +1615,8 @@ views.chat = async (root) => {
     const syncControls = m.pending ? `<span class="small ${syncStatus === 'failed' ? 'sync-error' : 'muted'}"> · ${esc(statusLabel[syncStatus] || 'Pending')}${m.queue_error ? `: ${esc(m.queue_error)}` : ''}</span><button class="btn sm" data-retry="${esc(m.queue_key)}">Retry</button><button class="btn sec sm" data-discard="${esc(m.queue_key)}">Discard</button>` : syncStatus === 'sent' ? '<span class="small muted"> · Sent</span>' : '';
     return `<div class="msg k-${esc(m.kind)} ${mine ? 'mine' : ''} ${syncStatus === 'failed' ? 'sync-failed' : ''}" data-id="${esc(m.id)}">
       <div><span class="who">${esc(m.user_name)}</span><span class="when">${KIND_ICON[m.kind]} ${esc(m.kind)} · ${dt(m.created_at)}${syncControls}</span></div>
-      ${voice ? `<div>${m.pending ? '<span class="muted small">Voice note is stored on this device</span>' : voiceUnavailable ? `<button class="btn sec sm" type="button" disabled title="${esc(t('voiceOfflineReason'))}">▶ ${esc(t('playVoiceNote'))}</button><span class="muted small">${esc(t('voiceOfflineReason'))}</span>` : `<button class="btn sec sm" data-voice="${voice[1]}">▶ ${esc(t('playVoiceNote'))}</button>`}</div>` : `<div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>`}
+      ${voice ? `<div>${m.pending ? '<span class="muted small">Voice note is stored on this device</span>' : voiceUnavailable ? `<button class="btn sec sm" type="button" disabled title="${esc(t('voiceOfflineReason'))}">▶ ${esc(t('playVoiceNote'))}</button><span class="muted small">${esc(t('voiceOfflineReason'))}</span>` : `<button class="btn sec sm" data-voice="${voice[1]}">▶ ${esc(t('playVoiceNote'))}</button>`}</div>` : m.body ? `<div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>` : ''}
+      ${(m.attachments || []).map((attachment) => `<div class="chat-attachment">${voiceUnavailable ? `<span class="btn sec sm" title="${esc(t('attachmentOfflineReason'))}">🖼 ${esc(attachment.original_name)}</span><span class="small muted">${esc(t('attachmentOfflineReason'))}</span>` : `<button class="btn sec sm" type="button" data-attachment="${esc(attachment.id)}">🖼 ${esc(attachment.original_name || t('attachmentView'))}</button>`}</div>`).join('')}
       ${m.task_id ? `<div class="small" style="margin-top:4px">📌 Task #${m.task_id}: <span class="pill ${m.task_status}">${STATUS[m.task_status] || ''}</span> ${m.task_progress ?? 0}%</div>` : ''}
       ${m.kind === 'notice' ? `<div class="row small" style="margin-top:4px"><span class="muted">👁 ${m.acks || 0} seen</span>${m.acked ? `<span class="muted">✓ ${m.ack_pending ? 'Acknowledgement queued' : 'You acknowledged'}</span>` : state.user.role === 'auditor' ? '' : `<button class="btn sm" data-ack="${m.id}">Got it ✓</button>`}${!state.offlineMode && (Number(m.user_id) === Number(state.user.id) || mgrHere()) ? `<button class="btn sec sm" data-who="${m.id}">Who?</button>` : ''}</div>` : ''}
       ${!state.offlineMode && !m.task_id && ['query', 'discussion', 'suggestion', 'status'].includes(m.kind) && isMgr() ? `<div class="row end"><button class="btn sec sm" data-totask="${m.id}">→ Make task</button></div>` : ''}</div>`;
@@ -1621,7 +1642,9 @@ views.chat = async (root) => {
         ${state.user.role === 'auditor' ? '<div class="composer muted">Read-only (auditor)</div>' : `<form class="composer" id="cf">
           <div class="row"><select name="kind" class="inline"><option value="discussion">💬 Discussion</option><option value="query">❓ Query</option><option value="status">📍 Status update</option><option value="suggestion">💡 Suggestion</option>${!state.offlineMode && mgrHere() ? '<option value="notice">📢 Notice</option>' : ''}${taskOk ? '<option value="task">📌 Assign task</option>' : ''}</select>
           <select name="assignee_id" class="inline" id="asg" style="display:none">${state.users.filter((u) => u.department_id === cur.department_id).map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></div>
-          <div class="row"><textarea name="body" dir="auto" class="grow" style="min-height:44px" placeholder="Type a message..." required></textarea><button class="btn sec" type="button" id="voice-note">🎙 Voice note</button><button class="btn" type="submit">Send</button></div></form>`}</div></div>`;
+          <div class="row"><textarea name="body" dir="auto" class="grow" style="min-height:44px" placeholder="Type a message..."></textarea><button class="btn sec" type="button" id="voice-note">🎙 Voice note</button><button class="btn sec" type="button" id="attach-image" ${state.offlineMode || !navigator.onLine ? `disabled title="${esc(t('attachmentOfflineReason'))}"` : ''}>🖼 ${esc(t('attachImage'))}</button><input id="chat-attachment-input" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden><button class="btn" type="submit">Send</button></div>
+          <div id="chat-attachment-status" class="small muted">${state.offlineMode || !navigator.onLine ? esc(t('attachmentOfflineReason')) : ''}</div>
+          <div id="chat-attachment-preview"></div></form>`}</div></div>`;
     bindChannelLinks(root);
     $('#kf', root).onchange = guard((e) => { kindFilter = e.target.value; return openChannel(channels.find((channel) => Number(channel.id) === renderedChannelId)); });
     const form = $('#cf', root);
@@ -1652,15 +1675,126 @@ views.chat = async (root) => {
         });
         recorder.start(); button.textContent = '⏹ Stop recording';
       });
+      const attachmentInput = $('#chat-attachment-input', form);
+      const attachmentButton = $('#attach-image', form);
+      const attachmentStatus = $('#chat-attachment-status', form);
+      const attachmentPreview = $('#chat-attachment-preview', form);
+      const clearAttachmentPreview = () => {
+        if (attachmentObjectUrl) URL.revokeObjectURL(attachmentObjectUrl);
+        attachmentObjectUrl = null;
+        attachmentPreview.replaceChildren();
+      };
+      const updateAttachmentPreview = () => {
+        if (attachmentObjectUrl) URL.revokeObjectURL(attachmentObjectUrl);
+        attachmentObjectUrl = null;
+        attachmentPreview.replaceChildren();
+        if (!uploadedAttachment && !quarantinedAttachmentId) return;
+        const label = document.createElement('span');
+        label.className = 'chat-attachment-chip';
+        label.textContent = `${uploadedAttachment ? uploadedAttachment.original_name : 'Quarantined upload'} · ${uploadedAttachment ? t('attachmentReady') : t('attachmentScanFailed')}`;
+        const remove = document.createElement('button');
+        remove.className = 'btn sec sm';
+        remove.type = 'button';
+        remove.dataset.removeComposerAttachment = '';
+        remove.textContent = t('removeAttachment');
+        attachmentPreview.append(label, remove);
+      };
+      const uploadFile = (file, retried = false) => new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        const formData = new FormData();
+        formData.append('file', file, file.name);
+        xhr.open('POST', `/api/channels/${renderedChannelId}/attachments`);
+        xhr.withCredentials = true;
+        if (state.token) xhr.setRequestHeader('Authorization', `Bearer ${state.token}`);
+        xhr.timeout = 120000;
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) attachmentStatus.textContent = `${t('uploadingAttachment')} ${Math.round(event.loaded / event.total * 100)}%`;
+        };
+        xhr.onerror = () => reject(new Error('Network error while uploading attachment.'));
+        xhr.ontimeout = () => reject(new Error('Attachment upload timed out.'));
+        xhr.onload = async () => {
+          let result;
+          try { result = JSON.parse(xhr.responseText || '{}'); } catch { result = {}; }
+          if (xhr.status === 401 && !retried) {
+            try { state.token = await refreshAccessToken(); resolve(await uploadFile(file, true)); }
+            catch { reject(new Error('Session expired. Sign in again before uploading.')); }
+            return;
+          }
+          if (xhr.status < 200 || xhr.status >= 300) {
+            const error = new Error(result.error || 'Could not upload this attachment.');
+            error.attachmentId = result.attachment_id;
+            reject(error);
+            return;
+          }
+          resolve(result);
+        };
+        xhr.send(formData);
+      });
+      attachmentButton.onclick = () => attachmentInput.click();
+      attachmentInput.onchange = guard(async () => {
+        const file = attachmentInput.files && attachmentInput.files[0];
+        attachmentInput.value = '';
+        if (!file) return;
+        if (state.offlineMode || !navigator.onLine) { attachmentStatus.textContent = t('attachmentOfflineReason'); return; }
+        const extension = file.name.toLowerCase().split('.').pop();
+        if (!['jpg', 'jpeg', 'png', 'webp'].includes(extension)
+          || (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) {
+          attachmentStatus.textContent = t('attachmentTypeError'); return;
+        }
+        if (file.size > 5 * 1024 * 1024) { attachmentStatus.textContent = t('attachmentSizeError'); return; }
+        if (uploadedAttachment || quarantinedAttachmentId) {
+          attachmentStatus.textContent = t('removeAttachment'); return;
+        }
+        uploadingAttachment = true;
+        attachmentObjectUrl = URL.createObjectURL(file);
+        const preview = document.createElement('img');
+        preview.className = 'chat-attachment-thumb';
+        preview.alt = file.name;
+        preview.src = attachmentObjectUrl;
+        attachmentPreview.replaceChildren(preview);
+        attachmentStatus.textContent = t('uploadingAttachment');
+        attachmentButton.disabled = true;
+        try {
+          uploadedAttachment = await uploadFile(file);
+          attachmentStatus.textContent = t('attachmentReady');
+          updateAttachmentPreview();
+        } catch (error) {
+          quarantinedAttachmentId = error.attachmentId || null;
+          attachmentStatus.textContent = error.message;
+          updateAttachmentPreview();
+        } finally {
+          uploadingAttachment = false;
+          attachmentButton.disabled = state.offlineMode || !navigator.onLine;
+        }
+      });
       form.onsubmit = guard(async (e) => {
         e.preventDefault();
-        const payload = { kind: form.elements.kind.value, body: form.elements.body.value, client_id: newClientId(), client_created_at: new Date().toISOString() };
+        if (uploadingAttachment) throw new Error(t('uploadingAttachment'));
+        if (uploadedAttachment && (state.offlineMode || !navigator.onLine)) throw new Error(t('attachmentOfflineReason'));
+        const content = form.elements.body.value.trim();
+        if (!content && !uploadedAttachment) throw new Error('Type a message or attach an image.');
+        const payload = { kind: form.elements.kind.value, body: content, client_id: newClientId(), client_created_at: new Date().toISOString() };
+        if (uploadedAttachment) payload.attachment_ids = [uploadedAttachment.id];
         if (payload.kind === 'task') payload.assignee_id = Number(form.elements.assignee_id.value);
         await api('POST', `/channels/${renderedChannelId}/messages`, payload, {
-          queueable: ['discussion', 'query', 'status', 'suggestion'].includes(payload.kind), channelId: renderedChannelId,
+          queueable: !uploadedAttachment && ['discussion', 'query', 'status', 'suggestion'].includes(payload.kind), channelId: renderedChannelId,
         });
         form.elements.body.value = '';
+        clearAttachmentPreview();
+        uploadedAttachment = null;
+        quarantinedAttachmentId = null;
         if (Number(cur && cur.id) === renderedChannelId) await openChannel(cur);
+      });
+      attachmentPreview.onclick = guard(async (event) => {
+        const remove = event.target.closest('[data-remove-composer-attachment]');
+        if (!remove) return;
+        const attachmentId = uploadedAttachment && uploadedAttachment.id || quarantinedAttachmentId;
+        if (attachmentId) await api('DELETE', `/attachments/${attachmentId}`);
+        uploadedAttachment = null;
+        quarantinedAttachmentId = null;
+        clearAttachmentPreview();
+        attachmentStatus.textContent = '';
+        attachmentButton.disabled = state.offlineMode || !navigator.onLine;
       });
     }
     const box = $('#msgs', root); if (scroll) box.scrollTop = box.scrollHeight;
@@ -1684,6 +1818,20 @@ views.chat = async (root) => {
         if (!response.ok) throw new Error('Could not load voice note');
         const url = URL.createObjectURL(await response.blob()); const audio = document.createElement('audio'); audio.controls = true; audio.autoplay = true; audio.src = url;
         audio.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true }); voice.replaceWith(audio); return;
+      }
+      const attachment = e.target.closest('[data-attachment]');
+      if (attachment) {
+        const response = await fetch(`/api/attachments/${encodeURIComponent(attachment.dataset.attachment)}`, {
+          headers: { Authorization: `Bearer ${state.token}` },
+        });
+        if (!response.ok) throw new Error('Could not load this attachment.');
+        const url = URL.createObjectURL(await response.blob());
+        const preview = document.createElement('img');
+        preview.className = 'chat-attachment-thumb';
+        preview.alt = attachment.textContent.trim();
+        preview.src = url;
+        attachment.replaceWith(preview);
+        return;
       }
       if (ack) {
         await api('POST', `/messages/${ack.dataset.ack}/ack`, {}, { queueable: true, channelId: renderedChannelId });
