@@ -13,6 +13,7 @@ let pendingLogoutInFlight = null;
 let deferredInstallPrompt = null;
 let appInstalled = false;
 const OFFLINE_SESSION_KEY = 'ecmsOfflineSession';
+const PENDING_LOGOUT_TIMEOUT_MS = 15000;
 
 const I18N = {
   en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', tickets: 'Fault Tickets', supply: 'Supply & Indents', fleet: 'Fleet & GPS', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', secops: 'Security Ops', handover: 'Shift handover', incidents: 'Incidents', panic: 'Panic alert', gateLog: 'Vehicle & material', equipment: 'Keys & equipment', clockIn: 'Clock in', clockOut: 'Clock out', clockQr: 'QR', clockGps: 'GPS', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
@@ -586,7 +587,18 @@ async function processPendingLogout() {
         if (status) status.textContent = t('logoutPendingOffline');
         return true;
       }
-      const response = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), PENDING_LOGOUT_TIMEOUT_MS);
+      let response;
+      try {
+        response = await fetch('/api/auth/logout', {
+          method: 'POST',
+          credentials: 'same-origin',
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
       if (!response.ok) throw new Error(`Server logout failed (${response.status}).`);
       await window.ecmsOffline.clearPendingLogout();
       state.pendingLogout = false;

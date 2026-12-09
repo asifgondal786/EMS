@@ -480,6 +480,45 @@ async function saveScreenshot(page, name) {
       throw new Error(`Pending logout retry did not complete before continuing the login submit: ${pendingLoginEvents}`);
     }
     console.log('  PASS failed logout keeps marker and blocks refresh; login submit retries logout then continues');
+    let releaseStalledLogout;
+    await page.route(logoutRoute, (route) => new Promise((resolve) => {
+      releaseStalledLogout = () => resolve(route.abort().catch(() => {}));
+    }));
+    const stalledLogoutFailure = page.waitForEvent('requestfailed', {
+      predicate: (request) => request.url().includes('/api/auth/logout'),
+      timeout: 20000,
+    });
+    await page.locator('#logout').click();
+    await stalledLogoutFailure;
+    await page.waitForFunction(
+      () => document.querySelector('#pending-logout-status')?.textContent.includes('confirm nahin hua'),
+      null,
+      { timeout: 20000 },
+    );
+    const timeoutLogoutMarker = await page.evaluate(() => window.ecmsOffline.getPendingLogout());
+    if (!timeoutLogoutMarker || timeoutLogoutMarker.userId !== logoutAuditUserId) {
+      throw new Error('Timed-out server logout did not preserve the pending marker');
+    }
+    if (await page.locator('#logout').count()) throw new Error('Timed-out logout restored the authenticated session');
+    releaseStalledLogout();
+    await page.unroute(logoutRoute);
+    const timeoutRetryEvents = [];
+    const trackTimeoutRetry = (response) => {
+      if (response.url().includes('/api/auth/logout')) timeoutRetryEvents.push(`logout:${response.status()}`);
+      if (response.url().includes('/api/auth/login')) timeoutRetryEvents.push(`login:${response.status()}`);
+    };
+    page.on('response', trackTimeoutRetry);
+    await page.locator('#login-username').fill('owner');
+    await page.locator('#login-password').fill('owner123');
+    await page.locator('#lf button[type="submit"]').click();
+    await page.locator('#logout').waitFor({ timeout: 10000 });
+    page.off('response', trackTimeoutRetry);
+    const timeoutLogoutSuccess = timeoutRetryEvents.indexOf('logout:200');
+    const timeoutLoginSuccess = timeoutRetryEvents.indexOf('login:200');
+    if (timeoutLogoutSuccess < 0 || timeoutLoginSuccess < timeoutLogoutSuccess) {
+      throw new Error(`Timed-out logout did not release its retry guard: ${timeoutRetryEvents}`);
+    }
+    console.log('  PASS pending logout timeout preserves marker and allows a later retry');
     const offlineLogoutUserId = await page.evaluate(async () => {
       const response = await fetch('/api/me', {
         headers: { Authorization: `Bearer ${sessionStorage.getItem('ecmsToken')}` },
