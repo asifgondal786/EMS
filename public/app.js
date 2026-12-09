@@ -10,6 +10,8 @@ const routeGeneration = window.createRouteGeneration();
 let refreshInFlight = null;
 let sessionResumeInFlight = null;
 let pendingLogoutInFlight = null;
+let deferredInstallPrompt = null;
+let appInstalled = false;
 const OFFLINE_SESSION_KEY = 'ecmsOfflineSession';
 
 const I18N = {
@@ -48,6 +50,7 @@ Object.assign(I18N.en, {
   replied: 'Replied', closed: 'Closed', filed: 'Filed', noDocuments: 'No documents yet.',
   noDispatch: 'No dispatch entries yet.', noTemplates: 'No templates yet. A manager can create one.',
   description: 'Description', archive: 'Archive',
+  installApp: 'Install app',
   reasonForReturn: 'Reason for return:',
   logoutQueuedTitle: 'Pending chat updates',
   logoutQueuedMessage: 'You have {messages} unsent message(s) and {other} other queued update(s). Logging out will discard them and this account’s cached chat on this device.',
@@ -90,6 +93,7 @@ Object.assign(I18N.ur, {
   replied: 'جواب دیا', closed: 'بند', filed: 'محفوظ', noDocuments: 'ابھی کوئی دستاویز نہیں۔',
   noDispatch: 'ابھی ڈاک کا کوئی اندراج نہیں۔', noTemplates: 'ابھی کوئی نمونہ نہیں۔ منتظم بنا سکتا ہے۔',
   description: 'تفصیل', archive: 'غیر فعال کریں',
+  installApp: 'ایپ انسٹال کریں',
   reasonForReturn: 'واپسی کی وجہ:',
   logoutQueuedTitle: 'چیٹ اپ ڈیٹس زیرِ التوا',
   logoutQueuedMessage: 'آپ کے {messages} پیغامات اور {other} دیگر اپ ڈیٹس زیرِ التوا ہیں۔ لاگ آؤٹ کرنے سے یہ اور اس اکاؤنٹ کی محفوظ چیٹ اس ڈیوائس سے حذف ہو جائے گی۔',
@@ -837,6 +841,7 @@ function layout() {
       <span class="muted small">${esc(state.user.full_name)} · ${esc(state.user.role)}</span><button id="sync-status" class="sync-status" type="button" aria-live="polite"></button></div>
       <div id="panic-banner"></div><div id="view"></div></div></div>`;
   $('#logout').onclick = guard(logout);
+  updateInstallButton();
   $('#pwchange').onclick = changePasswordModal;
   $('#kiosk-pin').onclick = kioskPinModal;
   $('#langbtn').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); layout(); route(); };
@@ -848,6 +853,46 @@ function layout() {
   refreshPanicBanner();
   $('#sync-status').onclick = () => syncOfflineQueue(true);
 }
+
+function updateInstallButton() {
+  let button = $('#install-app');
+  if (!deferredInstallPrompt || appInstalled) {
+    if (button) button.remove();
+    return;
+  }
+  const side = $('#side');
+  if (!side) return;
+  if (!button) {
+    button = document.createElement('a');
+    button.id = 'install-app';
+    button.href = '#';
+    const icon = document.createElement('span');
+    icon.textContent = '⬇️';
+    button.append(icon, document.createTextNode(t('installApp')));
+    side.insertBefore(button, $('#langbtn'));
+  }
+  button.onclick = guard(async (event) => {
+    event.preventDefault();
+    const prompt = deferredInstallPrompt;
+    if (!prompt) return;
+    deferredInstallPrompt = null;
+    const promptResult = prompt.prompt();
+    updateInstallButton();
+    await promptResult;
+    await prompt.userChoice;
+  });
+}
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  updateInstallButton();
+});
+window.addEventListener('appinstalled', () => {
+  appInstalled = true;
+  deferredInstallPrompt = null;
+  updateInstallButton();
+});
 
 window.addEventListener('online', () => {
   processPendingLogout().then((pending) => {

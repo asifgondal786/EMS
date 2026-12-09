@@ -1,5 +1,6 @@
 'use strict';
 
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -42,6 +43,51 @@ process.env.PRIVATE_DOCUMENT_DIR = privateDocumentDir;
 process.env.PRIVATE_MEDIA_DIR = path.join(os.tmpdir(), `ecms-label-audit-media-${process.pid}`);
 const captureScreenshots = process.argv.includes('--screenshots');
 const screenshotDir = path.join(__dirname, '..', 'docs', 'screenshots');
+
+function auditPwaAssets() {
+  const publicDir = path.join(__dirname, '..', 'public');
+  const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.id, '/');
+  assert.equal(manifest.start_url, '/');
+  assert.equal(manifest.scope, '/');
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.lang, 'en');
+  assert.equal(manifest.theme_color, '#1F3A5F');
+  assert.equal(manifest.background_color, '#f4f6f9');
+  assert.equal(manifest.short_name, 'ECMS');
+  assert.equal(manifest.name, 'ECMS - Enterprise Command & Management System');
+  const expectedIcons = new Map([
+    ['/icons/icon-192.png', 192],
+    ['/icons/icon-512.png', 512],
+    ['/icons/icon-maskable-512.png', 512],
+  ]);
+  for (const [src, size] of expectedIcons) {
+    const icon = manifest.icons.find((entry) => entry.src === src);
+    assert(icon, `Manifest is missing ${src}`);
+    assert.equal(icon.type, 'image/png');
+    const png = fs.readFileSync(path.join(publicDir, src.slice(1)));
+    assert.equal(png.toString('ascii', 1, 4), 'PNG', `${src} is not PNG`);
+    assert.equal(png.readUInt32BE(16), size, `${src} has the wrong width`);
+    assert.equal(png.readUInt32BE(20), size, `${src} has the wrong height`);
+    assert.equal(icon.sizes, `${size}x${size}`);
+  }
+  assert(manifest.icons.find((icon) => icon.src === '/icons/icon-maskable-512.png').purpose.includes('maskable'));
+  const appleTouchIcon = fs.readFileSync(path.join(publicDir, 'icons', 'apple-touch-icon.png'));
+  assert.equal(appleTouchIcon.toString('ascii', 1, 4), 'PNG');
+  assert.equal(appleTouchIcon.readUInt32BE(16), 180);
+  assert.equal(appleTouchIcon.readUInt32BE(20), 180);
+  const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
+  assert(html.includes('rel="apple-touch-icon"'));
+  assert(html.includes('sizes="180x180"'));
+  assert(html.includes('href="/icons/favicon.svg"'));
+  const themeColor = html.match(/<meta name="theme-color" content="([^"]+)">/);
+  assert(themeColor && themeColor[1] === manifest.theme_color);
+  const serviceWorker = fs.readFileSync(path.join(publicDir, 'sw.js'), 'utf8');
+  for (const src of [...expectedIcons.keys(), '/icons/apple-touch-icon.png', '/icons/favicon.svg']) {
+    assert(serviceWorker.includes(`'${src}'`), `Service worker shell is missing ${src}`);
+  }
+  console.log('  PASS PWA manifest fields and PNG/SVG icon assets');
+}
 
 function auditPage(page, screen) {
   return page.evaluate((screenName) => {
@@ -114,6 +160,7 @@ async function saveScreenshot(page, name) {
 }
 
 (async () => {
+  auditPwaAssets();
   const { chromium } = require('playwright');
   const { start } = require('../server');
   const server = await start(0);
@@ -133,6 +180,35 @@ async function saveScreenshot(page, name) {
     await page.locator('#login-password').fill('owner123');
     await page.locator('#lf button[type="submit"]').click();
     await page.locator('#side').waitFor();
+    const browserManifest = await page.evaluate(async () => {
+      const response = await fetch(document.querySelector('link[rel="manifest"]').href);
+      return { status: response.status, manifest: await response.json() };
+    });
+    if (browserManifest.status !== 200 || browserManifest.manifest.name !== 'ECMS - Enterprise Command & Management System') {
+      throw new Error(`Browser did not load the PWA manifest: ${JSON.stringify(browserManifest)}`);
+    }
+    const installEventPrevented = await page.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true });
+      event.prompt = async () => { window.__installPromptCalled = true; };
+      event.userChoice = Promise.resolve({ outcome: 'accepted', platform: 'test' });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    if (!installEventPrevented) throw new Error('Install prompt was not deferred by the app');
+    await page.locator('#install-app').waitFor({ timeout: 5000 });
+    await page.locator('#install-app').click();
+    await page.waitForFunction(() => window.__installPromptCalled === true);
+    if (await page.locator('#install-app').count()) throw new Error('Install action left a stale prompt button visible');
+    await page.evaluate(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true });
+      event.prompt = async () => {};
+      event.userChoice = Promise.resolve({ outcome: 'accepted', platform: 'test' });
+      window.dispatchEvent(event);
+    });
+    await page.locator('#install-app').waitFor({ timeout: 5000 });
+    await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+    if (await page.locator('#install-app').count()) throw new Error('Installed app event did not hide the install button');
+    console.log('  PASS install button appears only for a deferred prompt and hides after use');
 
     const departmentSelect = page.locator('#deptsel');
     if (await departmentSelect.count()) await departmentSelect.selectOption({ label: 'Technical' });
@@ -476,6 +552,39 @@ async function saveScreenshot(page, name) {
     }
     await page.evaluate(async (userId) => window.ecmsOffline.remove('browser-offline-chat-other-user'), logoutAuditUserId);
     console.log('  PASS logout confirmation preserves data on cancel and clears only the confirmed user');
+
+    await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      if (!registration.active) throw new Error('Service worker has no active worker');
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 10000 });
+    await context.setOffline(true);
+    const coldPage = await context.newPage();
+    await coldPage.goto(base, { waitUntil: 'domcontentloaded' });
+    await coldPage.locator('#lf').waitFor({ timeout: 10000 });
+    const offlineShell = await coldPage.evaluate(async () => {
+      const keys = await caches.keys();
+      const requests = [];
+      for (const key of keys) {
+        const cache = await caches.open(key);
+        for (const request of await cache.keys()) requests.push(new URL(request.url).pathname);
+      }
+      return {
+        controlled: Boolean(navigator.serviceWorker.controller),
+        cached: requests,
+      };
+    });
+    if (!offlineShell.controlled) throw new Error('Offline login screen was not served by the active service worker');
+    if (offlineShell.cached.some((url) => url.startsWith('/api/'))) {
+      throw new Error('Service worker cached an API response');
+    }
+    for (const iconPath of ['/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png']) {
+      if (!offlineShell.cached.includes(iconPath)) throw new Error(`Cold offline shell cache is missing ${iconPath}`);
+    }
+    await context.setOffline(false);
+    await coldPage.close();
+    console.log('  PASS active service worker serves cold offline login shell and never caches API responses');
     await context.close();
   } finally {
     if (browser) await browser.close();
