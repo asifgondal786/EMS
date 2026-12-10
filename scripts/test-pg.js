@@ -107,7 +107,8 @@ async function stopCluster(pgCtl, dataDir) {
   try {
     console.log(`Starting throwaway PostgreSQL on 127.0.0.1:${port}.`);
     run(binaries.initdb, ['-D', dataDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8']);
-    run(binaries.pgCtl, ['start', '-D', dataDir, '-l', path.join(tempRoot, 'postgres.log'), '-o', `-h 127.0.0.1 -p ${port}`, '-w', '-t', '90'], { silent: true });
+    const socketDirectory = process.platform === 'win32' ? '' : ` -k ${tempRoot}`;
+    run(binaries.pgCtl, ['start', '-D', dataDir, '-l', path.join(tempRoot, 'postgres.log'), '-o', `-h 127.0.0.1 -p ${port}${socketDirectory}`, '-w', '-t', '90'], { silent: true });
 
     const env = { ...process.env };
     for (const key of Object.keys(env)) if (key.startsWith('SUPABASE_')) env[key] = '';

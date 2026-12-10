@@ -458,7 +458,13 @@ async function saveScreenshot(page, name) {
     if (await page.locator('#logout').count()) throw new Error('Pending logout restored the authenticated session after reload');
     await page.locator('#login-username').fill('owner');
     await page.locator('#login-password').fill('owner123');
-    await page.locator('#lf button[type="submit"]').click();
+    const loginSubmitted = await page.evaluate(() => {
+      const form = document.querySelector('#lf');
+      if (!form) return false;
+      form.requestSubmit();
+      return true;
+    });
+    if (!loginSubmitted) throw new Error('Pending logout login form was unavailable for retry');
     await page.waitForFunction(() => document.querySelector('#pending-logout-status')?.textContent.includes('confirm nahin hua'));
     if (blockedRefreshStatuses.length || await page.locator('#logout').count()) {
       throw new Error('Failed login-submit logout retry attempted refresh or restored a session');

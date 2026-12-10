@@ -237,7 +237,8 @@ async function main() {
   try {
     console.log(`Starting disposable PostgreSQL at 127.0.0.1:${port}; no Supabase credentials or endpoint are used.`);
     run(binaries.initdb, ['-D', dataDir, '-U', 'postgres', '-A', 'trust', '--encoding=UTF8']);
-    run(binaries.pgCtl, ['start', '-D', dataDir, '-l', path.join(tempRoot, 'postgres.log'), '-o', `-h 127.0.0.1 -p ${port}`, '-w', '-t', '90'], { silent: true });
+    const socketDirectory = process.platform === 'win32' ? '' : ` -k ${tempRoot}`;
+    run(binaries.pgCtl, ['start', '-D', dataDir, '-l', path.join(tempRoot, 'postgres.log'), '-o', `-h 127.0.0.1 -p ${port}${socketDirectory}`, '-w', '-t', '90'], { silent: true });
 
     const admin = await createClient(port, 'postgres', clients);
     await admin.query('CREATE DATABASE ecms_migrations_clean');

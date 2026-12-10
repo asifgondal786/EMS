@@ -1,4 +1,6 @@
 node_modules/
+*.db
+*.sqlite*
 data/*.db*
 data/backups/
 backups/
@@ -15,4 +17,8 @@ uploads/
 .vercel
 .env*
 !.env.example
+*.log
+logs/
+media/
+ems-test/
 supabase/.temp/
