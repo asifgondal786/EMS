@@ -462,8 +462,32 @@ const showValue = (f, v) => {
 };
 
 // ---------------------------------------------------------------- auth + boot
-function loginScreen() {
+function updatePendingLogoutStatus(message) {
+  let status = $('#pending-logout-status');
+  if (!state.pendingLogout) {
+    if (status) status.parentElement.remove();
+    return;
+  }
+  if (!status) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.setAttribute('role', 'status');
+    status = document.createElement('p');
+    status.id = 'pending-logout-status';
+    card.append(status);
+    const anchor = $('#kiosk-login') || $('#lf');
+    if (!anchor) return;
+    anchor.insertAdjacentElement('afterend', card);
+  }
+  status.textContent = message || t('logoutPendingNotice');
+}
+
+function loginScreen(forceRender = false) {
   document.body.dir = state.lang === 'ur' ? 'rtl' : 'ltr';
+  if (!forceRender && $('#lf')) {
+    updatePendingLogoutStatus();
+    return;
+  }
   $('#app').innerHTML = `<div class="login-wrap"><div class="login-card">
     <h1>ECMS</h1><p>Enterprise Command &amp; Management System</p>
     <div class="tabs"><button class="active" id="password-tab">${t('passwordLogin')}</button><button id="kiosk-tab">${t('kiosk')}</button></div>
@@ -487,7 +511,7 @@ function loginScreen() {
     else if (input.value.length < 8) input.value += button.dataset.pin;
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  $('#lang').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); loginScreen(); };
+  $('#lang').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); loginScreen(true); };
   const doLogin = async (body) => {
     await processPendingLogout();
     if (state.pendingLogout) return;
@@ -586,8 +610,7 @@ async function processPendingLogout() {
       console.error('Could not check for a pending logout:', error.message);
       if (state.user || state.token) endSession({ skipServerLogout: true });
       if (!$('#lf')) loginScreen();
-      const status = $('#pending-logout-status');
-      if (status) status.textContent = t('logoutPendingFailed');
+      updatePendingLogoutStatus(t('logoutPendingFailed'));
       return true;
     }
     if (!pending) {
@@ -600,13 +623,13 @@ async function processPendingLogout() {
     state.pendingLogout = true;
     if (state.user || state.token) endSession({ skipServerLogout: true });
     if (!$('#lf')) loginScreen();
+    updatePendingLogoutStatus();
     try {
       if (Number.isSafeInteger(Number(pending.userId)) && Number(pending.userId) > 0) {
         await window.ecmsOffline.clearUserData(pending.userId);
       }
       if (!navigator.onLine) {
-        const status = $('#pending-logout-status');
-        if (status) status.textContent = t('logoutPendingOffline');
+        updatePendingLogoutStatus(t('logoutPendingOffline'));
         return true;
       }
       const controller = new AbortController();
@@ -630,8 +653,7 @@ async function processPendingLogout() {
       state.pendingLogout = true;
       console.error('Could not complete the pending server logout:', error.message);
       if (!$('#lf')) loginScreen();
-      const status = $('#pending-logout-status');
-      if (status) status.textContent = navigator.onLine ? t('logoutPendingFailed') : t('logoutPendingOffline');
+      updatePendingLogoutStatus(navigator.onLine ? t('logoutPendingFailed') : t('logoutPendingOffline'));
       return true;
     }
   })().finally(() => { pendingLogoutInFlight = null; });
