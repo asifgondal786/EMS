@@ -4,7 +4,7 @@
 
 Add private, auditable file attachments to chat without turning the existing voice-note or task-proof routes into a general-purpose file server. Files must be validated, stored outside the database, authorized again on every download, and included in a tested backup/restore plan.
 
-**CHAT-3 Phase 1 status:** implemented locally; staging application is pending. No remote database has been accessed.
+**CHAT-3 Phase 1 status:** implemented locally. Asif reports that staging migration `20261209120000_chat_attachments.sql` was applied on 2026-12-10; this was not independently verified because no remote database was accessed. Production migration is still pending.
 
 ## 2. Verified current implementation
 
@@ -119,21 +119,26 @@ These decisions supersede conflicting recommendations above for CHAT-3 Phase 1:
 2. **Size:** Existing voice notes remain capped at 2 MiB; images are capped server-side at 5 MiB. The optional future PDF limit follows the earlier 10 MiB proposal and only applies if its explicit feature flag is enabled.
 3. **Validation:** Do not trust the MIME header alone. Match file signatures, MIME, and an extension allowlist; generate storage names on the server. Keep only a sanitized original filename as metadata.
 4. **Retention:** Do not automatically delete attachments. Retention policy is deferred.
-5. **Antivirus:** Scanning fails closed. The Phase 1 client interface uses the internal ClamAV-compatible `INSTREAM` protocol; no daemon is installed in this phase. Missing, unreachable, or failing scanner means quarantine/rejection and no serving. Tests use scanner stubs.
+5. **Antivirus:** Scanning fails closed. The Phase 1 client interface uses the internal ClamAV-compatible `INSTREAM` protocol; no daemon is installed in this phase. Missing, unreachable, or failing scanner means quarantine/rejection and no serving. The authenticated capability endpoint only enables the upload control when the attachment tables are present and a ClamAV-compatible `PING` responds; it reveals no scanner address or credentials. Tests use local scanner fixtures.
 6. **Quota and disk floor:** Enforce a configurable 100 MiB per-user quota and a configurable free-space floor. The default floor is 15% of the media volume, following the earlier disk-headroom recommendation; it can be changed with `CHAT_ATTACHMENT_MIN_FREE_PERCENT`.
 7. **Offline:** New image attachments are online-only and show a disabled control with an explanation offline. Existing voice-note offline queuing is unchanged.
 8. **Backup:** Add the encrypted off-host media backup design hook only. Do not select or hardcode a destination or retention period.
 9. **Access:** Upload permission matches chat-send permission; auditors remain read-only. Downloads recheck the user's channel visibility every time. No public/static media serving.
 10. **Legacy media:** Existing voice-note and task-proof files stay in place and keep their current routes. New metadata applies only to new chat attachments.
+11. **Scanner-off UX:** When scanner health or attachment-table readiness fails, the online image-attachment control is disabled with a clear reason. The server still rejects uploads when scanning is unavailable. Offline upload remains disabled, and the existing voice-note recorder/queue is unchanged.
+12. **Delete permissions:** An uploader may delete their own attachment. A department manager may delete only a lower-ranked uploader's attachment in a department they manage. Rank order is owner (4), head (3), supervisor (2), and staff/field (1); equal- or higher-ranked uploaders cannot be deleted by that manager. Auditor and IT administrator are not allowed to delete attachments. Owners retain their existing cross-department management scope. There is no chat-message delete endpoint; this attachment rule does not alter message behavior.
+13. **Auditor scope:** Auditors can read attachments in every channel they can read, matching `seesAllDepts` and existing voice-note read access, but cannot upload or delete.
 
 ## 10. Phase 1 implementation boundary
 
 Phase 1 includes additive SQLite/Postgres metadata and quota tables, private streamed upload/download/delete endpoints, signature and size checks, ClamAV-compatible fail-closed scanning and quarantine state, channel authorization, and the online-only chat image control. It does not include scheduled retention, automatic cleanup, a running ClamAV daemon, off-host backup execution, or offline attachment queuing. The SQLite and Postgres schemas are additive; existing voice and task-proof rows/files are not backfilled or moved.
 
+If application code is deployed before the attachment migration, chat listing/sending (including idempotent offline text replay), voice notes, task proof, dashboard, and logout remain usable. The capability response disables attachments, and attachment upload/download/delete endpoints return 503 until both metadata tables exist. The table-readiness check runs before the message idempotency transaction so a missing PostgreSQL table cannot abort a chat transaction. Production rollout should still apply the migration and verify it before deploying code.
+
 ## 11. Risks and weak points
 
 - Current files are outside both database backup systems. A database restore alone can point at absent files; a media restore alone can leave orphans.
-- The application has a fail-closed ClamAV-compatible scanner adapter and per-user quota/disk-floor enforcement, but no scanner daemon, scanner health monitor, retention job, orphan reconciliation, free-disk alert, or media backup is installed.
+- The application has a fail-closed ClamAV-compatible scanner adapter, an authenticated point-in-time capability ping, and per-user quota/disk-floor enforcement, but no scanner daemon, continuous scanner health monitor, retention job, orphan reconciliation, free-disk alert, or media backup is installed.
 - MIME/signature checks detect common format mismatch but do not prove a file is safe or structurally valid. PDF and media parsers remain attack surfaces.
 - Base64 JSON raises memory and wire size; concurrent uploads can create memory/CPU pressure before the 2 MiB decoded limit is checked.
 - IndexedDB can be evicted or cleared and its quota varies. Offline voice notes can be lost with browser storage; large general files should not be queued without bounded storage and explicit warnings.

@@ -11,6 +11,7 @@ const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept } = require('../auth');
 const scanner = require('../chat-attachment-scanner');
 const storage = require('../chat-attachment-storage');
+const { tablesReady } = require('../chat-attachment-readiness');
 
 const r = asyncRouter();
 const MiB = 1024 * 1024;
@@ -27,6 +28,8 @@ const MIME_TYPES = new Map([
   ['image/webp', { kind: 'image', extensions: ['.webp'], suffix: (bytes) => bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' }],
   ['application/pdf', { kind: 'pdf', extensions: ['.pdf'], suffix: (bytes) => bytes.toString('ascii', 0, 5) === '%PDF-' }],
 ]);
+const ROLE_RANK = { staff: 1, field: 1, supervisor: 2, head: 3, owner: 4 };
+const NOT_READY = 'Chat attachments are not ready yet.';
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const quotaError = () => httpError(413, 'Your chat attachment quota is full.');
 
@@ -75,6 +78,12 @@ async function checkDiskFloor(additionalBytes = 0) {
 async function currentQuota(userId) {
   const row = await db.prepare('SELECT bytes_used FROM chat_attachment_quotas WHERE user_id=?').get(userId);
   return Number(row ? row.bytes_used : 0);
+}
+
+async function requireAttachmentTables(res) {
+  if (await tablesReady(db)) return true;
+  res.status(503).json({ error: NOT_READY });
+  return false;
 }
 
 async function receiveUpload(req, id) {
@@ -206,10 +215,23 @@ async function finishScan(id, storageKey, scanStatus, userId, channelId) {
   })();
 }
 
+r.get('/chat/attachments/capability', auth, async (_req, res) => {
+  const ready = await tablesReady(db);
+  const scannerAvailable = await scanner.isAvailable();
+  res.json({
+    attachmentsEnabled: ready && scannerAvailable,
+    imageEnabled: ready && scannerAvailable,
+    imageMaxBytes: IMAGE_LIMIT,
+    userQuotaBytes: USER_QUOTA,
+    reason: !ready ? 'not_ready' : scannerAvailable ? null : 'scanner_unavailable',
+  });
+});
+
 r.post('/channels/:id/attachments', auth, uploadLimiter, async (req, res) => {
   const channel = await db.prepare('SELECT * FROM channels WHERE id=?').get(req.params.id);
   if (!channel || !getChannel(req.user, channel)) return res.status(channel ? 403 : 404).json({ error: channel ? 'No access' : 'Chat board not found' });
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
+  if (!await requireAttachmentTables(res)) return;
 
   const used = await currentQuota(req.user.id);
   if (used >= USER_QUOTA) return res.status(413).json({ error: quotaError().message });
@@ -298,6 +320,7 @@ r.post('/channels/:id/attachments', auth, uploadLimiter, async (req, res) => {
 });
 
 r.get('/attachments/:id', auth, async (req, res) => {
+  if (!await requireAttachmentTables(res)) return;
   const attachment = await db.prepare(`SELECT a.*, c.department_id
     FROM chat_attachments a JOIN channels c ON c.id=a.channel_id
     WHERE a.id=? AND a.scan_status='clean' AND a.deleted_at IS NULL AND a.message_id IS NOT NULL`).get(req.params.id);
@@ -325,17 +348,27 @@ r.get('/attachments/:id', auth, async (req, res) => {
 });
 
 r.delete('/attachments/:id', auth, async (req, res) => {
-  const attachment = await db.prepare(`SELECT a.*, c.department_id
+  if (!await requireAttachmentTables(res)) return;
+  const attachment = await db.prepare(`SELECT a.*, c.department_id, uploader.role AS uploader_role
     FROM chat_attachments a JOIN channels c ON c.id=a.channel_id
+    JOIN users uploader ON uploader.id=a.uploader_id
     WHERE a.id=? AND a.deleted_at IS NULL`).get(req.params.id);
   if (!attachment) return res.status(404).json({ error: 'Attachment not found' });
   if (attachment.department_id !== null && !canAccessDept(req.user, attachment.department_id)) {
     return res.status(403).json({ error: 'No access' });
   }
-  if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
-  if (attachment.uploader_id !== req.user.id
-    && !(attachment.department_id ? canManageDept(req.user, attachment.department_id) : req.user.role === 'owner')) {
-    return res.status(403).json({ error: 'Only the uploader or a channel manager can delete this attachment' });
+  if (['auditor', 'itadmin'].includes(req.user.role)) {
+    return res.status(403).json({ error: 'This role cannot delete chat attachments' });
+  }
+  const uploaderOwnsAttachment = Number(attachment.uploader_id) === Number(req.user.id);
+  const actorRank = ROLE_RANK[req.user.role] || 0;
+  const uploaderRank = ROLE_RANK[attachment.uploader_role] || 0;
+  if (!uploaderOwnsAttachment
+    && (!actorRank || actorRank <= uploaderRank
+      || !(attachment.department_id
+        ? canManageDept(req.user, attachment.department_id)
+        : req.user.role === 'owner'))) {
+    return res.status(403).json({ error: 'Only the uploader or a higher-ranked channel manager can delete this attachment' });
   }
 
   await db.transaction(async () => {

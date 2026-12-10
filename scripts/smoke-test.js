@@ -1216,6 +1216,9 @@ const ok = (name) => console.log('  PASS', name);
     ok('Accounts double-entry, authorization, maker-checker, posted-only trial balance, reversals, payroll absences/adjustments and closed periods');
 
     await require('./route-coverage.test').run({ api, tokens, db, balancedLines });
+    await require('./chat-migration-readiness.test').run({
+      base, api, db, tokens, boardId: board.id, taskId, proofId,
+    });
     require('./shutdown.test').run();
 
     console.log('\nALL TESTS PASSED');

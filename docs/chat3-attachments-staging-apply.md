@@ -1,6 +1,10 @@
-# CHAT-3 Phase 1: staging migration apply
+# CHAT-3 Phase 1: staging and production migration apply
 
-This note is an operator procedure. The migration has not been applied to staging by this change.
+## Current status
+
+- **STAGING:** Asif reports the migration was applied on 2026-12-10. This status was not independently checked against the remote database.
+- **PRODUCTION:** Migration is still pending.
+- This agent did not connect to either remote database.
 
 ## Migration
 
@@ -9,17 +13,20 @@ This note is an operator procedure. The migration has not been applied to stagin
 
 ## Apply sequence
 
-1. Schedule a staging maintenance window and pause application writes/uploads.
-2. Take a staging database snapshot and verify its completion and restore point. Back up the current private-media directory as a separate snapshot; the database snapshot does not contain media. Keep both backups outside the application host if that is the approved staging backup practice.
+For production, **apply the migration before deploying code that uses chat attachments**.
+
+1. Schedule a production maintenance window and pause application writes/uploads.
+2. Take a production database backup and verify its completion and restore point. Back up the current private-media directory separately; a database backup does not contain media. Keep both backups at the approved backup destination.
 3. Record the current migration marker and confirm the exact migration filename below has not already been applied.
-4. Apply only `20261209120000_chat_attachments.sql` with the established staging migration process; do not edit previously applied migrations.
+4. Apply only `20261209120000_chat_attachments.sql` with the established production migration process; do not edit previously applied migrations.
 5. Run the five checks below before resuming uploads or considering the migration ready.
+6. Only after the migration and checks succeed, deploy the application code. Do not deploy the attachment-aware code first.
 
 ## Rollback / restore
 
 The migration has no automatic down migration. Prefer restoring the pre-migration database snapshot if rollback is required. Stop attachment uploads first and preserve both database and paired media snapshots; they represent one recovery point.
 
-If staging confirms that no attachment metadata or quota data needs to be retained, a reviewed manual rollback may run `DROP TABLE public.chat_attachments;` followed by `DROP TABLE public.chat_attachment_quotas;` in a transaction. Then remove the migration marker for this exact filename. Do not remove the media directory as part of this database rollback; verify and preserve it separately. If either table contains data that must be retained, restore the pre-migration database snapshot instead of dropping the tables.
+If the environment confirms that no attachment metadata or quota data needs to be retained, a reviewed manual rollback may run `DROP TABLE public.chat_attachments;` followed by `DROP TABLE public.chat_attachment_quotas;` in a transaction. Then remove the migration marker for this exact filename. Do not remove the media directory as part of this database rollback; verify and preserve it separately. If either table contains data that must be retained, restore the pre-migration database snapshot instead of dropping the tables.
 
 ## Five post-apply checks
 

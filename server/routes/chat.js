@@ -5,6 +5,7 @@ const { idempotent } = require('../idempotency');
 const { auth, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { emitDept, emitOrg } = require('../realtime');
 const { createTask } = require('./tasks');
+const { isMissingAttachmentTable, notReadyError, tablesReady } = require('../chat-attachment-readiness');
 
 const r = asyncRouter();
 const KINDS = ['discussion', 'task', 'query', 'notice', 'status', 'suggestion'];
@@ -29,12 +30,21 @@ const canManageChannel = (user, ch) => ch.department_id
   ? canManageDept(user, ch.department_id)
   : ['owner', 'head'].includes(user.role);
 
-const hydrate = async (m) => ({
+async function messageAttachments(messageId) {
+  try {
+    return await db.prepare(`SELECT id,kind,mime,size,original_name
+      FROM chat_attachments WHERE message_id=? AND scan_status='clean' AND deleted_at IS NULL
+      ORDER BY created_at,id`).all(messageId);
+  } catch (error) {
+    if (isMissingAttachmentTable(error)) return [];
+    throw error;
+  }
+}
+
+const hydrate = async (m, attachmentTablesReady = true) => ({
   ...m,
   acks: m.kind === 'notice' ? (await db.prepare('SELECT COUNT(*) n FROM notice_acks WHERE message_id=?').get(m.id)).n : undefined,
-  attachments: await db.prepare(`SELECT id,kind,mime,size,original_name
-    FROM chat_attachments WHERE message_id=? AND scan_status='clean' AND deleted_at IS NULL
-    ORDER BY created_at,id`).all(m.id),
+  attachments: attachmentTablesReady ? await messageAttachments(m.id) : [],
 });
 
 const selectMsg = `SELECT m.*, u.full_name AS user_name, u.role AS user_role,
@@ -61,17 +71,34 @@ function attachmentIds(body) {
   return ids;
 }
 
-async function messageAttachmentsMatch(messageId, ids) {
-  const existing = (await db.prepare(`SELECT id FROM chat_attachments
-    WHERE message_id=? AND deleted_at IS NULL ORDER BY id`).all(messageId)).map((item) => item.id);
-  return existing.length === ids.length && existing.every((id, index) => id === ids[index]);
+async function messageAttachmentsMatch(messageId, ids, attachmentTablesReady = true) {
+  if (!attachmentTablesReady) {
+    if (!ids.length) return true;
+    throw notReadyError();
+  }
+  try {
+    const existing = (await db.prepare(`SELECT id FROM chat_attachments
+      WHERE message_id=? AND deleted_at IS NULL ORDER BY id`).all(messageId)).map((item) => item.id);
+    return existing.length === ids.length && existing.every((id, index) => id === ids[index]);
+  } catch (error) {
+    if (isMissingAttachmentTable(error) && ids.length === 0) return true;
+    if (isMissingAttachmentTable(error)) throw notReadyError();
+    throw error;
+  }
 }
 
 async function linkAttachments(messageId, channelId, userId, ids) {
+  if (!ids.length) return;
   for (const id of ids) {
-    const linked = await db.prepare(`UPDATE chat_attachments SET message_id=?
-      WHERE id=? AND channel_id=? AND uploader_id=? AND scan_status='clean'
-        AND deleted_at IS NULL AND message_id IS NULL`).run(messageId, id, channelId, userId);
+    let linked;
+    try {
+      linked = await db.prepare(`UPDATE chat_attachments SET message_id=?
+        WHERE id=? AND channel_id=? AND uploader_id=? AND scan_status='clean'
+          AND deleted_at IS NULL AND message_id IS NULL`).run(messageId, id, channelId, userId);
+    } catch (error) {
+      if (isMissingAttachmentTable(error)) throw notReadyError();
+      throw error;
+    }
     if (linked.changes !== 1) {
       throw Object.assign(new Error('Attachment is unavailable or does not belong to this chat board'), { status: 400 });
     }
@@ -85,6 +112,7 @@ function clientCreatedAt(value) {
 }
 
 async function validateKnownClientMessage(req, res, next) {
+  req.chatAttachmentTablesReady = await tablesReady(db);
   const body = req.body || {};
   if (body.client_id === undefined || body.client_id === null || body.client_id === '') return next();
   if (typeof body.client_id !== 'string' || !CLIENT_ID_RE.test(body.client_id)) {
@@ -97,6 +125,10 @@ async function validateKnownClientMessage(req, res, next) {
     attachments = attachmentIds(body);
   } catch (error) {
     return res.status(error.status || 400).json({ error: error.message });
+  }
+  if (!req.chatAttachmentTablesReady && attachments.length) {
+    const error = notReadyError();
+    return res.status(error.status).json({ error: error.message });
   }
 
   const channel = await db.prepare('SELECT * FROM channels WHERE id=?').get(req.params.id);
@@ -112,14 +144,15 @@ async function validateKnownClientMessage(req, res, next) {
   const existing = await db.prepare(`${selectMsg} WHERE m.channel_id=? AND m.user_id=? AND m.client_id=?`)
     .get(channel.id, req.user.id, body.client_id);
   if (!existing) return next();
+  const attachmentTablesReady = req.chatAttachmentTablesReady !== false;
   if (!messagePayloadMatches(existing, body)
-    || !(await messageAttachmentsMatch(existing.id, attachments))) {
+    || !(await messageAttachmentsMatch(existing.id, attachments, attachmentTablesReady))) {
     return res.status(409).json({ error: 'client_id was already used for different message content' });
   }
 
   // Let the idempotency middleware replay and record keyed requests as usual.
   if (req.get('Idempotency-Key')) return next();
-  return res.status(200).json(await hydrate(existing));
+  return res.status(200).json(await hydrate(existing, attachmentTablesReady));
 }
 
 r.get('/channels', auth, async (req, res) => res.json(await visibleChannels(req.user)));
@@ -178,6 +211,11 @@ async function createMessage(req, res) {
   const clientId = b.client_id || null;
   const createdAt = clientCreatedAt(b.client_created_at);
   if (createdAt === false) return res.status(400).json({ error: 'client_created_at must be a valid timestamp' });
+  const attachmentTablesReady = req.chatAttachmentTablesReady !== false;
+  if (!attachmentTablesReady && attachments.length) {
+    const error = notReadyError();
+    return res.status(error.status).json({ error: error.message });
+  }
   if (clientId) {
     if (typeof clientId !== 'string' || !CLIENT_ID_RE.test(clientId)) return res.status(400).json({ error: 'client_id must be a UUID' });
     const result = await db.transaction(async () => {
@@ -189,10 +227,10 @@ async function createMessage(req, res) {
         const duplicate = await db.prepare(`${selectMsg} WHERE m.channel_id=? AND m.user_id=? AND m.client_id=?`)
           .get(ch.id, req.user.id, clientId);
         if (!duplicate || !messagePayloadMatches(duplicate, b)
-          || !(await messageAttachmentsMatch(duplicate.id, attachments))) {
+          || !(await messageAttachmentsMatch(duplicate.id, attachments, attachmentTablesReady))) {
           return { status: 409, body: { error: 'client_id was already used for different message content' } };
         }
-        return { status: 200, body: await hydrate(duplicate), message: null };
+        return { status: 200, body: await hydrate(duplicate, attachmentTablesReady), message: null };
       }
       await linkAttachments(info.lastInsertRowid, ch.id, req.user.id, attachments);
       let taskId = null;
@@ -209,7 +247,7 @@ async function createMessage(req, res) {
           throw error;
         }
       }
-      const message = await hydrate(await db.prepare(`${selectMsg} WHERE m.id=?`).get(info.lastInsertRowid));
+      const message = await hydrate(await db.prepare(`${selectMsg} WHERE m.id=?`).get(info.lastInsertRowid), attachmentTablesReady);
       return { status: 201, body: message, message };
     })();
     if (result.message) {
@@ -231,7 +269,7 @@ async function createMessage(req, res) {
       .run(ch.id, req.user.id, kind, body, taskId, b.reply_to || null, now());
     await linkAttachments(info.lastInsertRowid, ch.id, req.user.id, attachments);
     if (taskId) await db.prepare('UPDATE tasks SET source_message_id=? WHERE id=?').run(info.lastInsertRowid, taskId);
-    return hydrate(await db.prepare(`${selectMsg} WHERE m.id=?`).get(info.lastInsertRowid));
+    return hydrate(await db.prepare(`${selectMsg} WHERE m.id=?`).get(info.lastInsertRowid), attachmentTablesReady);
   })();
   if (ch.department_id) emitDept(ch.department_id, 'message:new', msg); else emitOrg('message:new', msg);
   res.status(201).json(msg);

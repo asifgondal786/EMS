@@ -69,8 +69,39 @@ async function scanFile(filePath) {
   return scanWithClamAv(filePath);
 }
 
+async function isAvailable() {
+  let config;
+  try {
+    config = scannerConfig();
+  } catch {
+    return false;
+  }
+
+  const socket = net.createConnection({ host: config.host, port: config.port });
+  return new Promise((resolve) => {
+    let response = '';
+    let settled = false;
+    const finish = (available) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(available);
+    };
+    const timer = setTimeout(() => finish(false), Math.min(config.timeoutMs, 1200));
+    socket.once('connect', () => socket.write('zPING\0'));
+    socket.on('data', (chunk) => {
+      response += chunk.toString('utf8');
+      if (response.length > 64) return finish(false);
+      if (response.includes('\0')) finish(response.split('\0', 1)[0].trim() === 'PONG');
+    });
+    socket.once('error', () => finish(false));
+    socket.once('timeout', () => finish(false));
+  });
+}
+
 function setScannerForTests(scanner) {
   scannerOverride = scanner;
 }
 
-module.exports = { scanFile, setScannerForTests };
+module.exports = { isAvailable, scanFile, setScannerForTests };

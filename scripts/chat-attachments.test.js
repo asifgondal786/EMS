@@ -1,7 +1,9 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
+const net = require('node:net');
 const path = require('node:path');
 const scanner = require('../server/chat-attachment-scanner');
 const storage = require('../server/chat-attachment-storage');
@@ -25,10 +27,10 @@ async function run({ base, tokens, api, db, proofId, voiceId }) {
     return { status: scan };
   });
 
-  async function upload(filename, bytes = png, mime = 'image/png', who = 'tech.elec') {
+  async function upload(filename, bytes = png, mime = 'image/png', who = 'tech.elec', channel = board) {
     const form = new FormData();
     form.append('file', new Blob([bytes], { type: mime }), filename);
-    const response = await fetch(`${base}/api/channels/${board.id}/attachments`, {
+    const response = await fetch(`${base}/api/channels/${channel.id}/attachments`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${tokens[who]}` },
       body: form,
@@ -38,8 +40,135 @@ async function run({ base, tokens, api, db, proofId, voiceId }) {
     return { status: response.status, data };
   }
 
+  async function deleteAuthorizationMatrix() {
+    const actors = [
+      { username: 'owner', channel: board },
+      { username: 'tech.head', channel: board },
+      { username: 'tech.sup', channel: board },
+      { username: 'tech.elec', channel: board },
+      { username: 'ssr.op1', channel: otherBoard },
+      { username: 'auditor', channel: board },
+      { username: 'itadmin', channel: board },
+    ];
+    const roleRank = { staff: 1, field: 1, supervisor: 2, head: 3, owner: 4 };
+    const results = [];
+
+    async function addTestUser(role, departmentId, label) {
+      const source = await db.prepare('SELECT password_hash FROM users WHERE username=?').get('owner');
+      const username = `chat-delete-${label}-${crypto.randomUUID()}`;
+      const inserted = await db.prepare(`INSERT INTO users
+        (username,password_hash,full_name,role,department_id,created_at)
+        VALUES (?,?,?,?,?,?)`).run(username, source.password_hash, username, role, departmentId, new Date().toISOString());
+      return { id: inserted.lastInsertRowid, username, role, department_id: departmentId };
+    }
+
+    async function exercise(actor, scenario, uploader, channel, expectedStatus) {
+      const id = crypto.randomUUID();
+      const key = `objects/${id}.png`;
+      await db.prepare('INSERT OR IGNORE INTO chat_attachment_quotas (user_id,bytes_used) VALUES (?,0)').run(uploader.id);
+      await db.prepare('UPDATE chat_attachment_quotas SET bytes_used=bytes_used+1 WHERE user_id=?').run(uploader.id);
+      await db.prepare(`INSERT INTO chat_attachments
+        (id,message_id,channel_id,uploader_id,storage_key,kind,mime,size,sha256,scan_status,created_at,deleted_at,original_name)
+        VALUES (?,NULL,?,?,?,?,?,?,?,?,?,NULL,?)`)
+        .run(id, channel.id, uploader.id, key, 'image', 'image/png', 1, 'a'.repeat(64), 'clean', new Date().toISOString(), 'matrix.png');
+      const response = await api('DELETE', `/api/attachments/${id}`, null, actor.username);
+      assert.equal(response.status, expectedStatus,
+        `${actor.role} delete ${scenario} (uploader=${uploader.role}): ${JSON.stringify(response.data)}`);
+      const row = await db.prepare('SELECT deleted_at FROM chat_attachments WHERE id=?').get(id);
+      if (expectedStatus === 200) {
+        assert(row.deleted_at, `${scenario} attachment is soft-deleted`);
+      } else {
+        assert.equal(row.deleted_at, null, `${scenario} denied attachment remains available`);
+        await db.prepare('UPDATE chat_attachment_quotas SET bytes_used=bytes_used-1 WHERE user_id=?').run(uploader.id);
+      }
+      await db.prepare('DELETE FROM chat_attachments WHERE id=?').run(id);
+      results.push(`${(await db.prepare('SELECT role FROM users WHERE username=?').get(actor.username)).role}:${scenario}=${expectedStatus}`);
+    }
+
+    for (const actor of actors) {
+      const actorUser = await db.prepare('SELECT id,username,role,department_id FROM users WHERE username=?').get(actor.username);
+      const rank = roleRank[actorUser.role] || 0;
+      const canDeleteOwn = !['auditor', 'itadmin'].includes(actorUser.role);
+      await exercise(actor, 'own', actorUser, actor.channel, canDeleteOwn ? 200 : 403);
+
+      const peer = await addTestUser(actorUser.role, actorUser.department_id, `peer-${actorUser.role}`);
+      await exercise(actor, 'equal-rank', peer, actor.channel, 403);
+
+      if (rank > 1) {
+        const lower = await addTestUser('field', actor.channel.department_id, `lower-${actorUser.role}`);
+        await exercise(actor, 'lower-rank', lower, actor.channel, 200);
+      } else {
+        results.push(`${actorUser.role}:lower-rank=N/A`);
+      }
+
+      const higherRole = rank === 3 ? 'owner' : rank === 2 ? 'head' : rank === 1 ? 'supervisor' : 'owner';
+      if (rank < 4) {
+        const higher = await addTestUser(higherRole, higherRole === 'owner' ? null : actor.channel.department_id, `higher-${actorUser.role}`);
+        await exercise(actor, 'higher-rank', higher, actor.channel, 403);
+      } else {
+        results.push(`${actorUser.role}:higher-rank=N/A`);
+      }
+
+      const foreignChannel = Number(actor.channel.id) === Number(board.id) ? otherBoard : board;
+      const foreignUploader = await db.prepare(`SELECT id,username,role,department_id FROM users
+        WHERE department_id=? AND role IN ('staff','field') ORDER BY id LIMIT 1`).get(foreignChannel.department_id);
+      assert(foreignUploader, `a cross-department uploader exists for ${actor.role}`);
+      await exercise(actor, 'other-department', foreignUploader, foreignChannel,
+        actorUser.role === 'owner' ? 200 : 403);
+    }
+    console.log(`  PASS delete role matrix (${results.join(', ')})`);
+  }
+
   try {
     await storage.ensureDirectories();
+    const originalScannerHost = process.env.CHAT_ATTACHMENT_SCANNER_HOST;
+    const originalScannerPort = process.env.CHAT_ATTACHMENT_SCANNER_PORT;
+    const probe = net.createServer((socket) => {
+      socket.once('data', (data) => {
+        if (data.toString('utf8') === 'zPING\0') socket.end('PONG\0');
+        else socket.destroy();
+      });
+    });
+    await new Promise((resolve, reject) => {
+      probe.once('error', reject);
+      probe.listen(0, '127.0.0.1', resolve);
+    });
+    const probePort = probe.address().port;
+    process.env.CHAT_ATTACHMENT_SCANNER_HOST = '127.0.0.1';
+    process.env.CHAT_ATTACHMENT_SCANNER_PORT = String(probePort);
+    const configuredCapability = await api('GET', '/api/chat/attachments/capability', null, 'tech.head');
+    assert.equal(configuredCapability.status, 200);
+    assert.equal(configuredCapability.data.attachmentsEnabled, true);
+    assert.equal(configuredCapability.data.imageEnabled, true);
+    assert.equal(configuredCapability.data.imageMaxBytes, 5 * MiB);
+    assert.equal(configuredCapability.data.userQuotaBytes, Number(process.env.CHAT_ATTACHMENT_USER_QUOTA_BYTES || 100 * MiB));
+    assert(!JSON.stringify(configuredCapability.data).includes('127.0.0.1'), 'capability does not expose scanner host');
+    assert(!Object.keys(configuredCapability.data).some((key) => /host|port|secret|token/i.test(key)),
+      'capability response has no scanner endpoint or credentials');
+    await new Promise((resolve) => probe.close(resolve));
+    const unreachableCapability = await api('GET', '/api/chat/attachments/capability', null, 'tech.head');
+    assert.equal(unreachableCapability.data.attachmentsEnabled, false);
+    assert.equal(unreachableCapability.data.imageEnabled, false);
+    assert.equal(unreachableCapability.data.reason, 'scanner_unavailable');
+    scanner.setScannerForTests(null);
+    const unreachableUpload = await upload('scanner-unreachable.png');
+    assert.equal(unreachableUpload.status, 503);
+    assert.equal((await api('GET', `/api/attachments/${unreachableUpload.data.attachment_id}`, null, 'tech.elec')).status, 404);
+    assert.equal((await api('DELETE', `/api/attachments/${unreachableUpload.data.attachment_id}`, null, 'tech.elec')).status, 200);
+    scanner.setScannerForTests(async () => ({ status: scan }));
+    delete process.env.CHAT_ATTACHMENT_SCANNER_HOST;
+    delete process.env.CHAT_ATTACHMENT_SCANNER_PORT;
+    const unconfiguredCapability = await api('GET', '/api/chat/attachments/capability', null, 'tech.head');
+    assert.equal(unconfiguredCapability.data.attachmentsEnabled, false);
+    assert.equal(unconfiguredCapability.data.reason, 'scanner_unavailable');
+    assert.equal((await fetch(`${base}/api/chat/attachments/capability`)).status, 401,
+      'capability endpoint requires authentication');
+    if (originalScannerHost === undefined) delete process.env.CHAT_ATTACHMENT_SCANNER_HOST;
+    else process.env.CHAT_ATTACHMENT_SCANNER_HOST = originalScannerHost;
+    if (originalScannerPort === undefined) delete process.env.CHAT_ATTACHMENT_SCANNER_PORT;
+    else process.env.CHAT_ATTACHMENT_SCANNER_PORT = originalScannerPort;
+    console.log('  PASS scanner capability flag, limits, secret privacy, and configured/unconfigured/unreachable states');
+
     const mismatch = await upload('spoof.jpg', Buffer.from('MZ executable'), 'image/jpeg');
     assert.equal(mismatch.status, 415, `file signature must agree with MIME and extension: ${JSON.stringify(mismatch.data)}`);
     const deniedMime = await upload('vector.svg', Buffer.from('<svg></svg>'), 'image/svg+xml');
@@ -81,6 +210,16 @@ async function run({ base, tokens, api, db, proofId, voiceId }) {
     assert.equal(message.status, 201, message.data.error);
     assert.equal(message.data.attachments[0].id, traversal.data.id);
 
+    const otherDepartmentUpload = await upload('auditor-all-channel.png', png, 'image/png', 'ssr.op1', otherBoard);
+    assert.equal(otherDepartmentUpload.status, 201, otherDepartmentUpload.data.error);
+    const otherDepartmentMessage = await api('POST', `/api/channels/${otherBoard.id}/messages`, {
+      kind: 'discussion',
+      body: '',
+      client_id: 'fa81cd41-4f4d-4caf-89f2-4c7e38f71002',
+      attachment_ids: [otherDepartmentUpload.data.id],
+    }, 'ssr.op1');
+    assert.equal(otherDepartmentMessage.status, 201, otherDepartmentMessage.data.error);
+
     const loggedOut = await fetch(`${base}/api/attachments/${traversal.data.id}`);
     assert.equal(loggedOut.status, 401, 'logged-out download is denied');
     const outsider = await api('GET', `/api/attachments/${traversal.data.id}`, null, 'ssr.op1');
@@ -93,6 +232,16 @@ async function run({ base, tokens, api, db, proofId, voiceId }) {
     assert.equal(auditor.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(auditor.headers.get('cache-control'), 'private, no-store');
     assert.equal(Buffer.from(await auditor.arrayBuffer()).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    const auditorOtherDepartmentRead = await api('GET', `/api/attachments/${otherDepartmentUpload.data.id}`, null, 'auditor');
+    assert.equal(auditorOtherDepartmentRead.status, 200, 'auditor can read attachments across departments');
+    const auditorOtherDepartmentMessages = await api('GET', `/api/channels/${otherBoard.id}/messages`, null, 'auditor');
+    assert.equal(auditorOtherDepartmentMessages.status, 200);
+    assert(auditorOtherDepartmentMessages.data.some((item) => item.attachments.some((itemAttachment) =>
+      itemAttachment.id === otherDepartmentUpload.data.id)), 'auditor sees the attachment in another department channel');
+    assert.equal((await api('DELETE', `/api/attachments/${otherDepartmentUpload.data.id}`, null, 'auditor')).status, 403);
+    assert.equal((await api('DELETE', `/api/attachments/${otherDepartmentUpload.data.id}`, null, 'ssr.op1')).status, 200);
+
+    await deleteAuthorizationMatrix();
 
     const attachmentRow = await db.prepare('SELECT storage_key,size FROM chat_attachments WHERE id=?').get(traversal.data.id);
     const attachmentUploader = await db.prepare('SELECT uploader_id FROM chat_attachments WHERE id=?').get(traversal.data.id);
