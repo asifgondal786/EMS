@@ -26,6 +26,7 @@ const realtime = require('./server/realtime');
     console.log(JSON.stringify({
       users,
       healthStatus: response.status,
+      hsts: response.headers.get('strict-transport-security'),
       skipped: startupLogs.includes('demo seed skipped in production'),
     }));
   } finally {
@@ -40,10 +41,10 @@ const realtime = require('./server/realtime');
 
 function run() {
   const scenarios = [
-    { name: 'production skips empty SQLite seed', nodeEnv: 'production', expectedUsers: 0, expectedSkip: true },
-    { name: 'Vercel skips empty SQLite seed', vercel: '1', expectedUsers: 0, expectedSkip: true },
-    { name: 'explicit opt-in seeds production SQLite', nodeEnv: 'production', allowSeed: '1', expectedUsers: 'positive', expectedSkip: false },
-    { name: 'local environment seeds SQLite', expectedUsers: 'positive', expectedSkip: false },
+    { name: 'production skips empty SQLite seed', nodeEnv: 'production', expectedUsers: 0, expectedSkip: true, expectedHsts: null },
+    { name: 'Vercel skips empty SQLite seed and sets HSTS', vercel: '1', expectedUsers: 0, expectedSkip: true, expectedHsts: 'max-age=15552000; includeSubDomains' },
+    { name: 'explicit opt-in seeds production SQLite', nodeEnv: 'production', allowSeed: '1', expectedUsers: 'positive', expectedSkip: false, expectedHsts: null },
+    { name: 'local environment seeds SQLite', expectedUsers: 'positive', expectedSkip: false, expectedHsts: null },
   ];
 
   for (const scenario of scenarios) {
@@ -76,6 +77,7 @@ function run() {
     const output = result.stdout.trim().split(/\r?\n/).pop();
     const outcome = JSON.parse(output);
     assert.equal(outcome.healthStatus, 200, `${scenario.name} should leave the server available`);
+    assert.equal(outcome.hsts, scenario.expectedHsts, `${scenario.name} should return the expected HSTS header`);
     assert.equal(outcome.skipped, scenario.expectedSkip, `${scenario.name} should log the expected seed decision`);
     if (scenario.expectedUsers === 'positive') assert(outcome.users > 0, `${scenario.name} should create demo users`);
     else assert.equal(outcome.users, scenario.expectedUsers, `${scenario.name} should not create demo users`);
