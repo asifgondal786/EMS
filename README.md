@@ -11,6 +11,20 @@ npm start            # http://localhost:3000  (Supabase/Postgres is the default 
 npm test             # end-to-end smoke tests (in-memory SQLite database)
 ```
 
+## CI
+
+GitHub Actions runs on every pull request targeting `main` and every push to `main`. It uses Node.js 22, installs dependencies and a headless Chromium browser, then runs `npm test`, `npm run verify:migrations`, `npm run test:pg`, and `git diff --check`. The database checks create disposable local PostgreSQL instances; CI does not connect to Supabase or use deployment credentials.
+
+Run the same checks locally with:
+
+```bash
+npm ci
+npm test
+npm run verify:migrations
+npm run test:pg
+git diff --check
+```
+
 For local-only SQLite demo mode, set `DB_BACKEND=sqlite` before `npm start`; this seeds demo data. Supabase mode never creates demo accounts.
 
 Requires Node.js 22.x. Windows, Linux and macOS work (`better-sqlite3` ships prebuilt binaries).
