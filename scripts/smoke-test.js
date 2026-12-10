@@ -84,6 +84,8 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(localHttp.headers.get('strict-transport-security'), null, 'plain HTTP must not receive HSTS');
     const forwardedHttps = await fetch(`${base}/api/health`, { headers: { 'x-forwarded-proto': 'https' } });
     assert.equal(forwardedHttps.headers.get('strict-transport-security'), 'max-age=15552000; includeSubDomains');
+    const forwardedHttpsChain = await fetch(`${base}/api/health`, { headers: { 'x-forwarded-proto': 'https,http' } });
+    assert.equal(forwardedHttpsChain.headers.get('strict-transport-security'), 'max-age=15552000; includeSubDomains');
     ok('HSTS is set only for HTTPS requests');
     assert(!seedLogs.some((line) => /password|ecms123|owner123/i.test(line)), 'demo seeding must not print credentials');
     ok('demo seeding does not print credentials');

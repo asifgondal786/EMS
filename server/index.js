@@ -39,7 +39,8 @@ app.use(helmet({
 }));
 app.use((req, res, next) => {
   const forwardedProto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
-  if (req.secure || forwardedProto === 'https') {
+  // Vercel terminates external TLS before invoking the Express function.
+  if (process.env.VERCEL || req.secure || forwardedProto === 'https') {
     res.set('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
   }
   next();
