@@ -194,7 +194,8 @@ if (require.main === module) {
   if (db.dialect === 'postgres') {
     throw new Error('The demo seed script is SQLite-only. Provision a real EMS owner for Supabase.');
   }
-  if (process.env.NODE_ENV === 'production') {
+  const production = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  if (production && process.env.ALLOW_DEMO_SEED !== '1') {
     throw new Error('Demo seeding is disabled in production.');
   }
   if (db.prepare('SELECT 1 FROM users LIMIT 1').get()) console.log('Database already has data. Delete data/ecms.db to re-seed.');

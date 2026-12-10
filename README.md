@@ -29,11 +29,14 @@ For local-only SQLite demo mode, set `DB_BACKEND=sqlite` before `npm start`; thi
 
 Requires Node.js 22.x. Windows, Linux and macOS work (`better-sqlite3` ships prebuilt binaries).
 
-Development demo logins (password `ecms123`, owner `owner123`): `owner`, `auditor`, `itadmin`, `<dept>.head`
-(`cler.head acc.head veh.head sup.head sec.head adm.head tech.head ssr.head`), `tech.sup`, `tech.elec`,
-`acct1` (Accounts staff), `adm.sup`, `adm.garden`, `ssr.op1`, `ssr.op2`, ...
+### Local demo logins (sirf local seed ke liye)
 
-Demo data is created automatically only outside production. Production startup refuses to seed known demo accounts into an empty database; provision production users explicitly.
+The local SQLite demo seed creates `owner`, `auditor`, `itadmin`, `<dept>.head`
+(`cler.head acc.head veh.head sup.head sec.head adm.head tech.head ssr.head`), `tech.sup`, `tech.elec`,
+`acct1` (Accounts staff), `adm.sup`, `adm.garden`, `ssr.op1`, `ssr.op2`, and other demo users.
+Demo accounts are for local development and tests only; login credentials are intentionally not documented.
+
+By default, demo data is created automatically only outside production. For an empty production SQLite database, startup skips demo seeding; an empty PostgreSQL database requires the first owner to be provisioned explicitly. `ALLOW_DEMO_SEED=1` is an explicit opt-in for isolated environments only and must not be set for production data.
 
 Copy `.env.example` to `.env`; the server loads it on startup. `.env` is ignored by Git. Environment variables: `PORT` (3000), `JWT_SECRET` (**required in production**), `DB_FILE` (data/ecms.db),
 `TZ_OFFSET_MIN` (300 = Pakistan time; defines what a "day" is for reports), `IDLE_MINUTES` (30). The server refuses to start in production when `JWT_SECRET` is missing, shorter than 32 characters, or still set to an example placeholder.

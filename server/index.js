@@ -24,6 +24,7 @@ if (configuredTrustProxy && configuredTrustProxy.trim()) {
 }
 app.disable('x-powered-by');
 app.use(helmet({
+  strictTransportSecurity: false,
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
@@ -36,6 +37,13 @@ app.use(helmet({
     },
   },
 }));
+app.use((req, res, next) => {
+  const forwardedProto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+  if (req.secure || forwardedProto === 'https') {
+    res.set('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+  }
+  next();
+});
 // Photo proof gets a route-specific parser limit before the standard small JSON limit.
 app.use('/api', require('./routes/chat-attachments'));
 app.use('/api/tasks/:id/proof', express.json({ limit: '3mb' }), require('./routes/task-proof'));
@@ -94,16 +102,20 @@ app.use((err, req, res, next) => {
 });
 
 async function start(port = process.env.PORT || 3000) {
-  // Demo data is for local development only; never create known demo credentials in production.
+  // Demo data is local-only unless an isolated environment explicitly opts in.
   if (!(await db.prepare('SELECT 1 FROM users LIMIT 1').get())) {
+    const production = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+    const allowDemoSeed = process.env.ALLOW_DEMO_SEED === '1';
     if (db.dialect === 'postgres') {
+      if (production && !allowDemoSeed) console.log('demo seed skipped in production');
       throw new Error('Supabase database is empty. Provision the first owner with `npm run provision:owner` before starting EMS.');
     }
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('Production database is empty. Provision production users explicitly; demo seeding is disabled.');
+    if (production && !allowDemoSeed) {
+      console.log('demo seed skipped in production');
+    } else {
+      console.log('Empty database detected, seeding demo data...');
+      await require('./seed').run();
     }
-    console.log('Empty database detected, seeding demo data...');
-    await require('./seed').run();
   }
   const server = http.createServer(app);
   realtime.init(server);
