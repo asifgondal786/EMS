@@ -166,7 +166,7 @@ async function saveScreenshot(page, name) {
   const server = await start(0);
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await chromium.launch({ executablePath, headless: process.env.ECMS_HEADED !== '1' });
     const context = await browser.newContext({
       viewport: captureScreenshots ? { width: 390, height: 844 } : { width: 1360, height: 800 },
       isMobile: captureScreenshots,
@@ -395,6 +395,47 @@ async function saveScreenshot(page, name) {
     if (!refreshStatuses.includes(200)) throw new Error('Normal reload did not restore the session using its valid refresh cookie');
     page.off('response', trackRefresh);
     console.log('  PASS normal reload restores the session from a valid refresh cookie');
+    const recoveryContext = await browser.newContext();
+    try {
+      const recoveryPage = await recoveryContext.newPage();
+      await recoveryPage.goto(base, { waitUntil: 'domcontentloaded' });
+      await recoveryPage.locator('#lf').waitFor();
+      await recoveryPage.locator('#login-username').fill('owner');
+      await recoveryPage.locator('#login-password').fill('owner123');
+      await recoveryPage.locator('#lf button[type="submit"]').click();
+      await recoveryPage.locator('#logout').waitFor({ timeout: 10000 });
+      const recoveryLogoutRoute = '**/api/auth/logout';
+      await recoveryContext.route(recoveryLogoutRoute, (route) => route.abort());
+      await recoveryPage.locator('#logout').click();
+      await recoveryPage.locator('#pending-logout-status').waitFor({ timeout: 10000 });
+      await recoveryPage.waitForFunction(() => document.querySelector('#pending-logout-status')?.textContent.includes('confirm nahin hua'));
+      await recoveryContext.unroute(recoveryLogoutRoute);
+      await recoveryPage.locator('#login-username').fill('typed-recovery-user');
+      await recoveryPage.locator('#login-password').fill('typed-recovery-password');
+      await recoveryPage.locator('#login-password').evaluate((input) => { input.focus(); input.setSelectionRange(4, 9); });
+      await recoveryPage.evaluate(() => { window.__loginFormBeforeRecovery = document.querySelector('#lf'); });
+      const recoveredLogout = recoveryPage.waitForResponse((response) =>
+        response.url().includes('/api/auth/logout') && response.status() === 200, { timeout: 10000 });
+      await recoveryPage.evaluate(() => window.dispatchEvent(new Event('online')));
+      await recoveredLogout;
+      await recoveryPage.waitForFunction(() => !document.querySelector('#pending-logout-status'));
+      const recoveryState = await recoveryPage.evaluate(() => ({
+        username: document.querySelector('#login-username')?.value,
+        password: document.querySelector('#login-password')?.value,
+        focusedId: document.activeElement?.id,
+        selectionStart: document.querySelector('#login-password')?.selectionStart,
+        selectionEnd: document.querySelector('#login-password')?.selectionEnd,
+        formPreserved: window.__loginFormBeforeRecovery === document.querySelector('#lf'),
+      }));
+      if (recoveryState.username !== 'typed-recovery-user' || recoveryState.password !== 'typed-recovery-password'
+        || recoveryState.focusedId !== 'login-password' || recoveryState.selectionStart !== 4 || recoveryState.selectionEnd !== 9
+        || !recoveryState.formPreserved || await recoveryPage.locator('#logout').count()) {
+        throw new Error(`Pending logout online retry changed the active login form: ${JSON.stringify(recoveryState)}`);
+      }
+      console.log('  PASS pending logout online retry preserves login values, focus, selection and form node');
+    } finally {
+      await recoveryContext.close();
+    }
     const logoutAuditUserId = await page.evaluate(async () => {
       const user = await (await fetch('/api/me', {
         headers: { Authorization: `Bearer ${sessionStorage.getItem('ecmsToken')}` },
@@ -569,8 +610,25 @@ async function saveScreenshot(page, name) {
       if (response.url().includes('/api/auth/refresh')) onlineAuthEvents.push(`refresh:${response.status()}`);
     };
     page.on('response', trackLogoutAndRefresh);
+    await page.locator('#login-username').fill('offline-recovery-user');
+    await page.locator('#login-password').fill('offline-recovery-password');
+    await page.locator('#login-password').evaluate((input) => { input.focus(); input.setSelectionRange(6, 10); });
+    await page.evaluate(() => { window.__loginFormBeforeOnlineRecovery = document.querySelector('#lf'); });
     await context.setOffline(false);
     await page.waitForFunction(async () => !(await window.ecmsOffline.getPendingLogout()), null, { timeout: 10000 });
+    const onlineRecoveryState = await page.evaluate(() => ({
+      username: document.querySelector('#login-username')?.value,
+      password: document.querySelector('#login-password')?.value,
+      focusedId: document.activeElement?.id,
+      selectionStart: document.querySelector('#login-password')?.selectionStart,
+      selectionEnd: document.querySelector('#login-password')?.selectionEnd,
+      formPreserved: window.__loginFormBeforeOnlineRecovery === document.querySelector('#lf'),
+    }));
+    if (onlineRecoveryState.username !== 'offline-recovery-user' || onlineRecoveryState.password !== 'offline-recovery-password'
+      || onlineRecoveryState.focusedId !== 'login-password' || onlineRecoveryState.selectionStart !== 6 || onlineRecoveryState.selectionEnd !== 10
+      || !onlineRecoveryState.formPreserved) {
+      throw new Error(`Browser online event changed the active login form: ${JSON.stringify(onlineRecoveryState)}`);
+    }
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('#lf').waitFor({ timeout: 10000 });
     await page.waitForFunction(async () => !(await window.ecmsOffline.getPendingLogout()), null, { timeout: 10000 });
