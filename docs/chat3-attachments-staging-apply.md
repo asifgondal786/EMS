@@ -27,7 +27,7 @@ If staging confirms that no attachment metadata or quota data needs to be retain
 2. Confirm both tables, their foreign keys/check constraints, and both attachment indexes exist.
 3. Confirm RLS is enabled on both tables and the public Data API has no newly granted access or policies.
 4. With the scanner endpoint absent/unreachable, confirm an upload is rejected/quarantined and every download remains unavailable; do not enable uploads until the internal scanner is ready.
-5. Confirm existing chat voice-note playback and task-proof retrieval still work, and that no legacy media path or file was changed.
+5. Confirm existing chat voice-note playback and task-proof retrieval still work, no legacy media path or file was changed, and newly created attachment files on the target host are mode `0640` under a non-public media directory. Do not use Windows file-mode reporting as proof of the target host's permissions.
 
 ## Configuration and backup decisions
 
