@@ -5,6 +5,7 @@ const { idempotent } = require('../idempotency');
 const { auth, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { emitDept, emitOrg } = require('../realtime');
 const { createTask } = require('./tasks');
+const { isMissingAttachmentTable, notReadyError, tablesReady } = require('../chat-attachment-readiness');
 
 const r = asyncRouter();
 const KINDS = ['discussion', 'task', 'query', 'notice', 'status', 'suggestion'];
@@ -29,7 +30,22 @@ const canManageChannel = (user, ch) => ch.department_id
   ? canManageDept(user, ch.department_id)
   : ['owner', 'head'].includes(user.role);
 
-const hydrate = async (m) => ({ ...m, acks: m.kind === 'notice' ? (await db.prepare('SELECT COUNT(*) n FROM notice_acks WHERE message_id=?').get(m.id)).n : undefined });
+async function messageAttachments(messageId) {
+  try {
+    return await db.prepare(`SELECT id,kind,mime,size,original_name
+      FROM chat_attachments WHERE message_id=? AND scan_status='clean' AND deleted_at IS NULL
+      ORDER BY created_at,id`).all(messageId);
+  } catch (error) {
+    if (isMissingAttachmentTable(error)) return [];
+    throw error;
+  }
+}
+
+const hydrate = async (m, attachmentTablesReady = true) => ({
+  ...m,
+  acks: m.kind === 'notice' ? (await db.prepare('SELECT COUNT(*) n FROM notice_acks WHERE message_id=?').get(m.id)).n : undefined,
+  attachments: attachmentTablesReady ? await messageAttachments(m.id) : [],
+});
 
 const selectMsg = `SELECT m.*, u.full_name AS user_name, u.role AS user_role,
     t.status AS task_status, t.progress AS task_progress, t.title AS task_title,
@@ -47,6 +63,48 @@ function messagePayloadMatches(message, body) {
     && (message.task_priority || 'normal') === (body.priority || 'normal');
 }
 
+function attachmentIds(body) {
+  const ids = body.attachment_ids === undefined ? [] : body.attachment_ids;
+  if (!Array.isArray(ids) || ids.length > 1 || ids.some((id) => typeof id !== 'string' || !CLIENT_ID_RE.test(id))) {
+    throw Object.assign(new Error('Choose at most one valid uploaded attachment'), { status: 400 });
+  }
+  return ids;
+}
+
+async function messageAttachmentsMatch(messageId, ids, attachmentTablesReady = true) {
+  if (!attachmentTablesReady) {
+    if (!ids.length) return true;
+    throw notReadyError();
+  }
+  try {
+    const existing = (await db.prepare(`SELECT id FROM chat_attachments
+      WHERE message_id=? AND deleted_at IS NULL ORDER BY id`).all(messageId)).map((item) => item.id);
+    return existing.length === ids.length && existing.every((id, index) => id === ids[index]);
+  } catch (error) {
+    if (isMissingAttachmentTable(error) && ids.length === 0) return true;
+    if (isMissingAttachmentTable(error)) throw notReadyError();
+    throw error;
+  }
+}
+
+async function linkAttachments(messageId, channelId, userId, ids) {
+  if (!ids.length) return;
+  for (const id of ids) {
+    let linked;
+    try {
+      linked = await db.prepare(`UPDATE chat_attachments SET message_id=?
+        WHERE id=? AND channel_id=? AND uploader_id=? AND scan_status='clean'
+          AND deleted_at IS NULL AND message_id IS NULL`).run(messageId, id, channelId, userId);
+    } catch (error) {
+      if (isMissingAttachmentTable(error)) throw notReadyError();
+      throw error;
+    }
+    if (linked.changes !== 1) {
+      throw Object.assign(new Error('Attachment is unavailable or does not belong to this chat board'), { status: 400 });
+    }
+  }
+}
+
 function clientCreatedAt(value) {
   if (value === undefined || value === null || value === '') return null;
   const time = Date.parse(value);
@@ -54,6 +112,7 @@ function clientCreatedAt(value) {
 }
 
 async function validateKnownClientMessage(req, res, next) {
+  req.chatAttachmentTablesReady = await tablesReady(db);
   const body = req.body || {};
   if (body.client_id === undefined || body.client_id === null || body.client_id === '') return next();
   if (typeof body.client_id !== 'string' || !CLIENT_ID_RE.test(body.client_id)) {
@@ -61,6 +120,16 @@ async function validateKnownClientMessage(req, res, next) {
   }
   const timestamp = clientCreatedAt(body.client_created_at);
   if (timestamp === false) return res.status(400).json({ error: 'client_created_at must be a valid timestamp' });
+  let attachments;
+  try {
+    attachments = attachmentIds(body);
+  } catch (error) {
+    return res.status(error.status || 400).json({ error: error.message });
+  }
+  if (!req.chatAttachmentTablesReady && attachments.length) {
+    const error = notReadyError();
+    return res.status(error.status).json({ error: error.message });
+  }
 
   const channel = await db.prepare('SELECT * FROM channels WHERE id=?').get(req.params.id);
   if (!canSeeChannel(req.user, channel)) return res.status(403).json({ error: 'No access' });
@@ -75,11 +144,15 @@ async function validateKnownClientMessage(req, res, next) {
   const existing = await db.prepare(`${selectMsg} WHERE m.channel_id=? AND m.user_id=? AND m.client_id=?`)
     .get(channel.id, req.user.id, body.client_id);
   if (!existing) return next();
-  if (!messagePayloadMatches(existing, body)) return res.status(409).json({ error: 'client_id was already used for different message content' });
+  const attachmentTablesReady = req.chatAttachmentTablesReady !== false;
+  if (!messagePayloadMatches(existing, body)
+    || !(await messageAttachmentsMatch(existing.id, attachments, attachmentTablesReady))) {
+    return res.status(409).json({ error: 'client_id was already used for different message content' });
+  }
 
   // Let the idempotency middleware replay and record keyed requests as usual.
   if (req.get('Idempotency-Key')) return next();
-  return res.status(200).json(await hydrate(existing));
+  return res.status(200).json(await hydrate(existing, attachmentTablesReady));
 }
 
 r.get('/channels', auth, async (req, res) => res.json(await visibleChannels(req.user)));
@@ -122,7 +195,14 @@ async function createMessage(req, res) {
   const b = req.body || {};
   const kind = KINDS.includes(b.kind) ? b.kind : 'discussion';
   const body = String(b.body || '').trim();
-  if (!body) return res.status(400).json({ error: 'Message is empty' });
+  let attachments;
+  try {
+    attachments = attachmentIds(b);
+  } catch (error) {
+    return res.status(error.status || 400).json({ error: error.message });
+  }
+  if (!body && !attachments.length) return res.status(400).json({ error: 'Message is empty' });
+  if (kind === 'task' && !body) return res.status(400).json({ error: 'Task title is required' });
   if (body.length > 4000) return res.status(400).json({ error: 'Message must be 4,000 characters or fewer' });
   const deptId = ch.department_id || req.user.department_id;
   const isMgr = canManageChannel(req.user, ch);
@@ -131,6 +211,11 @@ async function createMessage(req, res) {
   const clientId = b.client_id || null;
   const createdAt = clientCreatedAt(b.client_created_at);
   if (createdAt === false) return res.status(400).json({ error: 'client_created_at must be a valid timestamp' });
+  const attachmentTablesReady = req.chatAttachmentTablesReady !== false;
+  if (!attachmentTablesReady && attachments.length) {
+    const error = notReadyError();
+    return res.status(error.status).json({ error: error.message });
+  }
   if (clientId) {
     if (typeof clientId !== 'string' || !CLIENT_ID_RE.test(clientId)) return res.status(400).json({ error: 'client_id must be a UUID' });
     const result = await db.transaction(async () => {
@@ -141,12 +226,13 @@ async function createMessage(req, res) {
       if (!info.changes) {
         const duplicate = await db.prepare(`${selectMsg} WHERE m.channel_id=? AND m.user_id=? AND m.client_id=?`)
           .get(ch.id, req.user.id, clientId);
-        if (!duplicate || !messagePayloadMatches(duplicate, b)) {
+        if (!duplicate || !messagePayloadMatches(duplicate, b)
+          || !(await messageAttachmentsMatch(duplicate.id, attachments, attachmentTablesReady))) {
           return { status: 409, body: { error: 'client_id was already used for different message content' } };
         }
-        return { status: 200, body: await hydrate(duplicate), message: null };
+        return { status: 200, body: await hydrate(duplicate, attachmentTablesReady), message: null };
       }
-
+      await linkAttachments(info.lastInsertRowid, ch.id, req.user.id, attachments);
       let taskId = null;
       if (kind === 'task') {
         try {
@@ -161,7 +247,7 @@ async function createMessage(req, res) {
           throw error;
         }
       }
-      const message = await hydrate(await db.prepare(`${selectMsg} WHERE m.id=?`).get(info.lastInsertRowid));
+      const message = await hydrate(await db.prepare(`${selectMsg} WHERE m.id=?`).get(info.lastInsertRowid), attachmentTablesReady);
       return { status: 201, body: message, message };
     })();
     if (result.message) {
@@ -171,17 +257,20 @@ async function createMessage(req, res) {
     return res.status(result.status).json(result.body);
   }
 
-  let taskId = null;
-  if (kind === 'task') {
-    try {
-      const t = await createTask(req.user, { title: body, department_id: deptId, assignee_id: b.assignee_id, due_at: b.due_at, priority: b.priority }, { relax: true });
-      taskId = t.id;
-    } catch (e) { return res.status(e.status || 500).json({ error: e.message }); }
-  }
-  const info = await db.prepare('INSERT INTO messages (channel_id,user_id,kind,body,task_id,reply_to,created_at) VALUES (?,?,?,?,?,?,?)')
-    .run(ch.id, req.user.id, kind, body, taskId, b.reply_to || null, now());
-  if (taskId) await db.prepare('UPDATE tasks SET source_message_id=? WHERE id=?').run(info.lastInsertRowid, taskId);
-  const msg = await hydrate(await db.prepare(`${selectMsg} WHERE m.id=?`).get(info.lastInsertRowid));
+  const msg = await db.transaction(async () => {
+    let taskId = null;
+    if (kind === 'task') {
+      const task = await createTask(req.user, {
+        title: body, department_id: deptId, assignee_id: b.assignee_id, due_at: b.due_at, priority: b.priority,
+      }, { relax: true });
+      taskId = task.id;
+    }
+    const info = await db.prepare('INSERT INTO messages (channel_id,user_id,kind,body,task_id,reply_to,created_at) VALUES (?,?,?,?,?,?,?)')
+      .run(ch.id, req.user.id, kind, body, taskId, b.reply_to || null, now());
+    await linkAttachments(info.lastInsertRowid, ch.id, req.user.id, attachments);
+    if (taskId) await db.prepare('UPDATE tasks SET source_message_id=? WHERE id=?').run(info.lastInsertRowid, taskId);
+    return hydrate(await db.prepare(`${selectMsg} WHERE m.id=?`).get(info.lastInsertRowid), attachmentTablesReady);
+  })();
   if (ch.department_id) emitDept(ch.department_id, 'message:new', msg); else emitOrg('message:new', msg);
   res.status(201).json(msg);
 }

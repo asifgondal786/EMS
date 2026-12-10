@@ -39,6 +39,7 @@ function run(command, args, options = {}) {
     maxBuffer: 8 * 1024 * 1024,
     timeout: options.timeout || 120000,
     stdio: options.silent ? 'ignore' : 'pipe',
+    env: options.env,
     windowsHide: true,
   });
   if (options.output !== false) {
@@ -114,7 +115,11 @@ async function stopCluster(pgCtl, dataDir) {
     env.DB_FILE = '';
     env.DATABASE_URL = `postgresql://postgres@127.0.0.1:${port}/postgres`;
     env.ECMS_PG_SMOKE_LOCAL = '1';
-    const suite = run(process.execPath, [path.join(__dirname, 'test-supabase-isolation.js')], { output: false, allowFailure: true });
+    const suite = run(process.execPath, [path.join(__dirname, 'test-supabase-isolation.js')], {
+      output: false,
+      allowFailure: true,
+      env,
+    });
     if (suite.stdout) process.stdout.write(suite.stdout);
     if (suite.stderr) process.stderr.write(suite.stderr);
     if (suite.status !== 0) throw new Error(`PostgreSQL smoke suite failed with status ${suite.status}`);

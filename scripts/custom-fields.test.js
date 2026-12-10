@@ -43,7 +43,10 @@ function testFileBackedMigrationBackup() {
     }
     assert.equal(db.prepare('SELECT data FROM records WHERE id=1').get().data, '{"legacy":"preserved"}');
     assert(db.pragma('table_info(field_defs)').some((column) => column.name === 'formula'));
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 10);
+    assert(db.pragma('table_info(chat_attachments)').some((column) => column.name === 'scan_status'));
+    assert(db.pragma('table_info(chat_attachment_quotas)').some((column) => column.name === 'bytes_used'));
+    runMigrations(db, file);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 11);
   } finally {
     db.close();
     fs.rmSync(directory, { recursive: true, force: true });

@@ -37,6 +37,7 @@ app.use(helmet({
   },
 }));
 // Photo proof gets a route-specific parser limit before the standard small JSON limit.
+app.use('/api', require('./routes/chat-attachments'));
 app.use('/api/tasks/:id/proof', express.json({ limit: '3mb' }), require('./routes/task-proof'));
 app.use('/api/channels/:id/voice-notes', express.json({ limit: '3mb' }), require('./routes/voice-notes'));
 app.use('/api/clerical/documents/:id/pdf', express.json({ limit: '4.2mb' }));
@@ -83,6 +84,9 @@ app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request body is too large' });
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Request body must be valid JSON' });
+  if (err.code === 'CHAT_ATTACHMENTS_NOT_READY') {
+    return res.status(503).json({ error: 'Chat attachments are not ready yet.' });
+  }
   const status = Number(err.status || err.statusCode);
   if (status >= 400 && status < 500) return res.status(status).json({ error: err.message || 'Request failed' });
   console.error('Unhandled server error', { name: err.name || 'Error', path: req.path });
