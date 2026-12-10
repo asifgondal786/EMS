@@ -499,9 +499,7 @@ function loginScreen(forceRender = false) {
       <div class="pin-pad">${'1234567890'.split('').map((n) => `<button class="btn sec" type="button" data-pin="${n}">${n}</button>`).join('')}<button class="btn sec" type="button" data-pin="clear">⌫</button></div>
       <button class="btn green big grow" type="submit">🪪 ${t('login')}</button></form>
     ${state.pendingLogout ? `<div class="card" role="status"><p id="pending-logout-status">${t('logoutPendingNotice')}</p></div>` : ''}
-    <div class="row end" style="margin-top:14px"><button class="btn sec" type="button" id="lang">${state.lang === 'en' ? 'اردو' : 'English'}</button></div>
-    <div class="demo"><b>Demo logins</b> (password <code>ecms123</code>, owner <code>owner123</code>):<br>
-    owner · tech.head · tech.sup · tech.elec · adm.sup · adm.garden · ssr.head · ssr.op1 · sec.head · acc.head</div></div></div>`;
+    <div class="row end" style="margin-top:14px"><button class="btn sec" type="button" id="lang">${state.lang === 'en' ? 'اردو' : 'English'}</button></div></div></div>`;
   const passwordForm = $('#lf'); const kioskForm = $('#kiosk-login');
   const setMode = (kiosk) => { passwordForm.hidden = kiosk; kioskForm.hidden = !kiosk; $('#password-tab').classList.toggle('active', !kiosk); $('#kiosk-tab').classList.toggle('active', kiosk); (kiosk ? $('#kiosk-user') : passwordForm.elements.u).focus(); };
   $('#password-tab').onclick = () => setMode(false); $('#kiosk-tab').onclick = () => setMode(true);

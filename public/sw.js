@@ -1,6 +1,6 @@
 /* Cache the public shell only. Authenticated API responses are never cached. */
 'use strict';
-const CACHE = 'ecms-shell-v13';
+const CACHE = 'ecms-shell-v14';
 const SHELL = [
   '/', '/index.html', '/style.css', '/app.js', '/offline-store.js',
   '/field-conditions.js', '/route-generation.js', '/manifest.json',

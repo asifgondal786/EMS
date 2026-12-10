@@ -174,8 +174,65 @@ async function saveScreenshot(page, name) {
     });
     const page = await context.newPage();
     const base = `http://127.0.0.1:${server.address().port}`;
+    const cspConsoleErrors = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error' && /content security policy|violates the following/i.test(message.text())) {
+        cspConsoleErrors.push(message.text());
+      }
+    });
     await page.goto(base);
     await auditPage(page, 'login');
+    if (await page.locator('.demo').count() || (await page.locator('body').innerText()).includes('Demo logins')) {
+      throw new Error('Production login screen still contains demo login hints');
+    }
+
+    const loginCheckContext = await browser.newContext({ viewport: { width: 380, height: 844 } });
+    try {
+      await loginCheckContext.addInitScript(() => {
+        const key = 'ecmsCspViolations';
+        const violations = JSON.parse(sessionStorage.getItem(key) || '[]');
+        document.addEventListener('securitypolicyviolation', (event) => {
+          violations.push(event.violatedDirective);
+          sessionStorage.setItem(key, JSON.stringify(violations));
+        });
+      });
+      const loginCheckPage = await loginCheckContext.newPage();
+      loginCheckPage.on('console', (message) => {
+        if (message.type() === 'error' && /content security policy|violates the following/i.test(message.text())) {
+          cspConsoleErrors.push(message.text());
+        }
+      });
+      await loginCheckPage.goto(base);
+      if (await loginCheckPage.locator('.demo').count()
+        || (await loginCheckPage.locator('body').innerText()).includes('Demo logins')) {
+        throw new Error('Fresh login screen still contains demo login hints');
+      }
+      const horizontalOverflow = await loginCheckPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+      if (horizontalOverflow) throw new Error('Login screen overflows horizontally at 380px');
+      await loginCheckPage.locator('#login-username').fill('owner');
+      await loginCheckPage.locator('#login-password').fill('owner123');
+      await loginCheckPage.locator('#lf button[type="submit"]').click();
+      await loginCheckPage.locator('#logout').waitFor({ timeout: 10000 });
+      await loginCheckPage.locator('#menu').click();
+      await loginCheckPage.locator('#logout').click();
+      await loginCheckPage.locator('#lf').waitFor({ timeout: 10000 });
+      await loginCheckPage.reload({ waitUntil: 'domcontentloaded' });
+      await loginCheckPage.locator('#lf').waitFor({ timeout: 10000 });
+      if (await loginCheckPage.locator('#logout').count()
+        || await loginCheckPage.locator('.demo').count()
+        || (await loginCheckPage.locator('body').innerText()).includes('Demo logins')) {
+        throw new Error('Logout/reload did not return to a clean login screen');
+      }
+      const cspViolations = await loginCheckPage.evaluate(() =>
+        JSON.parse(sessionStorage.getItem('ecmsCspViolations') || '[]'));
+      if (cspViolations.length || cspConsoleErrors.length) {
+        throw new Error(`CSP violations detected: ${cspViolations.length + cspConsoleErrors.length}`);
+      }
+      console.log('  PASS clean login, normal login/logout/reload, 380px layout, and zero CSP violations');
+    } finally {
+      await loginCheckContext.close();
+    }
+
     await page.locator('#login-username').fill('owner');
     await page.locator('#login-password').fill('owner123');
     await page.locator('#lf button[type="submit"]').click();
