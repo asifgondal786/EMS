@@ -6,17 +6,24 @@ This note is an operator procedure. The migration has not been applied to stagin
 
 - File: `supabase/migrations/20261209120000_chat_attachments.sql`
 - Adds `chat_attachments` metadata, `chat_attachment_quotas` accounting, two lookup indexes, and enables RLS on both tables. It does not alter messages or move legacy voice/task-proof media.
-- Apply once using the existing Supabase migration process after reviewing the deployment backup and change window.
+
+## Apply sequence
+
+1. Schedule a staging maintenance window and pause application writes/uploads.
+2. Take a staging database snapshot and verify its completion and restore point. Back up the current private-media directory as a separate snapshot; the database snapshot does not contain media. Keep both backups outside the application host if that is the approved staging backup practice.
+3. Record the current migration marker and confirm the exact migration filename below has not already been applied.
+4. Apply only `20261209120000_chat_attachments.sql` with the established staging migration process; do not edit previously applied migrations.
+5. Run the five checks below before resuming uploads or considering the migration ready.
 
 ## Rollback / restore
 
-The migration has no automatic down migration. Prefer restoring the pre-migration database snapshot and its paired media snapshot if rollback is required. Stop attachment uploads first and preserve both snapshots.
+The migration has no automatic down migration. Prefer restoring the pre-migration database snapshot if rollback is required. Stop attachment uploads first and preserve both database and paired media snapshots; they represent one recovery point.
 
-If staging confirms that no attachment metadata or quota data needs to be retained, a reviewed manual rollback may drop `public.chat_attachments` first and then `public.chat_attachment_quotas`. Do not remove the media directory as part of this database rollback; verify and preserve it separately.
+If staging confirms that no attachment metadata or quota data needs to be retained, a reviewed manual rollback may run `DROP TABLE public.chat_attachments;` followed by `DROP TABLE public.chat_attachment_quotas;` in a transaction. Then remove the migration marker for this exact filename. Do not remove the media directory as part of this database rollback; verify and preserve it separately. If either table contains data that must be retained, restore the pre-migration database snapshot instead of dropping the tables.
 
 ## Five post-apply checks
 
-1. Confirm the migration marker is present once and reapplying the migration completes without error.
+1. Confirm the migration marker is present once and reapplying the migration completes without error (all DDL is guarded for repeat application).
 2. Confirm both tables, their foreign keys/check constraints, and both attachment indexes exist.
 3. Confirm RLS is enabled on both tables and the public Data API has no newly granted access or policies.
 4. With the scanner endpoint absent/unreachable, confirm an upload is rejected/quarantined and every download remains unavailable; do not enable uploads until the internal scanner is ready.

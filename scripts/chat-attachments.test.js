@@ -52,6 +52,13 @@ async function run({ base, tokens, api, db, proofId, voiceId }) {
     assert.equal(traversal.status, 201);
     assert(!/[\\/]/.test(traversal.data.original_name), 'original filename is sanitized to a display name');
     assert.equal(traversal.data.scan_status, 'clean');
+    const auditEvents = await db.prepare(`SELECT action,entity_id,detail FROM audit_log
+      WHERE entity='chat_attachment' AND action IN ('chat_attachment_upload','chat_attachment_scan')
+      ORDER BY id`).all();
+    const attachmentEvents = auditEvents.filter((event) => JSON.parse(event.detail).attachment_id === traversal.data.id);
+    assert.deepEqual(attachmentEvents.map((event) => event.action), ['chat_attachment_upload', 'chat_attachment_scan']);
+    assert(attachmentEvents.every((event) => event.entity_id === null),
+      'UUID attachment IDs stay in audit detail because audit_log.entity_id is BIGINT');
     assert.equal((await api('GET', `/api/attachments/${traversal.data.id}`, null, 'tech.elec')).status, 404,
       'unlinked attachments cannot be downloaded');
 
@@ -87,43 +94,78 @@ async function run({ base, tokens, api, db, proofId, voiceId }) {
     assert.equal(auditor.headers.get('cache-control'), 'private, no-store');
     assert.equal(Buffer.from(await auditor.arrayBuffer()).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
 
-    const attachmentRow = db.prepare('SELECT storage_key,size FROM chat_attachments WHERE id=?').get(traversal.data.id);
-    const quotaBeforeDelete = db.prepare('SELECT bytes_used FROM chat_attachment_quotas WHERE user_id=?').get(
-      db.prepare('SELECT uploader_id FROM chat_attachments WHERE id=?').get(traversal.data.id).uploader_id,
-    ).bytes_used;
+    const attachmentRow = await db.prepare('SELECT storage_key,size FROM chat_attachments WHERE id=?').get(traversal.data.id);
+    const attachmentUploader = await db.prepare('SELECT uploader_id FROM chat_attachments WHERE id=?').get(traversal.data.id);
+    const quotaBeforeDelete = (await db.prepare('SELECT bytes_used FROM chat_attachment_quotas WHERE user_id=?')
+      .get(attachmentUploader.uploader_id)).bytes_used;
     assert.equal((await api('DELETE', `/api/attachments/${traversal.data.id}`, null, 'ssr.op1')).status, 403);
     assert.equal((await api('DELETE', `/api/attachments/${traversal.data.id}`, null, 'tech.elec')).status, 200);
-    const quotaAfterDelete = db.prepare('SELECT bytes_used FROM chat_attachment_quotas WHERE user_id=?').get(
-      db.prepare('SELECT uploader_id FROM chat_attachments WHERE id=?').get(traversal.data.id).uploader_id,
-    ).bytes_used;
-    assert.equal(quotaBeforeDelete - quotaAfterDelete, attachmentRow.size, 'soft delete releases the exact accounted bytes');
+    const quotaAfterDelete = (await db.prepare('SELECT bytes_used FROM chat_attachment_quotas WHERE user_id=?')
+      .get(attachmentUploader.uploader_id)).bytes_used;
+    assert.equal(quotaBeforeDelete - quotaAfterDelete, attachmentRow.size,
+      `soft delete releases the exact accounted bytes: ${JSON.stringify({ quotaBeforeDelete, quotaAfterDelete, attachmentRow })}`);
+    const deleteAudit = await db.prepare(`SELECT entity_id,detail FROM audit_log
+      WHERE entity='chat_attachment' AND action='chat_attachment_delete' ORDER BY id DESC LIMIT 1`).get();
+    assert.equal(deleteAudit.entity_id, null);
+    assert.equal(JSON.parse(deleteAudit.detail).attachment_id, traversal.data.id);
     assert.equal(fs.existsSync(storage.storagePath(attachmentRow.storage_key)), false);
     assert.equal((await api('GET', `/api/attachments/${traversal.data.id}`, null, 'tech.elec')).status, 404);
 
     scan = 'infected';
     const infected = await upload('infected.png');
     assert.equal(infected.status, 422);
-    assert.equal(db.prepare('SELECT scan_status FROM chat_attachments WHERE id=?').get(infected.data.attachment_id).scan_status, 'infected');
+    assert.equal((await db.prepare('SELECT scan_status FROM chat_attachments WHERE id=?').get(infected.data.attachment_id)).scan_status, 'infected');
     assert.equal((await api('GET', `/api/attachments/${infected.data.attachment_id}`, null, 'tech.elec')).status, 404);
     assert.equal((await api('DELETE', `/api/attachments/${infected.data.attachment_id}`, null, 'tech.elec')).status, 200);
 
     scan = 'unavailable';
     const unavailable = await upload('scanner-down.png');
     assert.equal(unavailable.status, 503);
-    assert.equal(db.prepare('SELECT scan_status FROM chat_attachments WHERE id=?').get(unavailable.data.attachment_id).scan_status, 'error');
+    assert.equal((await db.prepare('SELECT scan_status FROM chat_attachments WHERE id=?').get(unavailable.data.attachment_id)).scan_status, 'error');
     assert.equal((await api('GET', `/api/attachments/${unavailable.data.attachment_id}`, null, 'tech.elec')).status, 404);
     console.log('  PASS unavailable scanner quarantines and hides attachment');
     assert.equal((await api('DELETE', `/api/attachments/${unavailable.data.attachment_id}`, null, 'tech.elec')).status, 200);
     console.log('  PASS quarantined attachment removal');
 
-    const quotaUser = db.prepare('SELECT id FROM users WHERE username=?').get('tech.elec').id;
-    db.prepare(`INSERT INTO chat_attachment_quotas(user_id,bytes_used) VALUES (?,?)
-      ON CONFLICT(user_id) DO UPDATE SET bytes_used=excluded.bytes_used`).run(quotaUser, 100 * MiB);
+    const configuredScannerHost = process.env.CHAT_ATTACHMENT_SCANNER_HOST;
+    delete process.env.CHAT_ATTACHMENT_SCANNER_HOST;
+    scanner.setScannerForTests(null);
+    try {
+      const noScanner = await upload('scanner-not-configured.png');
+      assert.equal(noScanner.status, 503, 'missing scanner configuration fails closed');
+      assert.equal((await db.prepare('SELECT scan_status FROM chat_attachments WHERE id=?').get(noScanner.data.attachment_id)).scan_status, 'error');
+      assert.equal((await api('GET', `/api/attachments/${noScanner.data.attachment_id}`, null, 'tech.elec')).status, 404);
+      assert.equal((await api('DELETE', `/api/attachments/${noScanner.data.attachment_id}`, null, 'tech.elec')).status, 200);
+      console.log('  PASS default missing scanner configuration rejects and never serves');
+    } finally {
+      if (configuredScannerHost !== undefined) process.env.CHAT_ATTACHMENT_SCANNER_HOST = configuredScannerHost;
+    }
+
+    scanner.setScannerForTests(async () => ({ status: scan }));
+    scan = 'clean';
+    const quotaUser = (await db.prepare('SELECT id FROM users WHERE username=?').get('tech.elec')).id;
+    const configuredQuota = Number(process.env.CHAT_ATTACHMENT_USER_QUOTA_BYTES || 100 * MiB);
+    assert(png.length <= configuredQuota && png.length * 2 > configuredQuota,
+      'race fixture allows one image but not two');
+    scan = 'clean';
+    const simultaneous = await Promise.all([
+      upload('race-one.png'),
+      upload('race-two.png'),
+    ]);
+    assert.deepEqual(simultaneous.map((result) => result.status).sort(), [201, 413],
+      'concurrent uploads cannot both consume the same remaining quota');
+    const simultaneousUsage = (await db.prepare('SELECT bytes_used FROM chat_attachment_quotas WHERE user_id=?').get(quotaUser)).bytes_used;
+    assert(simultaneousUsage <= configuredQuota, 'atomic quota reservation never exceeds the configured limit');
+    const acceptedRace = simultaneous.find((result) => result.status === 201);
+    assert.equal((await api('DELETE', `/api/attachments/${acceptedRace.data.id}`, null, 'tech.elec')).status, 200);
+
+    await db.prepare(`INSERT INTO chat_attachment_quotas(user_id,bytes_used) VALUES (?,?)
+      ON CONFLICT(user_id) DO UPDATE SET bytes_used=excluded.bytes_used`).run(quotaUser, configuredQuota);
     const quotaRejected = await upload('quota.png');
     assert.equal(quotaRejected.status, 413, 'per-user quota is checked before accepting another file');
-    const actualBytes = db.prepare(`SELECT COALESCE(SUM(size),0) AS bytes FROM chat_attachments
-      WHERE uploader_id=? AND deleted_at IS NULL`).get(quotaUser).bytes;
-    db.prepare('UPDATE chat_attachment_quotas SET bytes_used=? WHERE user_id=?').run(actualBytes, quotaUser);
+    const actualBytes = (await db.prepare(`SELECT COALESCE(SUM(size),0) AS bytes FROM chat_attachments
+      WHERE uploader_id=? AND deleted_at IS NULL`).get(quotaUser)).bytes;
+    await db.prepare('UPDATE chat_attachment_quotas SET bytes_used=? WHERE user_id=?').run(actualBytes, quotaUser);
 
     const originalFreeSpace = storage.freeSpace;
     storage.freeSpace = async () => ({ availableBytes: 0, totalBytes: 100 });
@@ -135,9 +177,10 @@ async function run({ base, tokens, api, db, proofId, voiceId }) {
     }
 
     const originalWriteStream = storage.writeStream;
-    const rowCountBefore = db.prepare('SELECT COUNT(*) AS count FROM chat_attachments').get().count;
-    storage.writeStream = async (input) => {
+    const rowCountBefore = (await db.prepare('SELECT COUNT(*) AS count FROM chat_attachments').get()).count;
+    storage.writeStream = async (input, output) => {
       input.resume();
+      await fs.promises.writeFile(output, 'partial upload', { flag: 'wx', mode: 0o640 });
       throw new Error('simulated atomic write failure');
     };
     try {
@@ -149,8 +192,10 @@ async function run({ base, tokens, api, db, proofId, voiceId }) {
         throw error;
       }
       assert.equal(failedWrite.status, 500);
-      assert.equal(db.prepare('SELECT COUNT(*) AS count FROM chat_attachments').get().count, rowCountBefore,
+      assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM chat_attachments').get()).count, rowCountBefore,
         'failed storage write creates no metadata row');
+      assert.equal(fs.existsSync(storage.createTemporaryFile('00000000-0000-4000-8000-000000000000').path), false,
+        'failed storage write removes the partial temporary file');
     } finally {
       storage.writeStream = originalWriteStream;
     }

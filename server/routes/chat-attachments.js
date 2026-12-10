@@ -189,8 +189,8 @@ async function saveMetadata({ id, channel, user, upload, storageKey }) {
       VALUES (?,NULL,?,?,?,?,?,?,?,?,?,NULL,?)`)
       .run(id, channel.id, user.id, storageKey, upload.type.kind, upload.type.mime, upload.size,
         upload.sha256, 'pending', now(), upload.filename);
-    await audit(user.id, 'chat_attachment_upload', 'chat_attachment', id, {
-      channel_id: channel.id, size: upload.size, scan_status: 'pending',
+    await audit(user.id, 'chat_attachment_upload', 'chat_attachment', null, {
+      attachment_id: id, channel_id: channel.id, size: upload.size, scan_status: 'pending',
     });
   })();
 }
@@ -200,8 +200,8 @@ async function finishScan(id, storageKey, scanStatus, userId, channelId) {
     const updated = await db.prepare(`UPDATE chat_attachments SET storage_key=?,scan_status=?
       WHERE id=? AND scan_status='pending' AND deleted_at IS NULL`).run(storageKey, scanStatus, id);
     if (updated.changes !== 1) throw new Error('Attachment scan state changed unexpectedly');
-    await audit(userId, 'chat_attachment_scan', 'chat_attachment', id, {
-      channel_id: channelId, scan_status: scanStatus,
+    await audit(userId, 'chat_attachment_scan', 'chat_attachment', null, {
+      attachment_id: id, channel_id: channelId, scan_status: scanStatus,
     });
   })();
 }
@@ -345,7 +345,9 @@ r.delete('/attachments/:id', auth, async (req, res) => {
     const removed = await db.prepare(`UPDATE chat_attachments SET deleted_at=?
       WHERE id=? AND deleted_at IS NULL`).run(now(), attachment.id);
     if (removed.changes !== 1) throw new Error('Attachment was already deleted');
-    await audit(req.user.id, 'chat_attachment_delete', 'chat_attachment', attachment.id, { channel_id: attachment.channel_id });
+    await audit(req.user.id, 'chat_attachment_delete', 'chat_attachment', null, {
+      attachment_id: attachment.id, channel_id: attachment.channel_id,
+    });
   })();
   try {
     await storage.remove(attachment.storage_key);

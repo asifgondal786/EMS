@@ -41,6 +41,7 @@ const Database = require('better-sqlite3');
 const proofDir = path.join(os.tmpdir(), `ems-private-media-smoke-${process.pid}`);
 process.env.PRIVATE_MEDIA_DIR = proofDir;
 process.env.CHAT_ATTACHMENT_MIN_FREE_PERCENT = '0';
+process.env.CHAT_ATTACHMENT_USER_QUOTA_BYTES = '128';
 const { io } = require('socket.io-client');
 
 let base; const tokens = {};

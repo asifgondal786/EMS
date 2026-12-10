@@ -4,8 +4,6 @@
 
 Add private, auditable file attachments to chat without turning the existing voice-note or task-proof routes into a general-purpose file server. Files must be validated, stored outside the database, authorized again on every download, and included in a tested backup/restore plan.
 
-This is a design only. No endpoint, schema, scanner, or storage code is changed here.
-
 **CHAT-3 Phase 1 status:** implemented locally; staging application is pending. No remote database has been accessed.
 
 ## 2. Verified current implementation
@@ -113,7 +111,7 @@ The current SQLite backup profile is not a media backup. The PostgreSQL `pg_dump
 8. **Who may upload/download?** Recommendation: inherit chat channel visibility for chat files and keep task-proof assignee/department-manager policy. Confirm whether auditors may read voice/files; current voice reads allow channel readers while task proof denies auditors.
 9. **Legacy media migration?** Recommendation: leave existing UUID-based voice notes and task-proof events readable; use new metadata for new attachments, then plan a separately tested backfill if a unified media table is needed.
 
-## 10. Decisions (Asif, 2026-12-09)
+## 9. Decisions (Asif, 2026-12-09)
 
 These decisions supersede conflicting recommendations above for CHAT-3 Phase 1:
 
@@ -128,18 +126,18 @@ These decisions supersede conflicting recommendations above for CHAT-3 Phase 1:
 9. **Access:** Upload permission matches chat-send permission; auditors remain read-only. Downloads recheck the user's channel visibility every time. No public/static media serving.
 10. **Legacy media:** Existing voice-note and task-proof files stay in place and keep their current routes. New metadata applies only to new chat attachments.
 
-## 11. Phase 1 implementation boundary
+## 10. Phase 1 implementation boundary
 
 Phase 1 includes additive SQLite/Postgres metadata and quota tables, private streamed upload/download/delete endpoints, signature and size checks, ClamAV-compatible fail-closed scanning and quarantine state, channel authorization, and the online-only chat image control. It does not include scheduled retention, automatic cleanup, a running ClamAV daemon, off-host backup execution, or offline attachment queuing. The SQLite and Postgres schemas are additive; existing voice and task-proof rows/files are not backfilled or moved.
 
-## 9. Risks and weak points
+## 11. Risks and weak points
 
 - Current files are outside both database backup systems. A database restore alone can point at absent files; a media restore alone can leave orphans.
-- No virus scanner, retention job, orphan reconciliation, quota, free-disk alert, or media backup is currently present.
+- The application has a fail-closed ClamAV-compatible scanner adapter and per-user quota/disk-floor enforcement, but no scanner daemon, scanner health monitor, retention job, orphan reconciliation, free-disk alert, or media backup is installed.
 - MIME/signature checks detect common format mismatch but do not prove a file is safe or structurally valid. PDF and media parsers remain attack surfaces.
 - Base64 JSON raises memory and wire size; concurrent uploads can create memory/CPU pressure before the 2 MiB decoded limit is checked.
 - IndexedDB can be evicted or cleared and its quota varies. Offline voice notes can be lost with browser storage; large general files should not be queued without bounded storage and explicit warnings.
-- Quarantine can fill disk if scanning stalls. Fail-closed behavior must be paired with backlog alerts and a cleanup/retry policy.
+- Quarantine can fill disk if scanning stalls. Fail-closed behavior must be paired with backlog alerts and an operator cleanup/retry policy.
 - A compromised authorized account can upload harmful but valid files. Server-side authorization does not make file content trustworthy.
 - File deletion and backups do not guarantee physical erasure on SSDs, snapshots, or off-host backup versions. Retention and backup expiry must be aligned.
 - Raising file limits without reverse-proxy, streaming, scanner-concurrency, and disk-quota limits can turn uploads into a denial-of-service vector.
