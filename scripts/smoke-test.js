@@ -6,8 +6,10 @@ const path = require('path');
 for (const key of Object.keys(process.env)) {
   if (key.startsWith('SUPABASE_')) process.env[key] = '';
   if (key.startsWith('ASTERISK_AMI_')) process.env[key] = '';
+  if (key.startsWith('TRACCAR_')) process.env[key] = '';
 }
 process.env.SSR_CAMERA_HEALTH_WORKER_ENABLED = '';
+process.env.TRACCAR_SYNC_WORKER_ENABLED = '';
 const privateDocumentDir = fs.mkdtempSync(path.join(os.tmpdir(), `ems-private-documents-smoke-${process.pid}-`));
 process.env.PRIVATE_DOCUMENT_DIR = privateDocumentDir;
 console.log('  Smoke-test safety: SUPABASE_* variables cleared; private documents isolated in a temp directory.');
@@ -1138,16 +1140,101 @@ const ok = (name) => console.log('  PASS', name);
 
     // Phase E: Vehicular (fleet registry, expiry/service alerts, GPS + geofence, trail, trip -> auto service task, maintenance)
     const expSoon = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
-    r = await api('POST', '/api/vehicles', { reg_no: 'LEA-7700', vehicle_type: 'Bus', capacity: 45, current_km: 4800, service_interval_km: 5000, fitness_expiry: expSoon }, 'veh.head');
+    r = await api('POST', '/api/vehicles', {
+      reg_no: 'LEA-7700', vehicle_type: 'Bus', capacity: 45, current_km: 4800,
+      service_interval_km: 5000, fitness_expiry: expSoon, traccar_device_id: 'phase-e-loopback-device',
+    }, 'veh.head');
     assert.equal(r.status, 201); const vehId = r.data.id;
     assert.equal((await api('GET', '/api/vehicles/alerts', null, 'tech.elec')).status, 403);
     assert((await api('GET', '/api/vehicles/alerts', null, 'driver1')).data.alerts.some((a) => a.reg_no === 'LEA-7700' && a.kind === 'document'));
+    assert.equal((await api('POST', '/api/vehicles/traccar-sync', {}, 'veh.head')).status, 400);
+    assert.equal((await api('POST', '/api/vehicles/traccar-sync', {}, 'auditor')).status, 403);
+
+    const traccarToken = `loopback-test-${process.pid}`;
+    let traccarRequests = 0;
+    const mockTraccarServer = http.createServer((req, res) => {
+      traccarRequests++;
+      if (req.headers.authorization !== `Bearer ${traccarToken}`) {
+        res.writeHead(401).end();
+        return;
+      }
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/api/devices') {
+        res.end(JSON.stringify([{ id: 42, uniqueId: 'phase-e-loopback-device' }]));
+      } else if (req.url === '/api/positions') {
+        res.end(JSON.stringify([{ deviceId: 42, latitude: 31.52, longitude: 74.35, speed: 10 }]));
+      } else {
+        res.writeHead(404).end();
+      }
+    });
+    await new Promise((resolve) => mockTraccarServer.listen(0, '127.0.0.1', resolve));
+    const traccarPort = mockTraccarServer.address().port;
+    process.env.TRACCAR_URL = `http://127.0.0.1:${traccarPort}`;
+    process.env.TRACCAR_TOKEN = traccarToken;
+    const traccarWorkerTest = require('../server/traccar-sync-worker');
+    try {
+      const vehicleList = await api('GET', '/api/vehicles', null, 'veh.head');
+      assert.equal(vehicleList.status, 200);
+      assert.equal(vehicleList.data.traccar_configured, true);
+      assert.equal(vehicleList.data.traccar_worker_enabled, false);
+      assert.equal(JSON.stringify(vehicleList.data).includes(traccarToken), false);
+      assert.equal((await api('POST', '/api/vehicles/traccar-sync', {}, 'auditor')).status, 403);
+      assert.equal(traccarRequests, 0, 'Auditor request reached the fake Traccar API.');
+      r = await api('POST', '/api/vehicles/traccar-sync', {}, 'veh.head');
+      assert.equal(r.status, 200, r.data.error);
+      assert.equal(r.data.synced, 1);
+      assert.equal(traccarRequests, 2);
+      const trackedPosition = await db.prepare("SELECT * FROM vehicle_positions WHERE vehicle_id=? AND source='traccar' ORDER BY id DESC LIMIT 1").get(vehId);
+      assert.equal(trackedPosition.lat, 31.52);
+      assert.equal(trackedPosition.speed_kph, 18.52);
+      assert.equal(JSON.stringify(r.data).includes(traccarToken), false);
+      const { intervalFromEnv, isWorkerEnabled, startWorker, tickOnce } = traccarWorkerTest;
+      assert.equal(isWorkerEnabled({}), false);
+      assert.equal(intervalFromEnv({}), 300000);
+      assert.throws(() => intervalFromEnv({ TRACCAR_SYNC_WORKER_INTERVAL_MS: 'invalid' }), /must be between/);
+      let workerTicks = 0;
+      let workerClosed = false;
+      const worker = startWorker({
+        env: { TRACCAR_SYNC_WORKER_ENABLED: '1', TRACCAR_SYNC_WORKER_INTERVAL_MS: '1000' },
+        tick: async () => { workerTicks++; return { synced: 1 }; },
+        logger: { log() {}, error() {} },
+        closeDb: () => { workerClosed = true; },
+      });
+      assert.equal(workerTicks, 1);
+      await worker.stop();
+      assert.equal(workerTicks, 1);
+      assert.equal(workerClosed, true);
+      const tickResult = await tickOnce();
+      assert.equal(tickResult.synced, 1);
+      const workerPosition = await db.prepare("SELECT recorded_by FROM vehicle_positions WHERE vehicle_id=? AND source='traccar' ORDER BY id DESC LIMIT 1").get(vehId);
+      assert.equal(workerPosition.recorded_by, null);
+      const syncAudit = await db.prepare("SELECT user_id FROM audit_log WHERE action='traccar_sync' ORDER BY id DESC LIMIT 1").get();
+      assert.equal(syncAudit.user_id, null);
+    } finally {
+      await new Promise((resolve) => mockTraccarServer.close(resolve));
+    }
+    process.env.TRACCAR_URL = `http://127.0.0.1:${traccarPort}`;
+    process.env.TRACCAR_TOKEN = traccarToken;
+    try {
+      r = await api('POST', '/api/vehicles/traccar-sync', {}, 'veh.head');
+      assert.equal(r.status, 503);
+      assert.equal(r.data.error, 'Traccar service is unavailable');
+      assert.equal(JSON.stringify(r.data).includes(traccarToken), false);
+      await assert.rejects(traccarWorkerTest.tickOnce(), { code: 'unavailable' });
+    } finally {
+      delete process.env.TRACCAR_URL;
+      delete process.env.TRACCAR_TOKEN;
+      delete process.env.TRACCAR_SYNC_WORKER_INTERVAL_MS;
+    }
+    ok('Traccar env-only setup, auditor denial, loopback manual/worker ticks, and safe unconfigured/unreachable handling');
+
     await api('POST', '/api/vehicles/geofences', { name: 'Campus Gate', center_lat: 31.5204, center_lng: 74.3587, radius_m: 500 }, 'veh.head');
     r = await api('POST', `/api/vehicles/${vehId}/position`, { lat: 31.5205, lng: 74.3588, speed_kph: 20 }, 'driver1');
     assert.equal(r.status, 201); assert.equal(r.data.geofence_breaches.length, 0);
     r = await api('POST', `/api/vehicles/${vehId}/position`, { lat: 31.5800, lng: 74.4000, speed_kph: 60 }, 'driver1');
     assert.equal(r.status, 201); assert.equal(r.data.geofence_breaches.length, 1);
-    assert.equal((await api('GET', `/api/vehicles/${vehId}/trail`, null, 'driver1')).data.points.length, 2);
+    const vehicleTrail = (await api('GET', `/api/vehicles/${vehId}/trail`, null, 'driver1')).data.points;
+    assert.equal(vehicleTrail.filter((point) => point.source === 'app').length, 2);
     const trip = { vehicle_id: vehId, route_name: 'Morning Loop', start_km: 4800, end_km: 9900 };
     assert.equal((await api('POST', '/api/vehicles/trips', { ...trip, started_at: 'not-a-date' }, 'driver1')).status, 400);
     assert.equal((await api('POST', '/api/vehicles/trips', { ...trip, fuel_cost: 'not-a-number' }, 'driver1')).status, 400);

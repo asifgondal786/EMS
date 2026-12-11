@@ -2,6 +2,7 @@ const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept } = require('../auth');
 const { emitDept } = require('../realtime');
+const { recordPosition, syncTraccarVehicles, TraccarSyncError } = require('../vehicular-service');
 
 const r = asyncRouter();
 const conflict = (error) => error.code === '23505' || String(error.code || '').startsWith('SQLITE_CONSTRAINT');
@@ -16,15 +17,6 @@ const parseDateTime = (value) => {
   const parsed = new Date(value);
   return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
 };
-
-function haversineMeters(lat1, lng1, lat2, lng2) {
-  const R = 6371000;
-  const toRad = (deg) => (deg * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
-}
 
 function docStatus(dateStr) {
   if (!dateStr) return null;
@@ -65,7 +57,12 @@ r.get('/vehicles', auth, async (req, res) => {
       service_due: v.next_service_km !== null && Number(v.current_km) >= Number(v.next_service_km),
     };
   }));
-  res.json({ department_id: veh.id, traccar_configured: Boolean(process.env.TRACCAR_URL), rows: enriched });
+  res.json({
+    department_id: veh.id,
+    traccar_configured: Boolean(process.env.TRACCAR_URL),
+    traccar_worker_enabled: process.env.TRACCAR_SYNC_WORKER_ENABLED === '1',
+    rows: enriched,
+  });
 });
 
 r.get('/vehicles/alerts', auth, async (req, res) => {
@@ -114,26 +111,6 @@ r.post('/vehicles', auth, async (req, res) => {
 });
 
 // ---------------- GPS Positions, Trails & Geofences ----------------
-async function recordPosition(vehId, vehicle, lat, lng, speedKph, source, actorId) {
-  const ts = now();
-  const info = await db.prepare(`INSERT INTO vehicle_positions
-    (department_id,vehicle_id,lat,lng,speed_kph,source,recorded_at,recorded_by)
-    VALUES (?,?,?,?,?,?,?,?)`).run(vehId, vehicle.id, lat, lng, speedKph, source, ts, actorId || null);
-  const fences = await db.prepare('SELECT * FROM vehicle_geofences WHERE department_id=? AND active=1').all(vehId);
-  const breaches = [];
-  for (const f of fences) {
-    const dist = haversineMeters(lat, lng, Number(f.center_lat), Number(f.center_lng));
-    if (dist > Number(f.radius_m)) {
-      breaches.push({ geofence_id: f.id, geofence_name: f.name, distance_m: dist, radius_m: f.radius_m });
-    }
-  }
-  if (breaches.length) {
-    await audit(actorId, 'vehicle_geofence_breach', 'vehicle', vehicle.id, { reg_no: vehicle.reg_no, breaches });
-    emitDept(vehId, 'vehicle:geofence', { vehicle_id: vehicle.id, reg_no: vehicle.reg_no, breaches });
-  }
-  return { id: info.lastInsertRowid, vehicle_id: vehicle.id, lat, lng, speed_kph: speedKph, source, recorded_at: ts, geofence_breaches: breaches };
-}
-
 r.post('/vehicles/:id/position', auth, async (req, res) => {
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
   const veh = await activeVehDept();
@@ -168,28 +145,17 @@ r.post('/vehicles/traccar-sync', auth, async (req, res) => {
   const veh = await activeVehDept();
   if (!veh) return res.status(404).json({ error: 'Vehicular department is not active' });
   if (!canManageDept(req.user, veh.id)) return res.status(403).json({ error: 'Only Vehicular supervisors, head or owner can sync Traccar' });
-  const baseUrl = String(process.env.TRACCAR_URL || '').replace(/\/+$/, '');
-  if (!baseUrl) return res.status(400).json({ error: 'TRACCAR_URL is not configured in environment' });
-  const headers = process.env.TRACCAR_TOKEN ? { Authorization: `Bearer ${process.env.TRACCAR_TOKEN}` } : {};
-  const [devRes, posRes] = await Promise.all([
-    fetch(`${baseUrl}/api/devices`, { headers, signal: AbortSignal.timeout(5000) }),
-    fetch(`${baseUrl}/api/positions`, { headers, signal: AbortSignal.timeout(5000) }),
-  ]);
-  if (!devRes.ok || !posRes.ok) return res.status(502).json({ error: 'Traccar API request failed' });
-  const [devices, positions] = await Promise.all([devRes.json(), posRes.json()]);
-  const devByUnique = new Map(devices.map((d) => [String(d.uniqueId || d.id), d.id]));
-  const posByDev = new Map(positions.map((p) => [p.deviceId, p]));
-  const tracked = await db.prepare('SELECT * FROM vehicles WHERE department_id=? AND active=1 AND traccar_device_id IS NOT NULL').all(veh.id);
-  let synced = 0;
-  for (const v of tracked) {
-    const devId = devByUnique.get(String(v.traccar_device_id)) || Number(v.traccar_device_id);
-    const pos = posByDev.get(devId);
-    if (!pos || !Number.isFinite(Number(pos.latitude)) || !Number.isFinite(Number(pos.longitude))) continue;
-    await recordPosition(veh.id, v, Number(pos.latitude), Number(pos.longitude), Number(pos.speed || 0) * 1.852, 'traccar', req.user.id);
-    synced++;
+  try {
+    const result = await syncTraccarVehicles({ departmentId: veh.id, actorId: req.user.id });
+    res.json({ synced: result.synced });
+  } catch (error) {
+    if (!(error instanceof TraccarSyncError)) throw error;
+    if (error.code === 'not_configured') return res.status(400).json({ error: 'TRACCAR_URL is not configured in environment' });
+    if (error.code === 'invalid_config') return res.status(400).json({ error: error.message });
+    if (error.code === 'unavailable') return res.status(503).json({ error: error.message });
+    if (error.code === 'department_inactive') return res.status(404).json({ error: 'Vehicular department is not active' });
+    return res.status(502).json({ error: error.message });
   }
-  emitDept(veh.id, 'vehicle:update', { department_id: veh.id });
-  res.json({ synced });
 });
 
 r.get('/vehicles/geofences', auth, async (req, res) => {
