@@ -920,7 +920,25 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('POST', `/api/patrol/alerts/${patrolAlert.id}/resolve`, { note: 'Reviewed with the patrol officer' }, 'sec.guard1')).status, 403);
     assert.equal((await api('POST', `/api/patrol/alerts/${patrolAlert.id}/resolve`, { note: 'Reviewed with the patrol officer' }, 'sec.head')).status, 200);
     assert.equal((await api('GET', `/api/patrol?dept=${security.id}`, null, 'sec.head')).data.alerts[0].status, 'resolved');
-    ok('Security patrol setup, ordered scans, skipped checkpoint alert, round completion and resolution permissions');
+    const patrolAuditor = await db.prepare("SELECT id,department_id FROM users WHERE username='auditor' AND role='auditor'").get();
+    await db.prepare('UPDATE users SET department_id=? WHERE id=?').run(security.id, patrolAuditor.id);
+    const auditorRound = await db.prepare(`INSERT INTO patrol_rounds
+      (department_id,user_id,status,started_at,created_at)
+      VALUES (?,?,'in_progress',?,?)`).run(security.id, patrolAuditor.id, new Date().toISOString(), new Date().toISOString());
+    for (let attempt = 0; attempt < 2; attempt++) {
+      r = await api('POST', `/api/patrol/rounds/${auditorRound.lastInsertRowid}/cancel`, { reason: 'Read-only permission check' }, 'auditor');
+      assert.equal(r.status, 403);
+      assert.equal(r.data.error, 'Auditors have read-only access');
+    }
+    assert.equal((await db.prepare('SELECT status FROM patrol_rounds WHERE id=?').get(auditorRound.lastInsertRowid)).status, 'in_progress');
+    await db.prepare('UPDATE users SET department_id=? WHERE id=?').run(patrolAuditor.department_id, patrolAuditor.id);
+    r = await api('POST', '/api/patrol/rounds', { department_id: security.id }, 'sec.guard1');
+    assert.equal(r.status, 201);
+    assert.equal((await api('POST', `/api/patrol/rounds/${r.data.id}/cancel`, { reason: 'Officer ending own test round' }, 'sec.guard1')).status, 200);
+    r = await api('POST', '/api/patrol/rounds', { department_id: security.id }, 'sec.guard1');
+    assert.equal(r.status, 201);
+    assert.equal((await api('POST', `/api/patrol/rounds/${r.data.id}/cancel`, { reason: 'Supervisor ending test round' }, 'sec.head')).status, 200);
+    ok('Security patrol setup, auditor read-only cancellation, owner/supervisor cancellation, and round lifecycle');
 
     // Shift handover, Incident -> Auto-task, Panic broadcast, Gate log, Equipment register
     r = await api('POST', '/api/security/handovers', { department_id: security.id, summary: 'All gates locked, 1 contractor inside', keys_equipment: 'Gate 1 keys, Radio #3', incoming_user_id: guards.find((u) => u.username === 'sec.head').id }, 'sec.guard1');
