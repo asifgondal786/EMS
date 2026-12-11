@@ -44,6 +44,7 @@ function seedCredentials(username) {
 
 const owner = seedCredentials('owner');
 const departmentHead = seedCredentials('tech.head');
+const ssrHead = seedCredentials('ssr.head');
 const auditor = seedCredentials('auditor');
 
 function redact(value) {
@@ -341,8 +342,32 @@ async function main() {
       await createTask.waitFor({ state: 'visible' });
       assert.equal(await createTask.isEnabled(), true, `Department head cannot create tasks from ${label}.`);
     }
+    await headPage.locator('#logout').click();
+    await headPage.locator('#lf').waitFor({ state: 'visible' });
+    await headPage.getByLabel('Username').fill(ssrHead.username);
+    await headPage.getByLabel('Password').fill(ssrHead.password);
+    await headPage.getByRole('button', { name: 'Log in', exact: true }).click();
+    await headPage.locator('#side a[href="#/wall"]').waitFor({ state: 'visible' });
+    const amiUiErrors = [];
+    let expectedAmiUnavailable = false;
+    headPage.on('console', (message) => {
+      if (message.type() !== 'error') return;
+      if (expectedAmiUnavailable && /server responded with a status of 503 \(Service Unavailable\)/i.test(message.text())) return;
+      amiUiErrors.push(redact(message.text()));
+    });
+    headPage.on('pageerror', (error) => amiUiErrors.push(redact(error.message)));
+    headPage.on('crash', () => amiUiErrors.push('page crashed'));
+    await headPage.locator('#side a[href="#/wall"]').click();
+    await headPage.waitForFunction(() => window.location.hash === '#/wall');
+    expectedAmiUnavailable = true;
+    const amiUnavailableResponse = headPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/ssr/exchange/live-status');
+    await headPage.getByRole('button', { name: /PBX Live Status/ }).click();
+    assert.equal((await amiUnavailableResponse).status(), 503, 'Unconfigured AMI did not return the expected unavailable status.');
+    await headPage.getByText('Asterisk AMI is not configured').waitFor({ state: 'visible' });
+    assert.equal(amiUiErrors.length, 0, `PBX Live Status had browser errors: ${amiUiErrors.join('; ')}`);
     await headPage.close();
-    console.log('PASS department head can create tasks from My Day and Tasks');
+    console.log('PASS department head task creation and SSR head unavailable PBX status UI');
 
     activeScreen = 'owner logout';
     const logoutStart = issuesFor(activeScreen).length;
