@@ -127,7 +127,10 @@ function stopTimer(t) {
   return t.timer_started_at ? t.spent_seconds + secondsSince(t.timer_started_at) : t.spent_seconds;
 }
 
-r.post('/tasks/:id/action', auth, idempotent(async (req, res) => {
+r.post('/tasks/:id/action', auth, (req, res, next) => {
+  if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
+  next();
+}, idempotent(async (req, res) => {
   const t = await db.prepare('SELECT * FROM tasks WHERE id=?').get(req.params.id);
   if (!t) return res.status(404).json({ error: 'Not found' });
   const u = req.user;
