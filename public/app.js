@@ -2408,6 +2408,7 @@ views.fleet = async (root) => {
 
     if (tab === 'map') {
       bodyHtml = `${alerts.length ? `<div class="alert" style="margin-bottom:12px">⚠ ${alerts.length} vehicle alert(s): ${alerts.map((a) => a.kind === 'service' ? `${esc(a.reg_no)} service due (${a.current_km}/${a.next_service_km} km)` : `${esc(a.reg_no)} ${esc(a.doc)} ${esc(a.severity)} (${esc(a.date)})`).join(' · ')}</div>` : ''}
+        <div class="muted small" data-testid="traccar-sync-status">Traccar: ${vehRes.traccar_configured ? 'configured' : 'not configured (set TRACCAR_URL and optional TRACCAR_TOKEN in the server environment)'} · Scheduled worker: ${vehRes.traccar_worker_enabled ? 'enabled; separate worker process required' : 'disabled'}</div>
         <div class="row" style="margin-bottom:10px">${canManage && vehRes.traccar_configured ? '<button class="btn sec sm" id="sync-traccar">📡 Sync Traccar</button>' : ''}
           ${vehicles.length ? `<label style="margin:0">Trail vehicle:</label><select id="trail-veh" class="inline">${vehicles.map((v) => `<option value="${v.id}" ${v.id === selectedVehicleId ? 'selected' : ''}>${esc(v.reg_no)}</option>`).join('')}</select>` : ''}</div>
         ${renderSvgMap(vehicles, fences, trail)}

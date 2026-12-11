@@ -45,6 +45,7 @@ function seedCredentials(username) {
 const owner = seedCredentials('owner');
 const departmentHead = seedCredentials('tech.head');
 const ssrHead = seedCredentials('ssr.head');
+const vehicularHead = seedCredentials('veh.head');
 const auditor = seedCredentials('auditor');
 
 function redact(value) {
@@ -69,6 +70,10 @@ function serverEnvironment() {
     SUPABASE_URL: '',
     SUPABASE_SERVICE_ROLE_KEY: '',
     SUPABASE_ANON_KEY: '',
+    TRACCAR_URL: '',
+    TRACCAR_TOKEN: '',
+    TRACCAR_SYNC_WORKER_ENABLED: '',
+    TRACCAR_SYNC_WORKER_INTERVAL_MS: '',
     JWT_SECRET: crypto.randomBytes(32).toString('hex'),
     PORT: port,
     PRIVATE_MEDIA_DIR: privateMediaDir,
@@ -366,8 +371,23 @@ async function main() {
     assert.equal((await amiUnavailableResponse).status(), 503, 'Unconfigured AMI did not return the expected unavailable status.');
     await headPage.getByText('Asterisk AMI is not configured').waitFor({ state: 'visible' });
     assert.equal(amiUiErrors.length, 0, `PBX Live Status had browser errors: ${amiUiErrors.join('; ')}`);
+    await headPage.locator('#logout').click();
+    await headPage.locator('#lf').waitFor({ state: 'visible' });
+    await headPage.getByLabel('Username').fill(vehicularHead.username);
+    await headPage.getByLabel('Password').fill(vehicularHead.password);
+    await headPage.getByRole('button', { name: 'Log in', exact: true }).click();
+    await headPage.locator('#side a[href="#/fleet"]').waitFor({ state: 'visible' });
+    const fleetUiErrors = [];
+    headPage.on('console', (message) => { if (message.type() === 'error') fleetUiErrors.push(redact(message.text())); });
+    headPage.on('pageerror', (error) => fleetUiErrors.push(redact(error.message)));
+    headPage.on('crash', () => fleetUiErrors.push('page crashed'));
+    await headPage.locator('#side a[href="#/fleet"]').click();
+    await headPage.waitForFunction(() => window.location.hash === '#/fleet');
+    await headPage.getByTestId('traccar-sync-status').getByText(/not configured/).waitFor({ state: 'visible' });
+    assert.equal(await headPage.locator('#sync-traccar').count(), 0, 'Traccar sync button is visible without server configuration.');
+    assert.equal(fleetUiErrors.length, 0, `Fleet Traccar status had browser errors: ${fleetUiErrors.join('; ')}`);
     await headPage.close();
-    console.log('PASS department head task creation and SSR head unavailable PBX status UI');
+    console.log('PASS department-head task creation, unavailable PBX state, and unconfigured Fleet sync status');
 
     activeScreen = 'owner logout';
     const logoutStart = issuesFor(activeScreen).length;

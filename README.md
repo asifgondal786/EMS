@@ -196,7 +196,7 @@ The root `index.js` exports the Express app for Vercel. Use a separate staging S
 | SSR: camera wall (snapshot / MJPEG / HLS), manual and optional separate-worker HTTP health checks + offline fault tasks, camera register, searchable extension directory, call log, PBX CDR CSV import & daily call stats, read-only Asterisk/FreePBX AMI channel status, faults | Done locally; scheduled checks need a persistent worker host and AMI needs operator configuration |
 | Technical: 20-second cross-department fault tickets (QR asset scan, SLA timers/escalation, live status, 1–5 requester rating with low-rating auto-reopen), preventive maintenance schedules | Done |
 | Supply & Store: item master, cross-dept indent → approval → issue, GRN & running stock ledger, low-stock reorder alerts, physical stock-take variance approval | Done |
-| Vehicular & Fleet: vehicle registry, document expiry & km service alerts, driver phone GPS; manually invoked, environment-configured Traccar sync, trail replay, geofence alerts, trips & fuel, maintenance | Partial: no Traccar admin setup or scheduled polling |
+| Vehicular & Fleet: vehicle registry, document expiry & km service alerts, driver phone GPS; manual and optional separate-worker Traccar sync, trail replay, geofence alerts, trips & fuel, maintenance | Done in code; Traccar env setup and persistent worker hosting are operator tasks |
 | Security: visitors with host approval, gate pass and gate check-in/out | Done |
 | Security: ordered QR patrol checkpoints, missed-checkpoint alerts and supervisor resolution | Done |
 | Security: shift handover (acknowledged), incidents (auto-task), panic broadcast, vehicle/material gate log, keys & equipment register | Done |
@@ -204,7 +204,7 @@ The root `index.js` exports the Express app for Vercel. Use a separate staging S
 
 ## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
 
-Biometric attendance hardware integration; Traccar admin configuration and scheduled polling (sync is manually invoked and environment-configured); Word-like / Excel-like editors (OnlyOffice / Univer integration), WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests. Secure file/photo uploads for custom fields are not enabled. Phase F1 intentionally uses browser-generated PDFs rather than rich document editing; Vercel deployments need server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before enabling private PDF storage. SSR camera polling is an optional separate worker and does not run on Vercel; Asterisk/FreePBX live status needs server-side AMI environment configuration and a reachable PBX.
+Biometric attendance hardware integration; Word-like / Excel-like editors (OnlyOffice / Univer integration), WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests. Secure file/photo uploads for custom fields are not enabled. Phase F1 intentionally uses browser-generated PDFs rather than rich document editing; Vercel deployments need server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before enabling private PDF storage. SSR camera polling and scheduled Traccar sync are optional separate workers and do not run on Vercel; Asterisk/FreePBX live status needs server-side AMI environment configuration and a reachable PBX. Traccar settings use server-only `TRACCAR_URL` and optional `TRACCAR_TOKEN`; set `TRACCAR_SYNC_WORKER_ENABLED=1` only in the separate worker environment to enable polling (default off).
 
 ## Structure
 
