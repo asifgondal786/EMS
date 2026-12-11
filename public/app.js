@@ -1064,11 +1064,12 @@ function wireQuick(root, reload) {
 }
 
 views.my = async (root) => {
+  const canCreateTask = state.user.role !== 'auditor';
   async function load() {
     const list = await api('GET', '/tasks?assignee=me&open=1');
-    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('my')}</h2><button class="btn" id="nt">+ ${t('newTask')}</button></div>
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('my')}</h2>${canCreateTask ? `<button class="btn" id="nt">+ ${t('newTask')}</button>` : ''}</div>
       <div class="grid cols" id="mine">${list.map((x) => taskCard(x, true)).join('') || '<div class="card">🎉 No open tasks. Enjoy!</div>'}</div>`;
-    $('#nt').onclick = () => newTaskModal(load, true);
+    if (canCreateTask) $('#nt').onclick = () => newTaskModal(load, true);
     wireQuick($('#mine'), load);
   }
   state.onEvent = (ev) => { if (ev === 'task:update') guard(load)(); };
@@ -1076,6 +1077,7 @@ views.my = async (root) => {
 };
 
 views.tasks = async (root) => {
+  const canCreateTask = state.user.role !== 'auditor';
   const cols = ['not_started', 'in_progress', 'paused', 'blocked', 'review', 'done'];
   let list = []; let f = { assignee: '', priority: '' };
   async function load() { list = await api('GET', `/tasks?dept=${state.deptId}`); draw(); }
@@ -1084,11 +1086,11 @@ views.tasks = async (root) => {
     root.innerHTML = `<div class="row" style="margin-bottom:12px">
       <select id="fa" class="inline"><option value="">All employees</option>${state.users.map((u) => `<option value="${u.id}" ${String(u.id) === f.assignee ? 'selected' : ''}>${esc(u.full_name)}</option>`).join('')}</select>
       <select id="fp" class="inline"><option value="">Any priority</option>${['urgent', 'high', 'normal', 'low'].map((p) => `<option ${p === f.priority ? 'selected' : ''}>${p}</option>`).join('')}</select>
-      <span class="grow"></span><button class="btn" id="nt">+ ${t('newTask')}</button></div>
+      <span class="grow"></span>${canCreateTask ? `<button class="btn" id="nt">+ ${t('newTask')}</button>` : ''}</div>
       <div class="board">${cols.map((c) => { const items = shown.filter((x) => x.status === c); return `<div class="col"><h4><span>${STATUS[c]}</span><span>${items.length}</span></h4>${items.map((x) => taskCard(x)).join('')}</div>`; }).join('')}</div>`;
     $('#fa').onchange = (e) => { f.assignee = e.target.value; draw(); };
     $('#fp').onchange = (e) => { f.priority = e.target.value; draw(); };
-    $('#nt').onclick = () => newTaskModal(load, false);
+    if (canCreateTask) $('#nt').onclick = () => newTaskModal(load, false);
     wireQuick($('.board', root), load);
   }
   state.onEvent = (ev) => { if (ev === 'task:update') guard(load)(); };

@@ -28,14 +28,21 @@ function seedCredentials(username) {
   const escapedUsername = username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const callPattern = new RegExp(`^\\s*addUser\\(\\s*(['"])${escapedUsername}\\1\\s*,`);
   const call = seed.split(/\r?\n/).find((line) => callPattern.test(line));
-  if (!defaultPassword || !call) throw new Error('Could not read the required local demo account from server/seed.js.');
-  const explicitPassword = call.match(/,\s*(['"])([^'"]+)\1\s*\)\s*;?\s*$/);
+  const headAccount = username.match(/^([a-z0-9]+)\.head$/i);
+  const departments = seed.match(/const DEPARTMENTS = \[([\s\S]*?)^\];/m);
+  const headGenerator = seed.match(/for \(const \[code\] of DEPARTMENTS\) addUser\(code\.toLowerCase\(\) \+ (['"])([^'"]+)\1, `Head of \$\{code\}`, (['"])([^'"]+)\3, code\);/);
+  const generatedHead = headAccount && departments && headGenerator
+    && headGenerator[2] === '.head' && headGenerator[4] === 'head'
+    && new RegExp(`['"]${headAccount[1]}['"]`, 'i').test(departments[1]);
+  if (!defaultPassword || (!call && !generatedHead)) throw new Error('Could not read the required local demo account from server/seed.js.');
+  const explicitPassword = call && call.match(/,\s*(['"])([^'"]+)\1\s*\)\s*;?\s*$/);
   const password = explicitPassword ? explicitPassword[2] : defaultPassword[1];
   redactions.push(password);
   return { username, password };
 }
 
 const owner = seedCredentials('owner');
+const departmentHead = seedCredentials('tech.head');
 const auditor = seedCredentials('auditor');
 
 function redact(value) {
@@ -279,8 +286,31 @@ async function main() {
       await link.click();
       await waitForView(href);
       await checkScreen(`owner ${label}`, before);
+      if (href === '#/my' || href === '#/tasks') {
+        const createTask = page.getByRole('button', { name: /New task/i });
+        await createTask.waitFor({ state: 'visible' });
+        assert.equal(await createTask.isEnabled(), true, `Owner cannot create tasks from ${label}.`);
+      }
     }
     console.log(`PASS owner navigation and clean rendering for ${ownerRoutes.length} main screens`);
+
+    const headPage = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+    await headPage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await headPage.locator('#lf').waitFor({ state: 'visible' });
+    await headPage.getByLabel('Username').fill(departmentHead.username);
+    await headPage.getByLabel('Password').fill(departmentHead.password);
+    await headPage.getByRole('button', { name: 'Log in', exact: true }).click();
+    await headPage.locator('#side').waitFor({ state: 'visible' });
+    for (const [label, href] of [['My Day', '#/my'], ['Tasks', '#/tasks']]) {
+      await headPage.locator(`#side a[href="${href}"]`).click();
+      await headPage.waitForFunction((expected) => window.location.hash === expected, href);
+      await headPage.locator('#view > [data-route-generation] > *').first().waitFor({ state: 'visible' });
+      const createTask = headPage.getByRole('button', { name: /New task/i });
+      await createTask.waitFor({ state: 'visible' });
+      assert.equal(await createTask.isEnabled(), true, `Department head cannot create tasks from ${label}.`);
+    }
+    await headPage.close();
+    console.log('PASS department head can create tasks from My Day and Tasks');
 
     activeScreen = 'owner logout';
     const logoutStart = issuesFor(activeScreen).length;
@@ -321,26 +351,12 @@ async function main() {
     assert.match(await composer.innerText(), /Read-only \(auditor\)/, 'Auditor chat is not marked read-only.');
     assert.equal(await page.locator('#cf, [data-ack]').count(), 0, 'Auditor sees chat mutation controls.');
 
-    let exposedTaskCreateAffordance = false;
     for (const href of ['#/tasks', '#/my']) {
       await openRoute(`auditor ${href}`, href);
       const createTask = page.getByRole('button', { name: /New task/ });
-      if (await createTask.count()) {
-        await createTask.waitFor({ state: 'visible' });
-        if (await createTask.isEnabled()) {
-          exposedTaskCreateAffordance = true;
-          await createTask.click();
-          await page.locator('#ntf').waitFor({ state: 'visible' });
-          assert.equal(await page.getByRole('button', { name: 'Create task', exact: true }).isEnabled(), true,
-            'Auditor task creation form unexpectedly became disabled.');
-          await page.getByRole('button', { name: 'Close' }).click();
-        }
-      }
+      assert.equal(await createTask.count(), 0, `Auditor sees a task creation control on ${href}.`);
     }
-    if (exposedTaskCreateAffordance) {
-      console.log('OBSERVED UI ISSUE: auditor task-creation control is enabled on Tasks/My Day; no data was submitted.');
-    }
-    console.log('PASS auditor read-only controls on Attendance, Leave, Chat, and Setup');
+    console.log('PASS auditor sees no task creation controls; Attendance, Leave, Chat, and Setup remain read-only');
 
     activeScreen = 'pending logout retry';
     await context.setOffline(true);
