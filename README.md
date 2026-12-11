@@ -13,17 +13,22 @@ npm test             # end-to-end smoke tests (in-memory SQLite database)
 
 ## CI
 
-GitHub Actions runs on every pull request targeting `main` and every push to `main`. It uses Node.js 22, installs dependencies and a headless Chromium browser, then runs `npm test`, `npm run verify:migrations`, `npm run test:pg`, and `git diff --check`. The database checks create disposable local PostgreSQL instances; CI does not connect to Supabase or use deployment credentials.
+GitHub Actions runs on every pull request targeting `main` and every push to `main`. It uses Node.js 22, installs dependencies and a headless Chromium browser, then runs `npm test`, `npm run test:ui`, `npm run verify:migrations`, `npm run test:pg`, and `git diff --check`. The database checks create disposable local PostgreSQL instances; CI does not connect to Supabase or use deployment credentials.
 
 Run the same checks locally with:
 
 ```bash
 npm ci
 npm test
+npm run test:ui
 npm run verify:migrations
 npm run test:pg
 git diff --check
 ```
+
+### UI tests
+
+Run `npm run test:ui` locally after installing Playwright Chromium with `npx playwright install chromium`. It opens Chromium headed by default; set `ECMS_BROWSER_EXECUTABLE_PATH` to an explicit Chromium executable when needed. The test starts its own loopback server and disposable SQLite database, reads demo login details from `server/seed.js`, blocks `.env` reads, and removes its database and private test files when finished. CI runs the same suite headlessly using the Chromium it already installs.
 
 For local-only SQLite demo mode, set `DB_BACKEND=sqlite` before `npm start`; this seeds demo data. Supabase mode never creates demo accounts.
 

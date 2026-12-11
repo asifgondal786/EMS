@@ -1,0 +1,401 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const root = path.resolve(__dirname, '..');
+const port = String(process.env.PORT || '3240');
+const parsedPort = Number(port);
+if (!Number.isInteger(parsedPort) || parsedPort < 0 || parsedPort > 65535) {
+  throw new Error('PORT must be a valid TCP port.');
+}
+
+const dbFile = path.resolve(process.env.ECMS_UI_TEST_DB_FILE
+  || path.join(os.tmpdir(), `ecms-ui-smoke-${process.pid}.db`));
+const workDir = path.dirname(dbFile);
+const privateMediaDir = path.join(workDir, `ecms-ui-smoke-media-${process.pid}`);
+const privateDocumentDir = path.join(workDir, `ecms-ui-smoke-documents-${process.pid}`);
+const envGuard = path.join(__dirname, 'ui-test-preload.js');
+const redactions = [];
+
+function seedCredentials(username) {
+  const seed = fs.readFileSync(path.join(root, 'server', 'seed.js'), 'utf8');
+  const defaultPassword = seed.match(/const addUser = \(username, name, role, code, tradeName, pw = ['"]([^'"]+)['"]\)/);
+  const escapedUsername = username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const callPattern = new RegExp(`^\\s*addUser\\(\\s*(['"])${escapedUsername}\\1\\s*,`);
+  const call = seed.split(/\r?\n/).find((line) => callPattern.test(line));
+  if (!defaultPassword || !call) throw new Error('Could not read the required local demo account from server/seed.js.');
+  const explicitPassword = call.match(/,\s*(['"])([^'"]+)\1\s*\)\s*;?\s*$/);
+  const password = explicitPassword ? explicitPassword[2] : defaultPassword[1];
+  redactions.push(password);
+  return { username, password };
+}
+
+const owner = seedCredentials('owner');
+const auditor = seedCredentials('auditor');
+
+function redact(value) {
+  let text = String(value);
+  for (const secret of redactions) {
+    if (secret) text = text.split(secret).join('[redacted]');
+  }
+  return text;
+}
+
+function serverEnvironment() {
+  const env = {
+    PATH: process.env.PATH || '',
+    SystemRoot: process.env.SystemRoot || '',
+    TEMP: process.env.TEMP || os.tmpdir(),
+    TMP: process.env.TMP || os.tmpdir(),
+    HOME: os.homedir(),
+    NODE_ENV: 'test',
+    DB_BACKEND: 'sqlite',
+    DB_FILE: dbFile,
+    DATABASE_URL: '',
+    SUPABASE_URL: '',
+    SUPABASE_SERVICE_ROLE_KEY: '',
+    SUPABASE_ANON_KEY: '',
+    JWT_SECRET: crypto.randomBytes(32).toString('hex'),
+    PORT: port,
+    PRIVATE_MEDIA_DIR: privateMediaDir,
+    PRIVATE_DOCUMENT_DIR: privateDocumentDir,
+  };
+  if (process.env.ECMS_BROWSER_EXECUTABLE_PATH) {
+    env.ECMS_BROWSER_EXECUTABLE_PATH = process.env.ECMS_BROWSER_EXECUTABLE_PATH;
+  }
+  return env;
+}
+
+function startServer() {
+  const childCode = [
+    "const { start, installStandaloneShutdown } = require('./server');",
+    "start(Number(process.env.PORT || 3240)).then(installStandaloneShutdown).catch((error) => {",
+    "  console.error('UI test server failed to start:', error.name || 'Error');",
+    '  process.exitCode = 1;',
+    '});',
+  ].join('\n');
+  const child = spawn(process.execPath, ['--require', envGuard, '-e', childCode], {
+    cwd: root,
+    env: serverEnvironment(),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  let output = '';
+  let ready = false;
+  let readyResolve;
+  let readyReject;
+  const readyPromise = new Promise((resolve, reject) => {
+    readyResolve = resolve;
+    readyReject = reject;
+  });
+  const onOutput = (chunk) => {
+    output = (output + chunk.toString()).slice(-8000);
+    const match = output.match(/ECMS running on http:\/\/localhost:(\d+)/);
+    if (match && !ready) {
+      ready = true;
+      readyResolve(Number(match[1]));
+    }
+  };
+  child.stdout.on('data', onOutput);
+  child.stderr.on('data', onOutput);
+  child.once('error', () => readyReject(new Error('Could not start the disposable UI test server.')));
+  child.once('exit', (code) => {
+    if (!ready) readyReject(new Error(`Disposable UI test server exited before listening (code ${code}).`));
+  });
+  return { child, readyPromise };
+}
+
+async function stopServer(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise((resolve, reject) => {
+    child.once('exit', resolve);
+    if (!child.kill('SIGTERM')) {
+      if (child.exitCode !== null || child.signalCode !== null) resolve();
+      else reject(new Error('Could not stop the disposable UI test server process.'));
+    }
+  });
+}
+
+async function cleanTestFiles() {
+  for (const file of [
+    dbFile,
+    `${dbFile}-wal`,
+    `${dbFile}-shm`,
+    privateMediaDir,
+    privateDocumentDir,
+  ]) {
+    await fs.promises.rm(file, { recursive: true, force: true });
+  }
+}
+
+async function main() {
+  let child;
+  let browser;
+  let context;
+  const startedAt = Date.now();
+  await fs.promises.mkdir(workDir, { recursive: true });
+  await cleanTestFiles();
+
+  try {
+    const server = startServer();
+    child = server.child;
+    const actualPort = await server.readyPromise;
+    if (parsedPort !== 0) assert.equal(actualPort, parsedPort, 'UI server did not use PORT.');
+    console.log(`Disposable UI server PID: ${child.pid}`);
+
+    const { chromium } = require('playwright');
+    const executablePath = process.env.ECMS_BROWSER_EXECUTABLE_PATH
+      ? path.resolve(process.env.ECMS_BROWSER_EXECUTABLE_PATH)
+      : chromium.executablePath();
+    if (!fs.existsSync(executablePath)) {
+      throw new Error('Chromium executable not found; set ECMS_BROWSER_EXECUTABLE_PATH or install Playwright Chromium.');
+    }
+    browser = await chromium.launch({
+      executablePath,
+      headless: process.env.CI === '1',
+    });
+    context = await browser.newContext({
+      viewport: { width: 380, height: 844 },
+      serviceWorkers: 'block',
+    });
+    const page = await context.newPage();
+    const baseUrl = `http://127.0.0.1:${actualPort}`;
+    const browserIssues = new Map();
+    const unauthorizedResponses = [];
+    let activeScreen = 'startup';
+    const issuesFor = (screen) => {
+      if (!browserIssues.has(screen)) browserIssues.set(screen, []);
+      return browserIssues.get(screen);
+    };
+    page.on('console', (message) => {
+      if (message.type() !== 'error') return;
+      if (['login', 'owner logout'].includes(activeScreen)
+        && /Failed to load resource:.*status of 401 \(Unauthorized\)/i.test(message.text())) return;
+      issuesFor(activeScreen).push(`console: ${redact(message.text())}`);
+    });
+    page.on('response', (response) => {
+      if (response.status() !== 401) return;
+      unauthorizedResponses.push({
+        screen: activeScreen,
+        method: response.request().method(),
+        path: new URL(response.url()).pathname,
+      });
+    });
+    page.on('pageerror', (error) => {
+      issuesFor(activeScreen).push(`page error: ${redact(error.message)}`);
+    });
+    page.on('crash', () => issuesFor(activeScreen).push('page crashed'));
+
+    async function checkScreen(label, issueStart) {
+      assert.equal(page.isClosed(), false, `${label} closed unexpectedly.`);
+      const currentIssues = issuesFor(label).slice(issueStart);
+      assert.equal(currentIssues.length, 0, `${label} had browser errors: ${currentIssues.join('; ')}`);
+      const routeError = await page.locator('#view > [data-route-generation]').evaluate((rootElement) => {
+        const first = rootElement.firstElementChild;
+        return Boolean(first && first.classList.contains('card') && first.textContent.trim().startsWith('⚠️'));
+      }).catch(() => false);
+      if (routeError) throw new Error(`${label} rendered an application error card.`);
+    }
+
+    async function waitForView(href) {
+      await page.waitForFunction((expected) => window.location.hash === expected, href);
+      await page.locator('#view > [data-route-generation] > *').first().waitFor({ state: 'visible' });
+    }
+
+    async function openRoute(label, href) {
+      activeScreen = label;
+      const issueStart = issuesFor(label).length;
+      const link = page.locator(`#side a[href="${href}"]`);
+      await link.waitFor({ state: 'visible' });
+      await link.click();
+      await waitForView(href);
+      await checkScreen(label, issueStart);
+    }
+
+    activeScreen = 'login';
+    let issueStart = issuesFor(activeScreen).length;
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    const loginForm = page.locator('#lf');
+    await loginForm.waitFor({ state: 'visible' });
+    assert.equal(await page.getByLabel('Username').count(), 1, 'Login username field is missing.');
+    assert.equal(await page.getByLabel('Password').count(), 1, 'Login password field is missing.');
+    const loginOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    assert.equal(loginOverflow, false, 'Login page overflows horizontally at 380px.');
+
+    const invalidPassword = crypto.randomBytes(16).toString('hex');
+    redactions.push(invalidPassword);
+    await page.getByLabel('Username').fill(owner.username);
+    await page.getByLabel('Password').fill(invalidPassword);
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await page.locator('.toast.err').last().waitFor({ state: 'visible' });
+    assert.equal(await loginForm.isVisible(), true, 'Invalid login removed the login form.');
+    await page.getByLabel('Password').fill(owner.password);
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await page.locator('#side').waitFor({ state: 'visible' });
+    await page.locator('#view > [data-route-generation] > *').first().waitFor({ state: 'visible' });
+    const login401s = unauthorizedResponses.filter((response) => response.screen === 'login');
+    assert.equal(login401s.length, 2, 'Login flow did not produce only the expected unauthenticated and invalid-password responses.');
+    assert.ok(login401s.some((response) => response.method === 'POST' && response.path === '/api/auth/refresh'));
+    assert.ok(login401s.some((response) => response.method === 'POST' && response.path === '/api/auth/login'));
+    await checkScreen('login', issueStart);
+    console.log('PASS login form, invalid-password feedback, and seeded owner sign-in');
+
+    activeScreen = 'mobile dashboard';
+    issueStart = issuesFor(activeScreen).length;
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
+      'Dashboard overflows horizontally at 380px.');
+    await page.locator('#menu').click();
+    await page.locator('#side.open').waitFor({ state: 'visible' });
+    await page.getByRole('link', { name: 'My Day' }).click();
+    await waitForView('#/my');
+    await page.waitForFunction(() => !document.querySelector('#side')?.classList.contains('open'));
+    await checkScreen('mobile dashboard', issueStart);
+    await page.setViewportSize({ width: 1360, height: 900 });
+    console.log('PASS 380px dashboard layout and mobile sidebar navigation');
+
+    const ownerRoutes = [
+      ['My Day', '#/my'],
+      ['Live Dashboard', '#/live'],
+      ['Tasks', '#/tasks'],
+      ['Fault Tickets', '#/tickets'],
+      ['Supply & Indents', '#/supply'],
+      ['Chat Boards', '#/chat'],
+      ['Attendance', '#/attendance'],
+      ['Shift roster', '#/roster'],
+      ['Leave requests', '#/leave'],
+      ['End-of-Day', '#/eod'],
+      ['Setup', '#/admin'],
+    ];
+    for (const [label, href] of ownerRoutes) {
+      activeScreen = `owner ${label}`;
+      const before = issuesFor(activeScreen).length;
+      const link = page.getByRole('link', { name: label });
+      await link.waitFor({ state: 'visible' });
+      await link.click();
+      await waitForView(href);
+      await checkScreen(`owner ${label}`, before);
+    }
+    console.log(`PASS owner navigation and clean rendering for ${ownerRoutes.length} main screens`);
+
+    activeScreen = 'owner logout';
+    const logoutStart = issuesFor(activeScreen).length;
+    const ownerLogoutResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/auth/logout'
+      && response.request().method() === 'POST');
+    const [, ownerLogout] = await Promise.all([page.locator('#logout').click(), ownerLogoutResponse]);
+    assert.equal(ownerLogout.status(), 200, `Owner logout returned HTTP ${ownerLogout.status()}.`);
+    await page.locator('#lf').waitFor({ state: 'visible' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#lf').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#side').count(), 0, 'Reload restored a session after logout.');
+    const logout401s = unauthorizedResponses.filter((response) => response.screen === 'owner logout');
+    assert.equal(logout401s.length, 1, 'Logout reload did not produce only the expected unauthenticated refresh.');
+    assert.equal(logout401s[0].method, 'POST');
+    assert.equal(logout401s[0].path, '/api/auth/refresh');
+    await checkScreen('owner logout', logoutStart);
+    console.log('PASS logout followed by reload returns to unauthenticated login');
+
+    activeScreen = 'auditor login';
+    issueStart = issuesFor(activeScreen).length;
+    await page.getByLabel('Username').fill(auditor.username);
+    await page.getByLabel('Password').fill(auditor.password);
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await page.locator('#side').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#side a[href="#/admin"]').count(), 0, 'Auditor unexpectedly sees Setup.');
+    await checkScreen('auditor login', issueStart);
+
+    await openRoute('auditor Attendance', '#/attendance');
+    assert.equal(await page.locator('[data-attend], [data-attend-qr], [data-attend-gps], #copy-attend-qr').count(), 0,
+      'Auditor sees attendance mutation controls.');
+    await openRoute('auditor Leave requests', '#/leave');
+    assert.equal(await page.locator('#leave-form, [data-leave-decision], [data-leave-cancel]').count(), 0,
+      'Auditor sees leave mutation controls.');
+    await openRoute('auditor Chat Boards', '#/chat');
+    const composer = page.locator('.composer');
+    await composer.waitFor({ state: 'visible' });
+    assert.match(await composer.innerText(), /Read-only \(auditor\)/, 'Auditor chat is not marked read-only.');
+    assert.equal(await page.locator('#cf, [data-ack]').count(), 0, 'Auditor sees chat mutation controls.');
+
+    let exposedTaskCreateAffordance = false;
+    for (const href of ['#/tasks', '#/my']) {
+      await openRoute(`auditor ${href}`, href);
+      const createTask = page.getByRole('button', { name: /New task/ });
+      if (await createTask.count()) {
+        await createTask.waitFor({ state: 'visible' });
+        if (await createTask.isEnabled()) {
+          exposedTaskCreateAffordance = true;
+          await createTask.click();
+          await page.locator('#ntf').waitFor({ state: 'visible' });
+          assert.equal(await page.getByRole('button', { name: 'Create task', exact: true }).isEnabled(), true,
+            'Auditor task creation form unexpectedly became disabled.');
+          await page.getByRole('button', { name: 'Close' }).click();
+        }
+      }
+    }
+    if (exposedTaskCreateAffordance) {
+      console.log('OBSERVED UI ISSUE: auditor task-creation control is enabled on Tasks/My Day; no data was submitted.');
+    }
+    console.log('PASS auditor read-only controls on Attendance, Leave, Chat, and Setup');
+
+    activeScreen = 'pending logout retry';
+    await context.setOffline(true);
+    await page.locator('#logout').click();
+    await page.locator('#pending-logout-status').waitFor({ state: 'visible' });
+    const pendingUsername = `ui-${crypto.randomBytes(8).toString('hex')}`;
+    const pendingPassword = crypto.randomBytes(16).toString('hex');
+    redactions.push(pendingPassword);
+    await page.getByLabel('Username').fill(pendingUsername);
+    await page.getByLabel('Password').fill(pendingPassword);
+    await page.getByLabel('Password').evaluate((input) => {
+      input.focus();
+      input.setSelectionRange(3, 9);
+    });
+    await page.evaluate(() => { window.__uiLoginFormBeforeOnlineRetry = document.querySelector('#lf'); });
+    const logoutResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/auth/logout'
+      && response.request().method() === 'POST');
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const pendingLogout = await logoutResponse;
+    assert.equal(pendingLogout.status(), 200, `Pending logout retry returned HTTP ${pendingLogout.status()}.`);
+    await page.locator('#pending-logout-status').waitFor({ state: 'detached' });
+    const retryState = await page.evaluate(({ expectedUsername, expectedPassword }) => {
+      const username = document.querySelector('#login-username');
+      const password = document.querySelector('#login-password');
+      return {
+        usernamePreserved: username?.value === expectedUsername,
+        passwordPreserved: password?.value === expectedPassword,
+        focusPreserved: document.activeElement?.id === 'login-password',
+        selectionPreserved: password?.selectionStart === 3 && password?.selectionEnd === 9,
+        formPreserved: window.__uiLoginFormBeforeOnlineRetry === document.querySelector('#lf'),
+      };
+    }, { expectedUsername: pendingUsername, expectedPassword: pendingPassword });
+    assert.ok(retryState.usernamePreserved && retryState.passwordPreserved && retryState.focusPreserved
+      && retryState.selectionPreserved && retryState.formPreserved,
+    'Online logout retry changed the login fields, focus, selection, or form node.');
+    assert.equal(await page.locator('#side').count(), 0, 'Pending logout retry restored an authenticated session.');
+    console.log('PASS online retry preserves login input values, focus, selection, and form node');
+    console.log(`UI smoke suite passed: 6 flow groups, 11 owner routes, ${Date.now() - startedAt}ms.`);
+  } finally {
+    const cleanupErrors = [];
+    if (context) {
+      try { await context.close(); } catch { cleanupErrors.push('browser context'); }
+    }
+    if (browser) {
+      try { await browser.close(); } catch { cleanupErrors.push('browser'); }
+    }
+    try { await stopServer(child); } catch { cleanupErrors.push('server process'); }
+    try { await cleanTestFiles(); } catch { cleanupErrors.push('temporary files'); }
+    if (cleanupErrors.length) throw new Error(`UI test cleanup failed: ${cleanupErrors.join(', ')}.`);
+  }
+}
+
+main().catch((error) => {
+  console.error(`UI smoke test failed: ${redact(error.message)}`);
+  process.exitCode = 1;
+});

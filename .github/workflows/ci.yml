@@ -59,6 +59,9 @@ jobs:
       - name: Run SQLite smoke suite
         run: npm test
 
+      - name: Run UI smoke suite
+        run: npm run test:ui
+
       - name: Verify database migrations
         run: npm run verify:migrations
 
