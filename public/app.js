@@ -2194,7 +2194,7 @@ views.tickets = async (root) => {
 // ===== SSR: camera wall + exchange =====
 views.wall = async (root) => {
   const rts = state.config.recordTypes; const byCode = (c) => rts.find((r) => r.code === c);
-  const tabs = [['wall', '📹 Camera Wall'], ['extension', '☎️ Extensions'], ['call_log', '📞 Call Log'], ['cdr', '📊 CDR Import & Stats'], ['camera', '🗃 Camera Register'], ['ssr_issue', '🛠 Faults']];
+  const tabs = [['wall', '📹 Camera Wall'], ['ami', '☎️ PBX Live Status'], ['extension', '☎️ Extensions'], ['call_log', '📞 Call Log'], ['cdr', '📊 CDR Import & Stats'], ['camera', '🗃 Camera Register'], ['ssr_issue', '🛠 Faults']];
   let tab = 'wall'; let cols = 3; let refresh = null;
   async function draw() {
     if (refresh) clearInterval(refresh);
@@ -2218,6 +2218,19 @@ views.wall = async (root) => {
         <div class="tablewrap"><table><tr><th>Time</th><th>From</th><th>To</th><th>Direction</th><th>Duration</th><th>Note</th></tr>
         ${(logs.rows || []).map((l) => `<tr><td class="small">${dt(l.call_at)}</td><td><b>${esc(l.from_ext)}</b></td><td><b>${esc(l.to_ext)}</b></td><td>${esc(l.direction)}</td><td>${dur(l.duration_seconds)}</td><td class="small muted">${esc(l.note || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No imported CDR call logs yet.</td></tr>'}</table></div>`;
       $('#cdr-form', box)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const csv = new FormData(e.currentTarget).get('csv'); const r = await api('POST', '/ssr/exchange/cdr-import', { csv }); toast(`Imported ${r.imported}, skipped ${r.skipped}`); await draw(); }));
+      return;
+    }
+    if (tab === 'ami') {
+      let liveStatus;
+      try { liveStatus = await api('GET', '/ssr/exchange/live-status'); }
+      catch (error) {
+        liveStatus = { available: false, status: 'unavailable', error: error.message || 'Asterisk AMI is unavailable', channels: [] };
+      }
+      box.innerHTML = `<div class="card"><h3>Asterisk / FreePBX live channels</h3>
+        <p class="muted">${esc(liveStatus.error || (liveStatus.available ? 'AMI connection available.' : 'Asterisk AMI is unavailable.'))}</p>
+        <p><span class="pill ${liveStatus.available ? 'Online' : 'Offline'}">${esc(liveStatus.status)}</span> ${liveStatus.available ? `${liveStatus.channels.length} active channel(s)` : ''}</p>
+        ${liveStatus.available && liveStatus.channels.length ? `<div class="tablewrap"><table><tr><th>Channel</th><th>Caller</th><th>Connected line</th><th>Duration</th><th>State</th></tr>${liveStatus.channels.map((channel) => `<tr><td>${esc(channel.channel)}</td><td>${esc(channel.caller)}</td><td>${esc(channel.connectedLine)}</td><td>${esc(channel.duration)}</td><td>${esc(channel.state)}</td></tr>`).join('')}</table></div>` : ''}
+      </div>`;
       return;
     }
     if (tab !== 'wall') { const rt = byCode(tab); return rt ? renderRegister(box, rt, { noTitle: true }) : (box.innerHTML = '<div class="card">Register missing.</div>'); }

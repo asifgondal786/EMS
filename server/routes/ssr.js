@@ -1,47 +1,13 @@
-const net = require('node:net');
 const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { auth, canAccessDept } = require('../auth');
 const { emitDept } = require('../realtime');
 const { todayLocal, dayRange } = require('../time');
+const { runCameraHealthCheck } = require('../ssr-camera-health');
+const { AmiError, getAsteriskLiveStatus } = require('../asterisk-ami');
 
 const r = asyncRouter();
 const activeSsrDept = () => db.prepare("SELECT id, name FROM departments WHERE code='SSR' AND active=1 ORDER BY id LIMIT 1").get();
-
-function isBlockedPrivateIp(host) {
-  const h = String(host || '').toLowerCase();
-  if (h === '169.254.169.254' || h.startsWith('169.254.')) return true;
-  if (process.env.ALLOW_LOCAL_CAMERA_PROBE === '1') return false;
-  if (h === 'localhost' || h.endsWith('.local') || h === '::1') return true;
-  if (net.isIPv4(h)) {
-    const [a, b] = h.split('.').map(Number);
-    if (a === 127 || a === 10 || a === 0) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-  }
-  if (net.isIPv6(h) && (h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80'))) return true;
-  return false;
-}
-
-async function probeStreamUrl(urlStr) {
-  let parsed;
-  try { parsed = new URL(urlStr); } catch { return { online: false, httpStatus: null, latencyMs: null, error: 'Invalid URL' }; }
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    return { online: false, httpStatus: null, latencyMs: null, error: `Unsupported probe protocol ${parsed.protocol}` };
-  }
-  if (isBlockedPrivateIp(parsed.hostname)) {
-    return { online: false, httpStatus: null, latencyMs: null, error: 'Blocked private/local probe host' };
-  }
-  const started = Date.now();
-  try {
-    const response = await fetch(parsed.toString(), { method: 'GET', signal: AbortSignal.timeout(4000) });
-    const latencyMs = Date.now() - started;
-    if (response.body) response.body.cancel().catch(() => {});
-    return { online: response.ok, httpStatus: response.status, latencyMs, error: response.ok ? null : `HTTP ${response.status}` };
-  } catch (error) {
-    return { online: false, httpStatus: null, latencyMs: Date.now() - started, error: error.message || 'Unreachable' };
-  }
-}
 
 // ---------------- SSR Camera Health Check ----------------
 r.get('/ssr/cameras/health', auth, async (req, res) => {
@@ -60,59 +26,27 @@ r.post('/ssr/cameras/health-check', auth, async (req, res) => {
   if (!ssr) return res.status(404).json({ error: 'SSR department is not active' });
   if (!canAccessDept(req.user, ssr.id)) return res.status(403).json({ error: 'No access to SSR' });
 
-  const rt = await db.prepare("SELECT id FROM record_types WHERE department_id=? AND code='camera' AND active=1").get(ssr.id);
-  if (!rt) return res.json({ department_id: ssr.id, checked: 0, online: 0, offline: 0, results: [] });
-
-  const camRows = await db.prepare('SELECT * FROM records WHERE record_type_id=? ORDER BY id').all(rt.id);
-  const ts = now();
-  const results = [];
-  let onlineCount = 0; let offlineCount = 0;
-
-  for (const row of camRows) {
-    const data = JSON.parse(row.data || '{}');
-    const cameraName = String(data.camera_name || `Camera #${row.id}`);
-    if (data.status === 'Maintenance') continue;
-    const url = String(data.stream_url || '').trim();
-    const probe = url ? await probeStreamUrl(url) : { online: false, httpStatus: null, latencyMs: null, error: 'No stream URL set' };
-    const status = probe.online ? 'online' : 'offline';
-    if (probe.online) onlineCount++; else offlineCount++;
-
-    let faultTaskId = null;
-    await db.transaction(async () => {
-      data.status = probe.online ? 'Online' : 'Offline';
-      data.last_checked = ts;
-      await db.prepare('UPDATE records SET data=?, updated_at=? WHERE id=?').run(JSON.stringify(data), ts, row.id);
-
-      if (!probe.online) {
-        const faultTitle = `[SSR Camera Offline] ${cameraName}`.slice(0, 200);
-        const existingTask = await db.prepare("SELECT id FROM tasks WHERE department_id=? AND title=? AND status!='done' LIMIT 1").get(ssr.id, faultTitle);
-        if (existingTask) faultTaskId = existingTask.id;
-        else {
-          const tInfo = await db.prepare(`INSERT INTO tasks
-            (title,description,department_id,assigner_id,assignee_id,priority,custom,created_at,updated_at)
-            VALUES (?,?,?,?,?,'high','{}',?,?)`)
-            .run(faultTitle, `Camera ${cameraName} (${data.location || 'N/A'}) health check failed: ${probe.error || 'Offline'}`, ssr.id, req.user.id, req.user.id, ts, ts);
-          faultTaskId = tInfo.lastInsertRowid;
-          await db.prepare('INSERT INTO task_events (task_id,user_id,type,from_status,to_status,progress,note,created_at) VALUES (?,?,?,?,?,?,?,?)')
-            .run(faultTaskId, req.user.id, 'created', null, 'not_started', 0, 'Auto-created by SSR camera health check', ts);
-        }
-      }
-      await db.prepare(`INSERT INTO ssr_camera_checks
-        (department_id,camera_record_id,camera_name,stream_url,status,http_status,latency_ms,error_note,fault_task_id,checked_by,checked_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(ssr.id, row.id, cameraName, url || null, status, probe.httpStatus, probe.latencyMs, probe.error, faultTaskId, req.user.id, ts);
-    })();
-    results.push({ camera_record_id: row.id, camera_name: cameraName, status, http_status: probe.httpStatus, latency_ms: probe.latencyMs, error: probe.error, fault_task_id: faultTaskId });
-  }
-
-  await audit(req.user.id, 'ssr_camera_health_check', 'department', ssr.id, { checked: results.length, online: onlineCount, offline: offlineCount });
-  emitDept(ssr.id, 'record:change', { record_type_id: rt.id });
-  emitDept(ssr.id, 'ssr:health', { department_id: ssr.id });
-  if (offlineCount > 0) emitDept(ssr.id, 'live:update', { department_id: ssr.id });
-  res.json({ department_id: ssr.id, checked: results.length, online: onlineCount, offline: offlineCount, results });
+  res.json(await runCameraHealthCheck({ actorId: req.user.id }));
 });
 
 // ---------------- SSR Telephone Exchange Directory & CDR Import ----------------
+r.get('/ssr/exchange/live-status', auth, async (req, res) => {
+  const ssr = await activeSsrDept();
+  if (!ssr) return res.status(404).json({ error: 'SSR department is not active' });
+  if (!canAccessDept(req.user, ssr.id)) return res.status(403).json({ error: 'No access to SSR live status' });
+  try {
+    const status = await getAsteriskLiveStatus();
+    if (status.status === 'not_configured') {
+      return res.status(503).json({ status: status.status, available: false, channels: [], error: 'Asterisk AMI is not configured' });
+    }
+    return res.json(status);
+  } catch (error) {
+    if (!(error instanceof AmiError)) throw error;
+    const message = error.code === 'invalid_config' ? 'Asterisk AMI configuration is invalid' : 'Asterisk AMI is unavailable';
+    return res.status(503).json({ status: 'unavailable', available: false, channels: [], error: message });
+  }
+});
+
 r.get('/ssr/exchange/extensions', auth, async (req, res) => {
   const ssr = await activeSsrDept();
   if (!ssr) return res.json({ department_id: null, rows: [] });

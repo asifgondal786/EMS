@@ -5,7 +5,9 @@ const os = require('os');
 const path = require('path');
 for (const key of Object.keys(process.env)) {
   if (key.startsWith('SUPABASE_')) process.env[key] = '';
+  if (key.startsWith('ASTERISK_AMI_')) process.env[key] = '';
 }
+process.env.SSR_CAMERA_HEALTH_WORKER_ENABLED = '';
 const privateDocumentDir = fs.mkdtempSync(path.join(os.tmpdir(), `ems-private-documents-smoke-${process.pid}-`));
 process.env.PRIVATE_DOCUMENT_DIR = privateDocumentDir;
 console.log('  Smoke-test safety: SUPABASE_* variables cleared; private documents isolated in a temp directory.');
@@ -36,6 +38,7 @@ if (usePostgres) {
 process.env.ALLOW_LOCAL_CAMERA_PROBE = '1';
 const { spawnSync } = require('child_process');
 const http = require('http');
+const net = require('node:net');
 const assert = require('assert');
 const Database = require('better-sqlite3');
 const proofDir = path.join(os.tmpdir(), `ems-private-media-smoke-${process.pid}`);
@@ -997,7 +1000,105 @@ const ok = (name) => console.log('  PASS', name);
       const failResult = r.data.results.find((x) => x.camera_name === 'Probe Fail Cam');
       assert(failResult && failResult.status === 'offline' && failResult.fault_task_id);
       assert((await api('GET', '/api/ssr/cameras/health', null, 'ssr.head')).data.rows.length >= 2);
+      const { intervalFromEnv, tickOnce, isWorkerEnabled, startWorker } = require('../server/ssr-camera-health-worker');
+      assert.equal(isWorkerEnabled({}), false);
+      assert.equal(isWorkerEnabled({ SSR_CAMERA_HEALTH_WORKER_ENABLED: '1' }), true);
+      assert.equal(startWorker({ env: {}, tick: () => { throw new Error('disabled worker must not tick'); } }), null);
+      assert.equal(intervalFromEnv({}), 300000);
+      assert.throws(() => intervalFromEnv({ SSR_CAMERA_HEALTH_WORKER_INTERVAL_MS: 'not-a-number' }), /must be between/);
+      let workerTicks = 0;
+      let workerClosed = false;
+      const runningWorker = startWorker({
+        env: { SSR_CAMERA_HEALTH_WORKER_ENABLED: '1', SSR_CAMERA_HEALTH_WORKER_INTERVAL_MS: '1000' },
+        tick: async () => { workerTicks++; return { checked: 1, online: 1, offline: 0 }; },
+        logger: { log() {}, error() {} },
+        closeDb: () => { workerClosed = true; },
+      });
+      assert.equal(workerTicks, 1);
+      await runningWorker.stop();
+      assert.equal(workerTicks, 1);
+      assert.equal(workerClosed, true);
+      const tickResult = await tickOnce();
+      assert(tickResult.checked >= 2 && tickResult.online >= 1 && tickResult.offline >= 1);
+      const systemCheck = await db.prepare('SELECT checked_by FROM ssr_camera_checks ORDER BY id DESC LIMIT 1').get();
+      assert.equal(systemCheck.checked_by, null);
     } finally { mockCamServer.close(); }
+    ok('one-shot SSR camera worker tick persists health without an interactive actor and is disabled by default');
+
+    delete process.env.ASTERISK_AMI_HOST;
+    delete process.env.ASTERISK_AMI_PORT;
+    delete process.env.ASTERISK_AMI_USERNAME;
+    delete process.env.ASTERISK_AMI_SECRET;
+    delete process.env.ASTERISK_AMI_TIMEOUT_MS;
+    r = await api('GET', '/api/ssr/exchange/live-status', null, 'ssr.op1');
+    assert.equal(r.status, 503);
+    assert.equal(r.data.status, 'not_configured');
+    assert.equal((await api('GET', '/api/ssr/exchange/live-status', null, 'tech.head')).status, 403);
+    process.env.ASTERISK_AMI_HOST = '127.0.0.1';
+    process.env.ASTERISK_AMI_SECRET = `invalid-secret-${process.pid}`;
+    r = await api('GET', '/api/ssr/exchange/live-status', null, 'ssr.op1');
+    assert.equal(r.status, 503);
+    assert.equal(r.data.status, 'unavailable');
+    assert.equal(JSON.stringify(r.data).includes(process.env.ASTERISK_AMI_SECRET), false);
+    delete process.env.ASTERISK_AMI_HOST;
+    delete process.env.ASTERISK_AMI_SECRET;
+    process.env.ASTERISK_AMI_HOST = 'invalid host';
+    process.env.ASTERISK_AMI_PORT = '5038';
+    process.env.ASTERISK_AMI_USERNAME = 'smoke-test';
+    process.env.ASTERISK_AMI_SECRET = `invalid-host-secret-${process.pid}`;
+    r = await api('GET', '/api/ssr/exchange/live-status', null, 'ssr.op1');
+    assert.equal(r.status, 503);
+    assert.equal(JSON.stringify(r.data).includes(process.env.ASTERISK_AMI_SECRET), false);
+    for (const key of ['ASTERISK_AMI_HOST', 'ASTERISK_AMI_PORT', 'ASTERISK_AMI_USERNAME', 'ASTERISK_AMI_SECRET']) {
+      delete process.env[key];
+    }
+
+    const amiSecret = `test-secret-${process.pid}`;
+    const mockAmiServer = net.createServer((socket) => {
+      let buffer = '';
+      socket.on('data', (chunk) => {
+        buffer += chunk.toString('utf8');
+        let boundary = buffer.indexOf('\r\n\r\n');
+        while (boundary >= 0) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 4);
+          boundary = buffer.indexOf('\r\n\r\n');
+          const actionId = frame.match(/^ActionID:\s*(.+)$/im)?.[1];
+          if (/^Action:\s*Login/im.test(frame)) {
+            socket.write(`Response: Success\r\nActionID: ${actionId}\r\nMessage: Authentication accepted\r\n\r\n`);
+          } else if (/^Action:\s*CoreShowChannels/im.test(frame)) {
+            socket.write(`Event: CoreShowChannel\r\nActionID: ${actionId}\r\nChannel: PJSIP/101-0001\r\nCallerIDNum: 101\r\nConnectedLineNum: 200\r\nDuration: 00:01:02\r\nChannelStateDesc: Up\r\n\r\n`);
+            socket.write(`Event: CoreShowChannelsComplete\r\nActionID: ${actionId}\r\n\r\n`);
+          }
+        }
+      });
+    });
+    await new Promise((resolve) => mockAmiServer.listen(0, '127.0.0.1', resolve));
+    const amiPort = mockAmiServer.address().port;
+    process.env.ASTERISK_AMI_HOST = '127.0.0.1';
+    process.env.ASTERISK_AMI_PORT = String(amiPort);
+    process.env.ASTERISK_AMI_USERNAME = 'smoke-test';
+    process.env.ASTERISK_AMI_SECRET = amiSecret;
+    process.env.ASTERISK_AMI_TIMEOUT_MS = '2000';
+    try {
+      r = await api('GET', '/api/ssr/exchange/live-status', null, 'ssr.op1');
+      assert.equal(r.status, 200);
+      assert.equal(r.data.status, 'available');
+      assert.equal(r.data.channels.length, 1);
+      assert.equal(r.data.channels[0].caller, '101');
+      assert.equal(JSON.stringify(r.data).includes(amiSecret), false);
+    } finally {
+      await new Promise((resolve) => mockAmiServer.close(resolve));
+    }
+    process.env.ASTERISK_AMI_PORT = String(amiPort);
+    r = await api('GET', '/api/ssr/exchange/live-status', null, 'ssr.op1');
+    assert.equal(r.status, 503);
+    assert.equal(r.data.status, 'unavailable');
+    assert.equal(JSON.stringify(r.data).includes(amiSecret), false);
+    for (const key of ['ASTERISK_AMI_HOST', 'ASTERISK_AMI_PORT', 'ASTERISK_AMI_USERNAME', 'ASTERISK_AMI_SECRET', 'ASTERISK_AMI_TIMEOUT_MS']) {
+      delete process.env[key];
+    }
+    ok('Asterisk AMI read-only status handles unconfigured, loopback success, access denial, and unreachable states');
 
     r = await api('GET', '/api/ssr/exchange/extensions?q=Gate', null, 'acc.head');
     assert.equal(r.status, 200); assert(r.data.rows.some((x) => /Gate/i.test(x.name_office || '')));

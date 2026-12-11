@@ -13,8 +13,12 @@ EMS Phase D adds live fault-ticket feedback for Technical and active camera/exch
 3. **SSR Camera Health Checks:**
    - Operators run HTTP/HTTPS stream health probes from **Camera Wall** (set `ALLOW_LOCAL_CAMERA_PROBE=1` in `.env` if probing LAN NVR/go2rtc hosts; cloud metadata IPs remain blocked).
    - Offline cameras update status to `Offline`, record a check row in `ssr_camera_checks`, and auto-create an open fault task if none exists.
+   - Optional scheduled checks run in a separate worker process (`node scripts/ssr-camera-health-worker.js`), not in Express/Vercel. It is disabled unless `SSR_CAMERA_HEALTH_WORKER_ENABLED=1`; `SSR_CAMERA_HEALTH_WORKER_INTERVAL_MS` defaults to 300000 ms. Worker-created fault tasks have no assigned user.
 4. **SSR Telephone Exchange Directory & CDR Import:**
    - All staff can search the extension directory under **Fault Tickets → Extensions** (and SSR operators under **Camera Wall → Extensions**).
    - SSR operators import PBX CDR CSV logs (`call_at,from_ext,to_ext,direction,duration_seconds,note,external_ref`) with duplicate skipping and view daily call stats.
+   - **PBX Live Status** is a read-only Asterisk/FreePBX AMI query. Configure `ASTERISK_AMI_HOST`, `ASTERISK_AMI_PORT`, `ASTERISK_AMI_USERNAME`, and `ASTERISK_AMI_SECRET` in the server/worker environment; `ASTERISK_AMI_TIMEOUT_MS` defaults to 5000. Credentials are not persisted or logged. Missing or unreachable AMI returns an unavailable status.
+
+The worker and AMI integration have been verified with local loopback fixtures only. Production scheduling requires a persistent worker host; Vercel serverless does not run the worker and its filesystem is not used for scheduling. Live AMI status requires an operator-provided reachable AMI endpoint and credentials. Use a dedicated AMI account with only the required read privileges, and restrict AMI network access to trusted private hosts; this client does not configure or administer the PBX.
 
 All new tables (`tech_tickets`, `tech_pm_schedules`, `ssr_camera_checks`, `ssr_call_logs`) have Supabase Row Level Security enabled and are in `supabase/schema.sql` and `supabase/migrations/20261206143500_phase_d_tech_ssr.sql`.
