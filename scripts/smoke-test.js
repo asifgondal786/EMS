@@ -647,23 +647,45 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(r.status, 400); assert(/Job Card No/.test(r.data.error), r.data.error); ok('required custom field enforced');
     r = await api('POST', '/api/tasks', { title: 'Replace breaker', department_id: tech.id, assignee_id: elec.id, priority: 'urgent', custom: { job_card_no: 'JC-77', location: 'Block B' } }, 'tech.sup');
     assert.equal(r.status, 201); const taskId = r.data.id; assert.equal(r.data.custom.job_card_no, 'JC-77'); ok('task created with custom fields');
+    const auditorAssignmentTarget = await db.prepare("SELECT id,department_id FROM users WHERE username='auditor'").get();
+    await db.prepare('UPDATE users SET department_id=? WHERE id=?').run(tech.id, auditorAssignmentTarget.id);
+    r = await api('POST', '/api/tasks', {
+      title: 'Auditor assignment denied', department_id: tech.id, assignee_id: auditorAssignmentTarget.id,
+      custom: { job_card_no: 'JC-AUD-2', location: 'Block B' },
+    }, 'tech.sup');
+    assert.equal(r.status, 400);
+    assert.equal(r.data.error, 'Auditors cannot be assigned tasks');
+    r = await api('PUT', `/api/tasks/${taskId}`, { assignee_id: auditorAssignmentTarget.id }, 'tech.sup');
+    assert.equal(r.status, 400);
+    assert.equal(r.data.error, 'Auditors cannot be assigned tasks');
+    assert.equal((await db.prepare('SELECT assignee_id FROM tasks WHERE id=?').get(taskId)).assignee_id, elec.id);
+    await db.prepare('UPDATE users SET department_id=? WHERE id=?').run(auditorAssignmentTarget.department_id, auditorAssignmentTarget.id);
+    const plumber = await db.prepare("SELECT id FROM users WHERE username='tech.plumb'").get();
+    r = await api('PUT', `/api/tasks/${taskId}`, { assignee_id: plumber.id }, 'tech.sup');
+    assert.equal(r.status, 200);
+    r = await api('PUT', `/api/tasks/${taskId}`, { assignee_id: elec.id }, 'tech.sup');
+    assert.equal(r.status, 200);
+    ok('auditors cannot be assigned or reassigned tasks; valid staff assignment remains supported');
     const proofData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxioAAAAASUVORK5CYII=';
     r = await api('POST', `/api/tasks/${taskId}/proof`, { mime: 'image/png', dataUrl: proofData }, 'tech.sup');
     assert.equal(r.status, 201); const proofId = r.data.id;
     const auditorUser = await db.prepare("SELECT id,department_id FROM users WHERE username='auditor'").get();
     await db.prepare('UPDATE users SET department_id=? WHERE id=?').run(tech.id, auditorUser.id);
-    const auditorAssignedTask = await api('POST', '/api/tasks', {
-      title: 'Auditor assigned-task authorization check', department_id: tech.id, assignee_id: auditorUser.id,
-      custom: { job_card_no: 'JC-AUD-1', location: 'Block B' },
-    }, 'tech.sup');
-    assert.equal(auditorAssignedTask.status, 201);
+    const auditorTaskCreatedAt = new Date().toISOString();
+    const auditorTaskInfo = await db.prepare(`INSERT INTO tasks
+      (title,department_id,assigner_id,assignee_id,priority,custom,created_at,updated_at)
+      VALUES (?,?,?,?, 'normal','{}',?,?)`).run(
+      'Auditor assigned-task authorization check', tech.id,
+      (await db.prepare("SELECT id FROM users WHERE username='tech.sup'").get()).id,
+      auditorUser.id, auditorTaskCreatedAt, auditorTaskCreatedAt,
+    );
     const auditorActionKey = 'auditor-task-action-replay-001';
     await db.prepare('INSERT INTO mutation_receipts (id,user_id,response,created_at) VALUES (?,?,?,?)')
       .run(auditorActionKey, auditorUser.id, JSON.stringify({ status: 200, body: { status: 'done' } }), new Date().toISOString());
-    r = await api('POST', `/api/tasks/${auditorAssignedTask.data.id}/action`, { action: 'start' }, 'auditor', { 'Idempotency-Key': auditorActionKey });
+    r = await api('POST', `/api/tasks/${auditorTaskInfo.lastInsertRowid}/action`, { action: 'start' }, 'auditor', { 'Idempotency-Key': auditorActionKey });
     assert.equal(r.status, 403);
     assert.equal(r.data.error, 'Auditors have read-only access');
-    assert.equal((await db.prepare('SELECT status FROM tasks WHERE id=?').get(auditorAssignedTask.data.id)).status, 'not_started');
+    assert.equal((await db.prepare('SELECT status FROM tasks WHERE id=?').get(auditorTaskInfo.lastInsertRowid)).status, 'not_started');
     await db.prepare('UPDATE users SET department_id=? WHERE id=?').run(auditorUser.department_id, auditorUser.id);
     ok('auditors cannot act on assigned tasks while manager assignment remains supported');
     let proofResponse = await fetch(base + `/api/tasks/${taskId}/proof/${proofId}`, { headers: { Authorization: 'Bearer ' + tokens['tech.elec'] } });
