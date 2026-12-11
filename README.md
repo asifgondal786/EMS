@@ -162,6 +162,8 @@ Both `raw.sql` and `clean.sql` contain password hashes. Keep them outside the re
 8. Smoke-test login, creating a custom field, saving a record with it, employee expiry alerts, the supervisor field, and a clerical PDF download.
 9. Keep exactly one app replica while the in-process hourly rules and six-hour expiry timers are enabled. Roll back by setting `EMS_IMAGE` to the previous release tag and running `docker compose up -d` without rebuilding.
 
+For persistent camera-health and Traccar worker setup, see the [VPS worker runbook](./docs/vps-workers-runbook.md).
+
 Vercel is a public showcase only and must use a separate staging Supabase project with demo data, never the production database.
 - Do not rely on the hourly rules or six-hour expiry timers in serverless functions; they are not a durable scheduler.
 - Socket.IO is initialized only by the standalone server, not by the Vercel Express export.
