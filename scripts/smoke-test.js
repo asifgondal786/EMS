@@ -650,6 +650,22 @@ const ok = (name) => console.log('  PASS', name);
     const proofData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxioAAAAASUVORK5CYII=';
     r = await api('POST', `/api/tasks/${taskId}/proof`, { mime: 'image/png', dataUrl: proofData }, 'tech.sup');
     assert.equal(r.status, 201); const proofId = r.data.id;
+    const auditorUser = await db.prepare("SELECT id,department_id FROM users WHERE username='auditor'").get();
+    await db.prepare('UPDATE users SET department_id=? WHERE id=?').run(tech.id, auditorUser.id);
+    const auditorAssignedTask = await api('POST', '/api/tasks', {
+      title: 'Auditor assigned-task authorization check', department_id: tech.id, assignee_id: auditorUser.id,
+      custom: { job_card_no: 'JC-AUD-1', location: 'Block B' },
+    }, 'tech.sup');
+    assert.equal(auditorAssignedTask.status, 201);
+    const auditorActionKey = 'auditor-task-action-replay-001';
+    await db.prepare('INSERT INTO mutation_receipts (id,user_id,response,created_at) VALUES (?,?,?,?)')
+      .run(auditorActionKey, auditorUser.id, JSON.stringify({ status: 200, body: { status: 'done' } }), new Date().toISOString());
+    r = await api('POST', `/api/tasks/${auditorAssignedTask.data.id}/action`, { action: 'start' }, 'auditor', { 'Idempotency-Key': auditorActionKey });
+    assert.equal(r.status, 403);
+    assert.equal(r.data.error, 'Auditors have read-only access');
+    assert.equal((await db.prepare('SELECT status FROM tasks WHERE id=?').get(auditorAssignedTask.data.id)).status, 'not_started');
+    await db.prepare('UPDATE users SET department_id=? WHERE id=?').run(auditorUser.department_id, auditorUser.id);
+    ok('auditors cannot act on assigned tasks while manager assignment remains supported');
     let proofResponse = await fetch(base + `/api/tasks/${taskId}/proof/${proofId}`, { headers: { Authorization: 'Bearer ' + tokens['tech.elec'] } });
     assert.equal(proofResponse.status, 200); assert.match(proofResponse.headers.get('content-type'), /image\/png/);
     assert.equal((await api('GET', `/api/tasks/${taskId}/proof/${proofId}`, null, 'auditor')).status, 403);
@@ -834,6 +850,15 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('GET', `/api/visitors?dept=${security.id}`, null, 'tech.elec')).status, 403);
     assert.equal((await api('POST', `/api/visitors/${visitorId}/check-in`, null, 'sec.head')).status, 409);
     assert.equal((await api('POST', `/api/visitors/${visitorId}/decision`, { decision: 'approved' }, 'tech.elec')).status, 403);
+    const auditorHost = await db.prepare("SELECT id FROM users WHERE username='auditor'").get();
+    await db.prepare('UPDATE visitors SET host_user_id=? WHERE id=?').run(auditorHost.id, visitorId);
+    r = await api('POST', `/api/visitors/${visitorId}/decision`, { decision: 'approved' }, 'auditor');
+    assert.equal(r.status, 403);
+    assert.equal(r.data.error, 'Auditors have read-only access');
+    const visitorAfterAuditorAttempt = await db.prepare('SELECT status,decision_by FROM visitors WHERE id=?').get(visitorId);
+    assert.equal(visitorAfterAuditorAttempt.status, 'pending');
+    assert.equal(visitorAfterAuditorAttempt.decision_by, null);
+    await db.prepare('UPDATE visitors SET host_user_id=? WHERE id=?').run(host.id, visitorId);
     r = await api('POST', `/api/visitors/${visitorId}/decision`, { decision: 'approved' }, 'sec.guard1');
     assert.equal(r.status, 200); assert.equal(r.data.status, 'approved'); assert.match(r.data.gate_pass, /^[A-F0-9]{8}$/);
     r = await api('POST', `/api/visitors/${visitorId}/check-in`, null, 'sec.head'); assert.equal(r.status, 200); assert.equal(r.data.status, 'checked_in');

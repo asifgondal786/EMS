@@ -71,6 +71,7 @@ r.post('/visitors', auth, async (req, res) => {
 });
 
 r.post('/visitors/:id/decision', auth, async (req, res) => {
+  if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
   const decision = String((req.body || {}).decision || ''); const note = String((req.body || {}).note || '').trim();
   if (!['approved', 'rejected'].includes(decision) || note.length > 500 || (decision === 'rejected' && !note)) return res.status(400).json({ error: 'Choose approve or reject; rejection requires a reason (up to 500 characters)' });
   const visitor = await db.prepare('SELECT id,department_id,host_user_id,status FROM visitors WHERE id=?').get(req.params.id);
