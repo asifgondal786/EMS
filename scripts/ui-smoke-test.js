@@ -5,8 +5,9 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const Database = require('better-sqlite3');
+const bcrypt = require('bcryptjs');
 
 const root = path.resolve(__dirname, '..');
 const port = String(process.env.PORT || '3240');
@@ -56,7 +57,7 @@ function redact(value) {
   return text;
 }
 
-function serverEnvironment() {
+function serverEnvironment(databasePath = dbFile, serverPort = port) {
   const env = {
     PATH: process.env.PATH || '',
     SystemRoot: process.env.SystemRoot || '',
@@ -65,7 +66,7 @@ function serverEnvironment() {
     HOME: os.homedir(),
     NODE_ENV: 'test',
     DB_BACKEND: 'sqlite',
-    DB_FILE: dbFile,
+    DB_FILE: databasePath,
     DATABASE_URL: '',
     SUPABASE_URL: '',
     SUPABASE_SERVICE_ROLE_KEY: '',
@@ -75,7 +76,7 @@ function serverEnvironment() {
     TRACCAR_SYNC_WORKER_ENABLED: '',
     TRACCAR_SYNC_WORKER_INTERVAL_MS: '',
     JWT_SECRET: crypto.randomBytes(32).toString('hex'),
-    PORT: port,
+    PORT: serverPort,
     PRIVATE_MEDIA_DIR: privateMediaDir,
     PRIVATE_DOCUMENT_DIR: privateDocumentDir,
   };
@@ -85,7 +86,7 @@ function serverEnvironment() {
   return env;
 }
 
-function startServer() {
+function startServer(databasePath = dbFile, serverPort = port) {
   const childCode = [
     "const { start, installStandaloneShutdown } = require('./server');",
     "start(Number(process.env.PORT || 3240)).then(installStandaloneShutdown).catch((error) => {",
@@ -95,7 +96,7 @@ function startServer() {
   ].join('\n');
   const child = spawn(process.execPath, ['--require', envGuard, '-e', childCode], {
     cwd: root,
-    env: serverEnvironment(),
+    env: serverEnvironment(databasePath, serverPort),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
@@ -122,6 +123,24 @@ function startServer() {
     if (!ready) readyReject(new Error(`Disposable UI test server exited before listening (code ${code}).`));
   });
   return { child, readyPromise };
+}
+
+function initializeAdminOnlyDatabase() {
+  const setupCode = [
+    "const { db, now } = require('./server/db');",
+    "const bcrypt = require('bcryptjs');",
+    "const department = db.prepare('INSERT INTO departments (code,name,icon) VALUES (?,?,?)').run('HQ','Admin','🏢');",
+    "db.prepare('INSERT INTO channels (department_id,name) VALUES (?,?)').run(department.lastInsertRowid,'admin-board');",
+    "db.prepare('INSERT INTO users (username,password_hash,full_name,role,department_id,created_at) VALUES (?,?,?,?,?,?)')",
+    "  .run('owner',bcrypt.hashSync(process.env.ECMS_TEST_OWNER_PASSWORD,10),'Test Owner','owner',department.lastInsertRowid,now());",
+    'db.close();',
+  ].join('\n');
+  const result = spawnSync(process.execPath, ['--require', envGuard, '-e', setupCode], {
+    cwd: root,
+    env: { ...serverEnvironment(), ECMS_TEST_OWNER_PASSWORD: owner.password },
+    stdio: 'ignore',
+  });
+  if (result.status !== 0) throw new Error('Could not initialize the Admin-only UI test database.');
 }
 
 async function stopServer(child) {
@@ -473,6 +492,180 @@ async function main() {
     'Online logout retry changed the login fields, focus, selection, or form node.');
     assert.equal(await page.locator('#side').count(), 0, 'Pending logout retry restored an authenticated session.');
     console.log('PASS online retry preserves login input values, focus, selection, and form node');
+
+    await page.close();
+    await stopServer(child);
+    child = null;
+    await cleanTestFiles();
+    initializeAdminOnlyDatabase();
+    const adminOnlyServer = startServer();
+    child = adminOnlyServer.child;
+    const adminOnlyPort = await adminOnlyServer.readyPromise;
+    assert.equal(adminOnlyPort, parsedPort, 'Admin-only UI server did not use PORT.');
+
+    const adminPage = await context.newPage();
+    const moduleIssues = [];
+    let activeModuleRoute = 'owner department setup';
+    let captureModuleErrors = false;
+    await adminPage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await adminPage.setViewportSize({ width: 1360, height: 900 });
+    await adminPage.locator('#lf').waitFor({ state: 'visible' });
+    await adminPage.getByLabel('Username').fill(owner.username);
+    await adminPage.getByLabel('Password').fill(owner.password);
+    await adminPage.getByRole('button', { name: 'Log in', exact: true }).click();
+    await adminPage.locator('#side').waitFor({ state: 'visible' });
+    assert((await context.cookies()).some((cookie) => cookie.name === 'ecms_refresh'),
+      'Owner login did not establish the refresh cookie needed for the session-isolation check.');
+    adminPage.on('console', (message) => {
+      if (captureModuleErrors && message.type() === 'error') moduleIssues.push(`console: ${redact(message.text())}`);
+    });
+    adminPage.on('response', (response) => {
+      if (captureModuleErrors && response.status() === 409) {
+        moduleIssues.push(`HTTP 409 ${activeModuleRoute}: ${response.request().method()} ${new URL(response.url()).pathname}`);
+      }
+    });
+    adminPage.on('pageerror', (error) => {
+      if (captureModuleErrors) moduleIssues.push(`page error: ${redact(error.message)}`);
+    });
+    adminPage.on('crash', () => {
+      if (captureModuleErrors) moduleIssues.push('page crashed');
+    });
+    await adminPage.locator('#side a[href="#/admin"]').click();
+    await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+    await adminPage.locator('#department-form').waitFor({ state: 'visible' });
+    assert.deepEqual(await adminPage.locator('#deptsel option').allTextContents(), ['Admin'],
+      'Admin-only fixture must start with exactly one active department.');
+    const departmentSelect = adminPage.locator('#department-form select[name="department_code"]');
+    const availableCodes = await departmentSelect.locator('option').evaluateAll((options) => options.map((option) => option.value));
+    assert.deepEqual(availableCodes, ['CLER', 'ACC', 'VEH', 'SUP', 'SEC', 'TECH', 'SSR'],
+      'Department choices do not match the standard catalog or the existing Admin alias was not excluded.');
+    console.log('PASS Admin-only owner setup displays only non-duplicate standard department choices');
+
+    const headPassword = crypto.randomBytes(16).toString('hex');
+    redactions.push(headPassword);
+    const adminFixtureDb = new Database(dbFile);
+    let adminDepartmentId;
+    try {
+      adminDepartmentId = adminFixtureDb.prepare("SELECT id FROM departments WHERE name='Admin'").get().id;
+      adminFixtureDb.prepare("INSERT INTO departments (code,name,active) VALUES ('OLD_SUP','Supply, Store & Logistics',0)").run();
+      adminFixtureDb.prepare(`INSERT INTO users (username,password_hash,full_name,role,department_id,created_at)
+        VALUES (?,?,?,?,?,?)`).run('setup.head', bcrypt.hashSync(headPassword, 10), 'Setup Head', 'head', adminDepartmentId, new Date().toISOString());
+      assert.equal(adminFixtureDb.prepare('SELECT role FROM users WHERE username=?').get('setup.head')?.role,
+        'head', 'The non-owner UI fixture was not created in the disposable database.');
+    } finally { adminFixtureDb.close(); }
+
+    await departmentSelect.selectOption('SUP');
+    await adminPage.locator('#department-form button[type="submit"]').click();
+    await adminPage.locator('.toast.err').last().waitFor({ state: 'visible' });
+    assert.match(await adminPage.locator('.toast.err').last().innerText(), /code or name already exists/i,
+      'An inactive department with the same name was not rejected clearly.');
+    assert.deepEqual(await adminPage.locator('#deptsel option').allTextContents(), ['Admin'],
+      'A duplicate inactive department was added to the active department selector.');
+
+    const adminAliasStatus = await adminPage.evaluate(async () => {
+      const token = sessionStorage.getItem('ecmsToken');
+      const response = await fetch('/api/departments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ code: 'ADM', name: 'Administration & Support Workforce' }),
+      });
+      return response.status;
+    });
+    assert.equal(adminAliasStatus, 409, 'The Admin department alias was not protected from duplicate creation.');
+
+    const sharedContextPage = await context.newPage();
+    const restoredOwnerRefresh = sharedContextPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/auth/refresh');
+    const restoredOwnerProfile = sharedContextPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/me');
+    await sharedContextPage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await sharedContextPage.locator('#side').waitFor({ state: 'visible' });
+    const [refreshResponse, profileResponse] = await Promise.all([restoredOwnerRefresh, restoredOwnerProfile]);
+    const restoredOwner = await profileResponse.json();
+    assert.equal(refreshResponse.status(), 200, 'A new tab did not reproduce shared-context refresh-cookie restoration.');
+    assert.equal(profileResponse.status(), 200, 'The restored owner session did not reach /api/me successfully.');
+    assert.equal(restoredOwner.username, owner.username, 'The shared browser context restored a different user.');
+    await sharedContextPage.close();
+    console.log('DIAG shared browser context restored the owner: /api/auth/refresh=200, /api/me=200, role=owner.');
+
+    await context.clearCookies();
+    assert.equal((await context.cookies()).some((cookie) => cookie.name === 'ecms_refresh'), false,
+      'The refresh cookie remained after isolating the non-owner login context.');
+    const nonOwnerPage = await context.newPage();
+    await nonOwnerPage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await nonOwnerPage.setViewportSize({ width: 1360, height: 900 });
+    await nonOwnerPage.locator('#lf').waitFor({ state: 'visible' });
+    assert.equal(context.serviceWorkers().length, 0, 'A service worker unexpectedly controlled the isolated UI test context.');
+    await nonOwnerPage.getByLabel('Username').fill('setup.head');
+    await nonOwnerPage.getByLabel('Password').fill(headPassword);
+    const nonOwnerLoginResponse = nonOwnerPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/auth/login');
+    await nonOwnerPage.getByRole('button', { name: 'Log in', exact: true }).click();
+    assert.equal((await nonOwnerLoginResponse).status(), 200,
+      'The disposable non-owner login was rejected or rate-limited.');
+    await nonOwnerPage.locator('#side a[href="#/admin"]').click();
+    await nonOwnerPage.waitForFunction(() => window.location.hash === '#/admin');
+    assert.equal(await nonOwnerPage.locator('#department-form').count(), 0, 'A non-owner sees Add department.');
+    const nonOwnerCreateStatus = await nonOwnerPage.evaluate(async () => {
+      const token = sessionStorage.getItem('ecmsToken');
+      const response = await fetch('/api/departments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ code: 'SEC', name: 'Security' }),
+      });
+      return response.status;
+    });
+    assert.equal(nonOwnerCreateStatus, 403, 'A non-owner department creation request was not denied.');
+    await nonOwnerPage.close();
+    console.log('PASS non-owner cannot see Add department and receives HTTP 403');
+
+    const moduleChecks = [
+      { code: 'SSR', name: 'SSR (Camera & Telephone Exchange)', routes: ['#/wall'] },
+      { code: 'VEH', name: 'Vehicular & Transport', routes: ['#/fleet'] },
+      { code: 'SEC', name: 'Security', routes: ['#/visitors', '#/patrol', '#/secops'] },
+      { code: 'ACC', name: 'Accounts & Billing', routes: ['#/accounts'] },
+      { code: 'CLER', name: 'Clerical & Office', routes: ['#/clerical'] },
+    ];
+    const moduleResults = [];
+    const navigationCount = await adminPage.evaluate(() => performance.getEntriesByType('navigation').length);
+    captureModuleErrors = true;
+    for (const module of moduleChecks) {
+      activeModuleRoute = `${module.code} department creation`;
+      await adminPage.locator('#side a[href="#/admin"]').click();
+      await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+      await adminPage.locator('#department-form select[name="department_code"]').selectOption(module.code);
+      await adminPage.locator('#department-form button[type="submit"]').click();
+      await adminPage.locator('#deptsel option').filter({ hasText: module.name }).waitFor({ state: 'attached' });
+      assert.equal(await adminPage.locator('#deptsel').inputValue(),
+        await adminPage.locator('#deptsel option').filter({ hasText: module.name }).getAttribute('value'),
+        `${module.code} was created but not selected in the top department dropdown.`);
+      for (const href of module.routes) {
+        activeModuleRoute = `${module.code} ${href}`;
+        const link = adminPage.locator(`#side a[href="${href}"]`);
+        await link.waitFor({ state: 'visible' });
+        await link.click();
+        await adminPage.waitForFunction((expected) => window.location.hash === expected, href);
+        const view = adminPage.locator('#view > [data-route-generation]');
+        await view.locator(':scope > *').first().waitFor({ state: 'visible' });
+        const text = await view.innerText();
+        const errorCard = text.split('\n')[0].startsWith('⚠️');
+        if (module.code === 'SSR' && href === '#/wall') {
+          assert.match(text, /Camera register is not configured for this department/,
+            'SSR Camera Wall did not explain how to configure a missing camera register.');
+        }
+        moduleResults.push({ code: module.code, route: href, errorCard, text: errorCard ? text.split('\n')[0] : '' });
+      }
+    }
+    assert.equal(await adminPage.evaluate(() => performance.getEntriesByType('navigation').length), navigationCount,
+      'Creating departments unexpectedly reloaded the page.');
+    assert.equal(moduleIssues.length, 0, `New-module pages had browser errors: ${moduleIssues.join('; ')}`);
+    for (const result of moduleResults) {
+      if (result.errorCard) {
+        console.log(`FOUND BUG ${result.code} ${result.route}: ${redact(result.text)}`);
+      } else {
+        console.log(`PASS new department route ${result.code} ${result.route} rendered without an application error`);
+      }
+    }
     console.log(`UI smoke suite passed: 6 flow groups, 11 owner routes, ${Date.now() - startedAt}ms.`);
   } finally {
     const cleanupErrors = [];
