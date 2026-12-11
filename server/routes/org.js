@@ -103,6 +103,11 @@ r.post('/departments', auth, async (req, res) => {
     return res.status(400).json({ error: 'Enter a department code (2–12 letters/numbers), name, and optional Urdu name or icon' });
   }
   try {
+    const duplicate = await db.prepare(`SELECT id FROM departments
+      WHERE UPPER(TRIM(code))=? OR LOWER(TRIM(name))=LOWER(TRIM(?))
+        OR (?='ADM' AND LOWER(TRIM(name))='admin')
+      LIMIT 1`).get(code, name, code);
+    if (duplicate) return res.status(409).json({ error: 'A department with this code or name already exists' });
     let department;
     await db.transaction(async () => {
       const created = await db.prepare('INSERT INTO departments (code,name,name_ur,icon,active) VALUES (?,?,?,?,1)')
@@ -114,7 +119,7 @@ r.post('/departments', auth, async (req, res) => {
     return res.status(201).json(department);
   } catch (error) {
     const duplicate = error.code === '23505' || String(error.code || '').startsWith('SQLITE_CONSTRAINT');
-    return res.status(duplicate ? 409 : 500).json({ error: duplicate ? 'A department with this code already exists' : 'Could not create department' });
+    return res.status(duplicate ? 409 : 500).json({ error: duplicate ? 'A department with this code or name already exists' : 'Could not create department' });
   }
 });
 
