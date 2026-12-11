@@ -133,6 +133,7 @@ r.post('/patrol/rounds/:id/scan', auth, async (req, res) => {
 });
 
 r.post('/patrol/rounds/:id/cancel', auth, async (req, res) => {
+  if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
   const reason = String((req.body || {}).reason || '').trim();
   if (!reason || reason.length > 500) return res.status(400).json({ error: 'Enter a cancellation reason up to 500 characters' });
   const round = await db.prepare('SELECT id,department_id,user_id,status FROM patrol_rounds WHERE id=?').get(req.params.id);
