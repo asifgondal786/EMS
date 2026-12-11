@@ -106,6 +106,7 @@ r.get('/tasks', auth, async (req, res) => {
 });
 
 r.post('/tasks', auth, async (req, res) => {
+  if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
   try { res.status(201).json(await createTask(req.user, req.body || {})); }
   catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
