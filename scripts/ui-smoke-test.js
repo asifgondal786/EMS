@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const Database = require('better-sqlite3');
 
 const root = path.resolve(__dirname, '..');
 const port = String(process.env.PORT || '3240');
@@ -155,6 +156,14 @@ async function main() {
     if (parsedPort !== 0) assert.equal(actualPort, parsedPort, 'UI server did not use PORT.');
     console.log(`Disposable UI server PID: ${child.pid}`);
 
+    const fixtureDb = new Database(dbFile);
+    try {
+      const tech = fixtureDb.prepare("SELECT id FROM departments WHERE code='TECH'").get();
+      const auditorUser = fixtureDb.prepare("SELECT id FROM users WHERE username='auditor'").get();
+      assert(tech && auditorUser, 'UI picker fixture could not find the seeded Technical department and auditor.');
+      fixtureDb.prepare('UPDATE users SET department_id=? WHERE id=?').run(tech.id, auditorUser.id);
+    } finally { fixtureDb.close(); }
+
     const { chromium } = require('playwright');
     const executablePath = process.env.ECMS_BROWSER_EXECUTABLE_PATH
       ? path.resolve(process.env.ECMS_BROWSER_EXECUTABLE_PATH)
@@ -290,6 +299,29 @@ async function main() {
         const createTask = page.getByRole('button', { name: /New task/i });
         await createTask.waitFor({ state: 'visible' });
         assert.equal(await createTask.isEnabled(), true, `Owner cannot create tasks from ${label}.`);
+        if (href === '#/tasks') {
+          await createTask.click();
+          const assigneePicker = page.locator('#ntf select[name="assignee_id"]');
+          await assigneePicker.waitFor({ state: 'visible' });
+          assert.equal((await assigneePicker.locator('option').allTextContents()).includes('Internal Auditor'), false,
+            'New task picker includes the seeded auditor.');
+          await page.getByRole('button', { name: 'Close' }).click();
+          await assigneePicker.waitFor({ state: 'detached' });
+        }
+      }
+      if (href === '#/chat') {
+        const chatIssueStart = issuesFor('owner Chat Boards').length;
+        const technicalBoard = page.locator('.chlist a[data-c]').filter({ hasText: 'Technical' });
+        await technicalBoard.waitFor({ state: 'visible' });
+        await technicalBoard.click();
+        const messageKind = page.locator('#cf select[name="kind"]');
+        await messageKind.waitFor({ state: 'visible' });
+        await messageKind.selectOption('task');
+        const assigneePicker = page.locator('#asg');
+        await assigneePicker.waitFor({ state: 'visible' });
+        assert.equal((await assigneePicker.locator('option').allTextContents()).includes('Internal Auditor'), false,
+          'Chat task picker includes the seeded auditor.');
+        await checkScreen('owner Chat Boards', chatIssueStart);
       }
     }
     console.log(`PASS owner navigation and clean rendering for ${ownerRoutes.length} main screens`);

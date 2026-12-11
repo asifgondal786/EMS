@@ -74,8 +74,10 @@ async function createTask(user, b, extra = {}) {
   if (!title) throw httpErr(400, 'title required');
   if (title.length > 200 || description.length > 5000) throw httpErr(400, 'Task title or description is too long');
   let assignee = b.assignee_id ? Number(b.assignee_id) : user.id;
-  const au = await db.prepare('SELECT id, department_id FROM users WHERE id=? AND active=1').get(assignee);
-  if (!au || au.department_id !== deptId) throw httpErr(400, 'Assignee must be an active employee of this department');
+  const au = await db.prepare('SELECT id, department_id, role FROM users WHERE id=? AND active=1').get(assignee);
+  if (!au) throw httpErr(400, 'Assignee must be an active employee of this department');
+  if (au.role === 'auditor') throw httpErr(400, 'Auditors cannot be assigned tasks');
+  if (au.department_id !== deptId) throw httpErr(400, 'Assignee must be an active employee of this department');
   if (assignee !== user.id && !canManageDept(user, deptId)) throw httpErr(403, 'Only a supervisor, head or owner can assign work to others');
   const v = await validateTaskCustom(user, deptId, b.custom, {}, !!extra.relax);
   if (!v.ok) throw httpErr(400, v.errors.join('; '));
@@ -196,6 +198,10 @@ r.put('/tasks/:id', auth, async (req, res) => {
   const v = b.custom !== undefined ? await validateTaskCustom(req.user, t.department_id, b.custom, previous) : { ok: true, data: previous };
   if (!v.ok) return res.status(400).json({ error: v.errors.join('; ') });
   const assignee = b.assignee_id ? Number(b.assignee_id) : t.assignee_id;
+  if (b.assignee_id) {
+    const target = await db.prepare('SELECT role FROM users WHERE id=?').get(assignee);
+    if (target && target.role === 'auditor') return res.status(400).json({ error: 'Auditors cannot be assigned tasks' });
+  }
   await db.prepare('UPDATE tasks SET title=?, description=?, assignee_id=?, trade_id=?, priority=?, due_at=?, est_minutes=?, custom=?, updated_at=? WHERE id=?')
     .run(title, description || null, assignee, b.trade_id ?? t.trade_id,
       PRIORITIES.includes(b.priority) ? b.priority : t.priority, b.due_at ?? t.due_at, b.est_minutes ?? t.est_minutes, JSON.stringify(v.data), now(), t.id);
