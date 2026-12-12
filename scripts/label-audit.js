@@ -270,6 +270,7 @@ async function saveScreenshot(page, name) {
     const departmentSelect = page.locator('#deptsel');
     if (await departmentSelect.count()) await departmentSelect.selectOption({ label: 'Technical' });
     await openNavigation(page, '#/admin');
+    await page.locator('#toggle-setup-sections').click();
     await page.locator('#ruleBuilder').waitFor();
     await auditPage(page, 'Setup');
     await auditPage(page, 'field editor');

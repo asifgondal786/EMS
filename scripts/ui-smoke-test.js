@@ -363,6 +363,12 @@ async function main() {
         await page.locator('.setup-checklist-item').first().waitFor({ state: 'visible' });
         assert.equal(await page.locator('.setup-checklist-item').count(), 4,
           'Owner Setup checklist did not list department, camera, camera and employee setup states.');
+        assert.equal(await page.locator('#industry-template-card').isVisible(), false,
+          'Advanced industry templates are visible in the default department Setup view.');
+        await page.locator('#toggle-setup-sections').click();
+        await page.locator('#industry-template-card').waitFor({ state: 'visible' });
+        await page.locator('#toggle-setup-sections').click();
+        await page.locator('#industry-template-card').waitFor({ state: 'hidden' });
         assert.equal(await page.locator('#search-button').count(), 1, 'Owner search button is missing.');
         await page.keyboard.press('Control+K');
         await page.locator('#global-search').waitFor({ state: 'visible' });
@@ -431,6 +437,7 @@ async function main() {
     await headPage.getByRole('button', { name: /PBX Live Status/ }).click();
     assert.equal((await amiUnavailableResponse).status(), 503, 'Unconfigured AMI did not return the expected unavailable status.');
     await headPage.getByText('Asterisk AMI is not configured').waitFor({ state: 'visible' });
+    expectedAmiUnavailable = false;
     assert.equal(amiUiErrors.length, 0, `PBX Live Status had browser errors: ${amiUiErrors.join('; ')}`);
     await headPage.locator('#logout').click();
     await headPage.locator('#lf').waitFor({ state: 'visible' });
@@ -629,8 +636,20 @@ async function main() {
       && response.request().method() === 'PUT');
     await cameraModuleToggle.check();
     assert.equal((await cameraModuleResponse).status(), 200, 'Owner could not enable Camera Wall for Quality Control.');
+    await adminPage.locator('#side a[href="#/admin"]').click();
+    await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+    await adminPage.locator('#camera-setup-panel').waitFor({ state: 'visible' });
+    assert.equal(await adminPage.locator('[data-setup-section="trades"]').isVisible(), false,
+      'Trades are shown by default for a Camera Wall-only custom department.');
+    assert.equal(await adminPage.locator('[data-setup-section="task-fields"]').isVisible(), false,
+      'Task workforce fields are shown by default for a Camera Wall-only custom department.');
+    assert.equal(await adminPage.locator('[data-setup-section="essential"]').filter({ hasText: 'Registers' }).isVisible(), true,
+      'Registers are hidden by default for the Camera Wall-only custom department.');
+    assert.equal(await adminPage.locator('[data-setup-section="essential"]').filter({ hasText: 'Employees' }).isVisible(), true,
+      'Employees are hidden by default for the Camera Wall-only custom department.');
+    await adminPage.locator('#camera-setup-panel a[href="#/wall"]').click();
+    await adminPage.waitForFunction(() => window.location.hash === '#/wall');
     await adminPage.locator('#side a[href="#/wall"]').waitFor({ state: 'visible' });
-    await adminPage.locator('#side a[href="#/wall"]').click();
     await adminPage.locator('#setup-camera-wall').waitFor({ state: 'visible' });
     await adminPage.locator('#setup-camera-wall').click();
     await adminPage.locator('#add-camera').waitFor({ state: 'visible' });
@@ -760,6 +779,27 @@ async function main() {
         await link.waitFor({ state: 'visible' });
         await link.click();
         await adminPage.waitForFunction((expected) => window.location.hash === expected, href);
+        if (module.code === 'VEH' && href === '#/fleet') {
+          await adminPage.locator('a[href="#/admin/fleet"]').click();
+          await adminPage.waitForFunction(() => window.location.hash === '#/admin/fleet');
+          await adminPage.locator('#fleet-setup-panel').waitFor({ state: 'visible' });
+          assert.equal(await adminPage.locator('#camera-setup-panel').count(), 0,
+            'Fleet Setup unexpectedly shows the Camera setup panel.');
+          assert.equal(await adminPage.locator('[data-setup-section="trades"]').isVisible(), true,
+            'Trades are hidden by default for Vehicular Setup.');
+          assert.equal(await adminPage.locator('[data-setup-section="task-fields"]').isVisible(), true,
+            'Task custom fields are hidden by default for Vehicular Setup.');
+          assert.equal(await adminPage.locator('#ruleBuilder').isVisible(), false,
+            'Advanced register rules are visible by default for Vehicular Setup.');
+          await adminPage.locator('#toggle-setup-sections').click();
+          assert.equal(await adminPage.locator('#ruleBuilder').isVisible(), true,
+            'Show all sections did not reveal register rules for Vehicular Setup.');
+          await adminPage.locator('#toggle-setup-sections').click();
+          assert.equal(await adminPage.locator('#ruleBuilder').isVisible(), false,
+            'Show fewer sections did not restore the default Vehicular Setup view.');
+          await adminPage.locator('#side a[href="#/fleet"]').click();
+          await adminPage.waitForFunction(() => window.location.hash === '#/fleet');
+        }
         if (module.code === 'SSR' && href === '#/wall') {
           await adminPage.locator('#setup-camera-wall').waitFor({ state: 'visible' });
           await adminPage.locator('#setup-camera-wall').click();
@@ -796,9 +836,34 @@ async function main() {
             'A complete Camera Wall setup card is still visible on the wall.');
           await adminPage.locator('#side a[href="#/admin"]').click();
           await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+          await adminPage.locator('#camera-setup-panel').waitFor({ state: 'visible' });
+          await adminPage.locator('#camera-setup-panel a[href="#/wall"]').getByText('Add your first camera').waitFor({ state: 'visible' });
+          assert.equal(await adminPage.locator('[data-setup-section="essential"]').filter({ hasText: 'Registers' }).isVisible(), true,
+            'Registers are hidden by default for a Camera Wall department.');
+          assert.equal(await adminPage.locator('[data-setup-section="essential"]').filter({ hasText: 'Employees' }).isVisible(), true,
+            'Employees are hidden by default for a Camera Wall department.');
+          assert.equal(await adminPage.locator('[data-setup-section="trades"]').isVisible(), false,
+            'Trades are shown by default for a Camera Wall department.');
+          assert.equal(await adminPage.locator('[data-setup-section="task-fields"]').isVisible(), false,
+            'Task workforce fields are shown by default for a Camera Wall department.');
+          await adminPage.setViewportSize({ width: 380, height: 844 });
+          assert.equal(await adminPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
+            'Camera Setup overflows horizontally at 380px.');
+          await adminPage.setViewportSize({ width: 1360, height: 900 });
+          await adminPage.locator('#toggle-setup-sections').click();
+          await adminPage.locator('[data-setup-section="trades"]').waitFor({ state: 'visible' });
           await adminPage.locator('#industry-template-card').waitFor({ state: 'visible' });
+          await adminPage.locator('#toggle-setup-sections').click();
+          await adminPage.locator('[data-setup-section="trades"]').waitFor({ state: 'hidden' });
           assert.equal(await adminPage.locator('#setup-camera-wall').count(), 0,
             'A complete Camera Wall setup card is still visible in Setup.');
+          await adminPage.locator('#camera-setup-panel a[href="#/wall"]').click();
+          await adminPage.waitForFunction(() => window.location.hash === '#/wall');
+          await adminPage.locator('a[href="#/admin/camera"]').click();
+          await adminPage.waitForFunction(() => window.location.hash === '#/admin/camera');
+          await adminPage.locator('#camera-setup-panel').waitFor({ state: 'visible' });
+          await adminPage.locator('#side a[href="#/admin"]').click();
+          await adminPage.waitForFunction(() => window.location.hash === '#/admin');
           const streamTypeField = cameraDiagnostic.camera.fields.find((field) => field.key === 'stream_type');
           const removeFieldStatus = await adminPage.evaluate(async (fieldId) => {
             const token = sessionStorage.getItem('ecmsToken');
@@ -819,6 +884,9 @@ async function main() {
           await adminPage.locator('#side a[href="#/wall"]').click();
           await adminPage.waitForFunction(() => window.location.hash === '#/wall');
           await adminPage.locator('#setup-camera-wall').waitFor({ state: 'visible' });
+          await adminPage.locator('a[href="#/admin/camera"]').click();
+          await adminPage.waitForFunction(() => window.location.hash === '#/admin/camera');
+          await adminPage.locator('#camera-setup-panel').waitFor({ state: 'visible' });
           await adminPage.locator('#side a[href="#/admin"]').click();
           await adminPage.waitForFunction(() => window.location.hash === '#/admin');
           await adminPage.locator('#setup-camera-wall').waitFor({ state: 'visible' });
@@ -1001,12 +1069,15 @@ async function main() {
       'Creating departments unexpectedly reloaded the page.');
     await adminPage.locator('#side a[href="#/admin"]').click();
     await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+    await adminPage.locator('#toggle-setup-sections').click();
     await adminPage.locator('#industry-template-card').waitFor({ state: 'visible' });
     await adminPage.locator('[data-template-preview="workshop-fleet"]').click();
     await adminPage.locator('.modal').waitFor({ state: 'visible' });
     await adminPage.getByRole('button', { name: 'Apply template', exact: true }).click();
     await adminPage.locator('.modal').waitFor({ state: 'detached' });
     const departmentCountAfterFirstApply = await adminPage.locator('#deptsel option').count();
+    await adminPage.locator('#toggle-setup-sections').click();
+    await adminPage.locator('#industry-template-card').waitFor({ state: 'visible' });
     await adminPage.locator('[data-template-preview="workshop-fleet"]').click();
     await adminPage.locator('.modal').waitFor({ state: 'visible' });
     await adminPage.getByRole('button', { name: 'Apply template', exact: true }).click();
