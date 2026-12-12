@@ -14,6 +14,7 @@ let deferredInstallPrompt = null;
 let appInstalled = false;
 const OFFLINE_SESSION_KEY = 'ecmsOfflineSession';
 const PENDING_LOGOUT_TIMEOUT_MS = 15000;
+const VOICE_NOTES_UNAVAILABLE_CODE = 'voice_notes_unavailable';
 
 const I18N = {
   en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', tickets: 'Fault Tickets', supply: 'Supply & Indents', fleet: 'Fleet & GPS', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', secops: 'Security Ops', handover: 'Shift handover', incidents: 'Incidents', panic: 'Panic alert', gateLog: 'Vehicle & material', equipment: 'Keys & equipment', clockIn: 'Clock in', clockOut: 'Clock out', clockQr: 'QR', clockGps: 'GPS', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
@@ -94,7 +95,13 @@ Object.assign(I18N.en, {
   attachImage: 'Attach image',
   attachmentOfflineReason: 'Attachments can only be uploaded while online.',
   attachmentUnavailableReason: 'Attachments are temporarily disabled because secure scanning is unavailable.',
+  attachmentStorageNotDurableReason: 'Attachments need durable server storage, which this deployment does not have yet.',
+  attachmentStorageUnavailableReason: 'Attachments need writable server storage, which is currently unavailable.',
+  chatLoading: 'Loading chat…',
+  chatLoadFailed: 'Could not load this chat. Select the board to try again.',
   attachmentNotReadyReason: 'Attachments are not ready yet. Try again after the update is applied.',
+  voiceStorageNotDurableReason: 'Voice notes need server storage that this deployment does not have yet.',
+  voiceStorageUnavailableReason: 'Voice notes need writable server storage, which is currently unavailable.',
   attachmentSizeError: 'Images must be 5 MB or smaller.',
   attachmentTypeError: 'Choose a JPEG, PNG or WebP image.',
   uploadingAttachment: 'Uploading and scanning…',
@@ -178,7 +185,13 @@ Object.assign(I18N.ur, {
   attachImage: 'تصویر منسلک کریں',
   attachmentOfflineReason: 'منسلکات صرف آن لائن اپ لوڈ ہو سکتی ہیں۔',
   attachmentUnavailableReason: 'محفوظ اسکینر دستیاب نہیں، اس لیے منسلکات عارضی طور پر بند ہیں۔',
+  attachmentStorageNotDurableReason: 'منسلکات کے لیے مستقل سرور اسٹوریج درکار ہے، جو اس تعیناتی میں دستیاب نہیں۔',
+  attachmentStorageUnavailableReason: 'منسلکات کے لیے قابلِ تحریر سرور اسٹوریج درکار ہے، جو فی الحال دستیاب نہیں۔',
+  chatLoading: 'چیٹ لوڈ ہو رہی ہے…',
+  chatLoadFailed: 'یہ چیٹ لوڈ نہیں ہو سکی۔ دوبارہ کوشش کے لیے بورڈ منتخب کریں۔',
   attachmentNotReadyReason: 'منسلکات ابھی تیار نہیں۔ اپ ڈیٹ کے بعد دوبارہ کوشش کریں۔',
+  voiceStorageNotDurableReason: 'وائس نوٹس کے لیے سرور اسٹوریج درکار ہے، جو اس تعیناتی میں دستیاب نہیں۔',
+  voiceStorageUnavailableReason: 'وائس نوٹس کے لیے قابلِ تحریر سرور اسٹوریج درکار ہے، جو فی الحال دستیاب نہیں۔',
   attachmentSizeError: 'تصویر 5 ایم بی یا اس سے چھوٹی ہونی چاہیے۔',
   attachmentTypeError: 'JPEG، PNG یا WebP تصویر منتخب کریں۔',
   uploadingAttachment: 'اپ لوڈ اور اسکین ہو رہا ہے…',
@@ -188,6 +201,14 @@ Object.assign(I18N.ur, {
   attachmentScanFailed: 'اپ لوڈ مسترد یا قرنطینہ ہوا۔ جاری رکھنے سے پہلے اسے ہٹائیں۔',
 });
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
+const mediaUnavailableText = (code, reason) => {
+  if (code === VOICE_NOTES_UNAVAILABLE_CODE) {
+    return reason === 'storage_not_durable' ? t('voiceStorageNotDurableReason') : t('voiceStorageUnavailableReason');
+  }
+  if (code === 'storage_not_durable') return t('attachmentStorageNotDurableReason');
+  if (code === 'storage_unavailable') return t('attachmentStorageUnavailableReason');
+  return '';
+};
 
 const STATUS = { not_started: 'Not started', in_progress: 'In progress', paused: 'Paused', blocked: 'Blocked', review: 'Waiting review', done: 'Done' };
 const STATE_LABEL = { working: 'Working', break: 'On break', blocked: 'Blocked', review: 'In review', assigned: 'Assigned', idle: 'Idle' };
@@ -285,8 +306,13 @@ async function api(method, url, body, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.user) { expireSession(); const error = new Error('Session expired'); error.status = 401; throw error; }
   if (!res.ok) {
-    if (res.status >= 500) { const queued = await enqueue(); if (queued) return queued; }
-    const error = new Error(data.error || 'Request failed'); error.status = res.status; throw error;
+    const error = new Error(mediaUnavailableText(data.code, data.reason) || data.error || 'Request failed');
+    error.status = res.status;
+    error.code = data.code;
+    if (res.status >= 500 && error.code !== VOICE_NOTES_UNAVAILABLE_CODE) {
+      const queued = await enqueue(); if (queued) return queued;
+    }
+    throw error;
   }
   return data;
 }
@@ -331,12 +357,13 @@ async function syncOfflineQueue(retryBlocked = false) {
   const blockedChannels = new Set();
   try {
     for (const item of await window.ecmsOffline.list(state.user.id)) {
+      if (item.errorCode === VOICE_NOTES_UNAVAILABLE_CODE) continue;
       if (item.channelId && blockedChannels.has(item.channelId)) continue;
       if (['failed', 'blocked'].includes(item.status) && !retryBlocked) {
         if (item.channelId) blockedChannels.add(item.channelId);
         continue;
       }
-      await window.ecmsOffline.update(item.idempotencyKey, { status: 'sending', error: null });
+      await window.ecmsOffline.update(item.idempotencyKey, { status: 'sending', error: null, errorCode: null });
       try {
         const response = await api(item.method, item.url, item.body, { queueable: true, idempotencyKey: item.idempotencyKey, replay: true });
         if (item.clientId && response && response.id) {
@@ -345,8 +372,9 @@ async function syncOfflineQueue(retryBlocked = false) {
         await window.ecmsOffline.update(item.idempotencyKey, { status: 'sent', serverId: response && response.id || null });
         await window.ecmsOffline.remove(item.idempotencyKey); synced++;
       } catch (error) {
-        if (error.status && error.status >= 400 && error.status < 500 && error.status !== 401) {
-          await window.ecmsOffline.update(item.idempotencyKey, { status: 'failed', error: error.message });
+        if (error.code === VOICE_NOTES_UNAVAILABLE_CODE
+          || (error.status && error.status >= 400 && error.status < 500 && error.status !== 401)) {
+          await window.ecmsOffline.update(item.idempotencyKey, { status: 'failed', error: error.message, errorCode: error.code || null });
           if (item.channelId) blockedChannels.add(item.channelId);
           toast('A queued update needs attention: ' + error.message, true); continue;
         }
@@ -1798,6 +1826,7 @@ views.chat = async (root) => {
   let uploadedAttachment = null; let quarantinedAttachmentId = null; let attachmentObjectUrl = null;
   let attachmentCapability = null;
   let uploadingAttachment = false;
+  let channelLoading = false;
   const KIND_ICON = { discussion: '💬', task: '📌', query: '❓', notice: '📢', status: '📍', suggestion: '💡' };
   const statusLabel = { pending: 'Pending', sending: 'Sending', failed: 'Failed', blocked: 'Failed', sent: 'Sent' };
   async function channelOutbox(channelId) {
@@ -1819,6 +1848,7 @@ views.chat = async (root) => {
       queue_sequence: item.sequence,
       queue_key: item.idempotencyKey,
       queue_error: item.error,
+      queue_error_code: item.errorCode || null,
       acks: 0,
       acked: false,
     };
@@ -1827,64 +1857,78 @@ views.chat = async (root) => {
     const requestId = ++channelLoad;
     cur = ch;
     if (!cur) { msgs = []; draw(false); return; }
-    const channelId = Number(ch.id);
-    sessionStorage.setItem(channelStorageKey, String(channelId));
-    if (state.offlineMode || !navigator.onLine) {
-      attachmentCapability = null;
-    } else {
-      try {
-        attachmentCapability = await api('GET', '/chat/attachments/capability');
-      } catch (error) {
-        attachmentCapability = { attachmentsEnabled: false, imageEnabled: false, reason: 'not_ready' };
-        toast(error.message, true);
+    channelLoading = true;
+    draw(false);
+    try {
+      const channelId = Number(ch.id);
+      sessionStorage.setItem(channelStorageKey, String(channelId));
+      if (!state.offlineMode && navigator.onLine) {
+        try {
+          attachmentCapability = await api('GET', '/chat/attachments/capability');
+        } catch (error) {
+          attachmentCapability = {
+            attachmentsEnabled: false, imageEnabled: false, reason: 'not_ready',
+            voiceNotesEnabled: false, voiceNotesReason: 'storage_unavailable',
+          };
+          toast(error.message, true);
+        }
       }
-    }
-    if (cancelled || requestId !== channelLoad) return;
-    const cachedMessages = await window.ecmsOffline.getChatMessages(state.user.id, channelId);
-    if (cancelled || requestId !== channelLoad) return;
-    const cache = cachedMessages || [];
-    let messages = cache;
-    if (state.offlineMode || !navigator.onLine) messages = cache;
-    else {
-      try {
-        const url = `/channels/${channelId}/messages${kindFilter ? '?kind=' + kindFilter : ''}`;
-        const latest = await api('GET', url);
-        if (cancelled || requestId !== channelLoad) return;
-        messages = await window.ecmsOffline.putChatMessages(state.user.id, channelId, latest);
-      } catch (error) {
-        if (cancelled || requestId !== channelLoad) return;
-        if (!isTransientApiError(error) || cachedMessages === null) throw error;
-        messages = cache;
+      if (cancelled || requestId !== channelLoad) return;
+      const cachedMessages = await window.ecmsOffline.getChatMessages(state.user.id, channelId);
+      if (cancelled || requestId !== channelLoad) return;
+      const cache = cachedMessages || [];
+      let messages = cache;
+      if (state.offlineMode || !navigator.onLine) messages = cache;
+      else {
+        try {
+          const url = `/channels/${channelId}/messages${kindFilter ? '?kind=' + kindFilter : ''}`;
+          const latest = await api('GET', url);
+          if (cancelled || requestId !== channelLoad) return;
+          messages = await window.ecmsOffline.putChatMessages(state.user.id, channelId, latest);
+        } catch (error) {
+          if (cancelled || requestId !== channelLoad) return;
+          if (!isTransientApiError(error) || cachedMessages === null) throw error;
+          messages = cache;
+        }
       }
-    }
-    if (cancelled || requestId !== channelLoad) return;
-    msgs = kindFilter ? messages.filter((message) => message.kind === kindFilter) : messages;
-    channelItems = await channelOutbox(channelId);
-    if (cancelled || requestId !== channelLoad) return;
-    const pendingAcks = new Set(channelItems.map((item) => {
-      const match = String(item.url).match(/^\/messages\/(\d+)\/ack$/);
-      return match ? Number(match[1]) : null;
-    }).filter(Boolean));
-    msgs = window.ecmsOffline.reconcileMessages(
-      msgs.map((message) => pendingAcks.has(Number(message.id)) ? { ...message, acked: true, ack_pending: true } : message),
-      channelItems.filter((item) => /\/(?:messages|voice-notes)$/.test(item.url)).map(localMessage),
-    );
-    cur = channels.find((channel) => Number(channel.id) === channelId) || ch;
-    const lastMessageId = msgs.reduce((maximum, message) => Math.max(maximum, Number(message.id) || 0), 0);
-    if (state.user.role !== 'auditor' && lastMessageId > Number(cur.last_read_message_id || 0)) {
-      cur.last_read_message_id = lastMessageId;
-      cur.unread_count = 0;
-      await window.ecmsOffline.putChatChannels(state.user.id, channels);
       if (cancelled || requestId !== channelLoad) return;
-      const result = await api('POST', `/channels/${channelId}/read-cursor`, { last_read_message_id: lastMessageId }, { queueable: true, channelId });
+      msgs = kindFilter ? messages.filter((message) => message.kind === kindFilter) : messages;
+      channelItems = await channelOutbox(channelId);
       if (cancelled || requestId !== channelLoad) return;
-      if (!result.queued) {
-        cur.last_read_message_id = Number(result.last_read_message_id);
+      const pendingAcks = new Set(channelItems.map((item) => {
+        const match = String(item.url).match(/^\/messages\/(\d+)\/ack$/);
+        return match ? Number(match[1]) : null;
+      }).filter(Boolean));
+      msgs = window.ecmsOffline.reconcileMessages(
+        msgs.map((message) => pendingAcks.has(Number(message.id)) ? { ...message, acked: true, ack_pending: true } : message),
+        channelItems.filter((item) => /\/(?:messages|voice-notes)$/.test(item.url)).map(localMessage),
+      );
+      cur = channels.find((channel) => Number(channel.id) === channelId) || ch;
+      const lastMessageId = msgs.reduce((maximum, message) => Math.max(maximum, Number(message.id) || 0), 0);
+      if (state.user.role !== 'auditor' && lastMessageId > Number(cur.last_read_message_id || 0)) {
+        cur.last_read_message_id = lastMessageId;
+        cur.unread_count = 0;
         await window.ecmsOffline.putChatChannels(state.user.id, channels);
-      } else channelItems = await channelOutbox(channelId);
+        if (cancelled || requestId !== channelLoad) return;
+        const result = await api('POST', `/channels/${channelId}/read-cursor`, { last_read_message_id: lastMessageId }, { queueable: true, channelId });
+        if (cancelled || requestId !== channelLoad) return;
+        if (!result.queued) {
+          cur.last_read_message_id = Number(result.last_read_message_id);
+          await window.ecmsOffline.putChatChannels(state.user.id, channels);
+        } else channelItems = await channelOutbox(channelId);
+      }
+      if (cancelled || requestId !== channelLoad) return;
+      channelLoading = false;
+      draw(true);
+    } catch (error) {
+      if (!cancelled && requestId === channelLoad) {
+        channelLoading = false;
+        root.innerHTML = `<div class="card">${esc(t('chatLoadFailed'))}</div>`;
+      }
+      throw error;
+    } finally {
+      if (requestId === channelLoad) channelLoading = false;
     }
-    if (cancelled || requestId !== channelLoad) return;
-    draw(true);
   }
   async function refreshChannelList() {
     channels = await chatChannelList();
@@ -1915,7 +1959,7 @@ views.chat = async (root) => {
     const voice = /^voice-note:([0-9a-f-]{36})$/i.exec(m.body || '');
     const voiceUnavailable = state.offlineMode || !navigator.onLine;
     const syncStatus = m.sync_status || (m.pending ? 'pending' : '');
-    const syncControls = m.pending ? `<span class="small ${syncStatus === 'failed' ? 'sync-error' : 'muted'}"> · ${esc(statusLabel[syncStatus] || 'Pending')}${m.queue_error ? `: ${esc(m.queue_error)}` : ''}</span><button class="btn sm" data-retry="${esc(m.queue_key)}">Retry</button><button class="btn sec sm" data-discard="${esc(m.queue_key)}">Discard</button>` : syncStatus === 'sent' ? '<span class="small muted"> · Sent</span>' : '';
+    const syncControls = m.pending ? `<span class="small ${syncStatus === 'failed' ? 'sync-error' : 'muted'}"> · ${esc(statusLabel[syncStatus] || 'Pending')}${m.queue_error ? `: ${esc(m.queue_error)}` : ''}</span>${m.queue_error_code === VOICE_NOTES_UNAVAILABLE_CODE ? '' : `<button class="btn sm" data-retry="${esc(m.queue_key)}">Retry</button>`}<button class="btn sec sm" data-discard="${esc(m.queue_key)}">Discard</button>` : syncStatus === 'sent' ? '<span class="small muted"> · Sent</span>' : '';
     return `<div class="msg k-${esc(m.kind)} ${mine ? 'mine' : ''} ${syncStatus === 'failed' ? 'sync-failed' : ''}" data-id="${esc(m.id)}">
       <div><span class="who">${esc(m.user_name)}</span><span class="when">${KIND_ICON[m.kind]} ${esc(m.kind)} · ${dt(m.created_at)}${syncControls}</span></div>
       ${voice ? `<div>${m.pending ? '<span class="muted small">Voice note is stored on this device</span>' : voiceUnavailable ? `<button class="btn sec sm" type="button" disabled title="${esc(t('voiceOfflineReason'))}">▶ ${esc(t('playVoiceNote'))}</button><span class="muted small">${esc(t('voiceOfflineReason'))}</span>` : `<button class="btn sec sm" data-voice="${voice[1]}">▶ ${esc(t('playVoiceNote'))}</button>`}</div>` : m.body ? `<div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>` : ''}
@@ -1926,6 +1970,10 @@ views.chat = async (root) => {
   }
   function draw(scroll) {
     if (cancelled) return;
+    if (channelLoading) {
+      root.innerHTML = `<div class="card muted">${esc(t('chatLoading'))}</div>`;
+      return;
+    }
     if (!cur) {
       root.innerHTML = `<div class="card">${state.offlineMode ? 'No cached chat boards are available in this tab.' : 'No chat boards are available.'}</div>`;
       return;
@@ -1935,10 +1983,21 @@ views.chat = async (root) => {
     const attachmentDisabledReason = () => {
       if (state.offlineMode || !navigator.onLine) return t('attachmentOfflineReason');
       if (!attachmentCapability || !attachmentCapability.attachmentsEnabled || !attachmentCapability.imageEnabled) {
-        return attachmentCapability && attachmentCapability.reason === 'not_ready'
-          ? t('attachmentNotReadyReason') : t('attachmentUnavailableReason');
+        if (attachmentCapability && attachmentCapability.reason === 'not_ready') return t('attachmentNotReadyReason');
+        if (attachmentCapability && attachmentCapability.reason === 'storage_not_durable') return t('attachmentStorageNotDurableReason');
+        if (attachmentCapability && attachmentCapability.reason === 'storage_unavailable') return t('attachmentStorageUnavailableReason');
+        return t('attachmentUnavailableReason');
       }
       return '';
+    };
+    const voiceNoteDisabledReason = () => {
+      if (attachmentCapability && attachmentCapability.voiceNotesEnabled === false) {
+        return attachmentCapability.voiceNotesReason === 'storage_not_durable'
+          ? t('voiceStorageNotDurableReason') : t('voiceStorageUnavailableReason');
+      }
+      if (state.offlineMode || !navigator.onLine) return '';
+      return !attachmentCapability || attachmentCapability.voiceNotesEnabled !== true
+        ? t('voiceStorageUnavailableReason') : '';
     };
     const auxiliaryQueue = channelItems.filter((item) => !/\/(?:messages|voice-notes)$/.test(item.url));
     const queueLabel = (item) => /\/ack$/.test(item.url) ? 'Notice acknowledgement'
@@ -1953,7 +2012,8 @@ views.chat = async (root) => {
         ${state.user.role === 'auditor' ? '<div class="composer muted">Read-only (auditor)</div>' : `<form class="composer" id="cf">
           <div class="row"><select name="kind" class="inline"><option value="discussion">💬 Discussion</option><option value="query">❓ Query</option><option value="status">📍 Status update</option><option value="suggestion">💡 Suggestion</option>${!state.offlineMode && mgrHere() ? '<option value="notice">📢 Notice</option>' : ''}${taskOk ? '<option value="task">📌 Assign task</option>' : ''}</select>
           <select name="assignee_id" class="inline" id="asg" style="display:none">${state.users.filter((u) => u.department_id === cur.department_id && u.role !== 'auditor').map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></div>
-          <div class="row"><textarea name="body" dir="auto" class="grow" style="min-height:44px" placeholder="Type a message..."></textarea><button class="btn sec" type="button" id="voice-note">🎙 Voice note</button><button class="btn sec" type="button" id="attach-image" ${attachmentDisabledReason() ? `disabled title="${esc(attachmentDisabledReason())}"` : ''}>🖼 ${esc(t('attachImage'))}</button><input id="chat-attachment-input" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden><button class="btn" type="submit">Send</button></div>
+          <div class="row"><textarea name="body" dir="auto" class="grow" style="min-height:44px" placeholder="Type a message..."></textarea><button class="btn sec" type="button" id="voice-note" ${voiceNoteDisabledReason() ? `disabled title="${esc(voiceNoteDisabledReason())}"` : ''}>🎙 Voice note</button><button class="btn sec" type="button" id="attach-image" ${attachmentDisabledReason() ? `disabled title="${esc(attachmentDisabledReason())}"` : ''}>🖼 ${esc(t('attachImage'))}</button><input id="chat-attachment-input" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden><button class="btn" type="submit">Send</button></div>
+          ${voiceNoteDisabledReason() ? `<div class="small muted">${esc(voiceNoteDisabledReason())}</div>` : ''}
           <div id="chat-attachment-status" class="small muted">${esc(attachmentDisabledReason())}</div>
           <div id="chat-attachment-preview"></div></form>`}</div></div>`;
     bindChannelLinks(root);
@@ -1962,6 +2022,7 @@ views.chat = async (root) => {
     if (form) {
       form.elements.kind.onchange = () => ($('#asg', root).style.display = form.elements.kind.value === 'task' ? '' : 'none');
       $('#voice-note', form).onclick = guard(async () => {
+        if (voiceNoteDisabledReason()) throw new Error(voiceNoteDisabledReason());
         const button = $('#voice-note', form);
         if (recorder && recorder.state === 'recording') { recorder.stop(); button.disabled = true; button.textContent = 'Saving…'; return; }
         if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Voice recording is not supported in this browser');
@@ -2032,7 +2093,7 @@ views.chat = async (root) => {
             return;
           }
           if (xhr.status < 200 || xhr.status >= 300) {
-            const error = new Error(result.error || 'Could not upload this attachment.');
+            const error = new Error(mediaUnavailableText(result.code, result.reason) || result.error || 'Could not upload this attachment.');
             error.attachmentId = result.attachment_id;
             reject(error);
             return;
@@ -2113,7 +2174,7 @@ views.chat = async (root) => {
       const voice = e.target.closest('[data-voice]'); const ack = e.target.closest('[data-ack]'); const who = e.target.closest('[data-who]'); const tt = e.target.closest('[data-totask]');
       const retry = e.target.closest('[data-retry]'); const discard = e.target.closest('[data-discard]');
       if (retry) {
-        await window.ecmsOffline.update(retry.dataset.retry, { status: 'pending', error: null });
+        await window.ecmsOffline.update(retry.dataset.retry, { status: 'pending', error: null, errorCode: null });
         await syncOfflineQueue(true);
         if (Number(cur && cur.id) === renderedChannelId) return openChannel(cur);
         return;

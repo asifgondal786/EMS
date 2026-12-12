@@ -80,6 +80,10 @@ function serverEnvironment(databasePath = dbFile, serverPort = port) {
     PRIVATE_MEDIA_DIR: privateMediaDir,
     PRIVATE_DOCUMENT_DIR: privateDocumentDir,
   };
+  if (process.env.ECMS_TEST_VERCEL === '1') {
+    env.VERCEL = '1';
+    env.ALLOW_DEMO_SEED = '1';
+  }
   if (process.env.ECMS_BROWSER_EXECUTABLE_PATH) {
     env.ECMS_BROWSER_EXECUTABLE_PATH = process.env.ECMS_BROWSER_EXECUTABLE_PATH;
   }
@@ -209,6 +213,7 @@ async function main() {
     const browserIssues = new Map();
     const unauthorizedResponses = [];
     let activeScreen = 'startup';
+    let expectedVoiceUnavailablePath = null;
     const issuesFor = (screen) => {
       if (!browserIssues.has(screen)) browserIssues.set(screen, []);
       return browserIssues.get(screen);
@@ -217,9 +222,20 @@ async function main() {
       if (message.type() !== 'error') return;
       if (['login', 'owner logout'].includes(activeScreen)
         && /Failed to load resource:.*status of 401 \(Unauthorized\)/i.test(message.text())) return;
+      if (expectedVoiceUnavailablePath
+        && /Failed to load resource:.*status of 503 \(Service Unavailable\)/i.test(message.text())) return;
       issuesFor(activeScreen).push(`console: ${redact(message.text())}`);
     });
     page.on('response', (response) => {
+      if (response.status() >= 500) {
+        const responsePath = new URL(response.url()).pathname;
+        const expectedVoiceUnavailable = response.status() === 503
+          && response.request().method() === 'POST'
+          && responsePath === expectedVoiceUnavailablePath;
+        if (!expectedVoiceUnavailable) {
+          issuesFor(activeScreen).push(`HTTP ${response.status()} ${response.request().method()} ${responsePath}`);
+        }
+      }
       if (response.status() !== 401) return;
       unauthorizedResponses.push({
         screen: activeScreen,
@@ -350,6 +366,63 @@ async function main() {
         const technicalBoard = page.locator('.chlist a[data-c]').filter({ hasText: 'Technical' });
         await technicalBoard.waitFor({ state: 'visible' });
         await technicalBoard.click();
+        const voiceButton = page.locator('#voice-note');
+        await voiceButton.waitFor({ state: 'visible' });
+        if (process.env.ECMS_TEST_VERCEL === '1') {
+          assert.equal(await voiceButton.isDisabled(), true, 'Voice note control is enabled without durable Vercel storage.');
+          await page.getByText('Voice notes need server storage that this deployment does not have yet.').waitFor({ state: 'visible' });
+          await page.getByText('Attachments need durable server storage, which this deployment does not have yet.').waitFor({ state: 'visible' });
+          const ownerUser = await page.evaluate(async () => {
+            const response = await fetch('/api/me', {
+              headers: { Authorization: `Bearer ${sessionStorage.getItem('ecmsToken')}` },
+            });
+            return response.json();
+          });
+          const channelId = Number(await technicalBoard.getAttribute('data-c'));
+          const initialQueueCount = await page.evaluate(async (userId) => (await window.ecmsOffline.list(userId)).length, ownerUser.id);
+          await page.evaluate(() => document.querySelector('#voice-note').click());
+          assert.equal(await page.evaluate(async (userId) => (await window.ecmsOffline.list(userId)).length, ownerUser.id),
+            initialQueueCount, 'Disabled voice note control added an outbox item.');
+
+          const clientId = crypto.randomUUID();
+          const idempotencyKey = crypto.randomUUID();
+          await page.evaluate(({ userId, channelId, clientId, idempotencyKey }) => window.ecmsOffline.add({
+            idempotencyKey,
+            userId,
+            method: 'POST',
+            url: `/channels/${channelId}/voice-notes`,
+            body: {
+              mime: 'audio/webm',
+              dataUrl: 'data:audio/webm;base64,GkXfo4Q=',
+              client_id: clientId,
+              client_created_at: new Date().toISOString(),
+            },
+            channelId,
+            clientId,
+            createdAt: new Date().toISOString(),
+            status: 'pending',
+          }), { userId: ownerUser.id, channelId, clientId, idempotencyKey });
+          await technicalBoard.click();
+          const pendingVoice = page.locator(`.msg[data-id="pending-${clientId}"]`);
+          await pendingVoice.waitFor({ state: 'visible' });
+          const unavailableVoiceResponse = page.waitForResponse((response) =>
+            new URL(response.url()).pathname === `/api/channels/${channelId}/voice-notes`
+            && response.request().method() === 'POST');
+          expectedVoiceUnavailablePath = `/api/channels/${channelId}/voice-notes`;
+          await page.locator('#sync-status').click();
+          const unavailableVoice = await unavailableVoiceResponse;
+          assert.equal(unavailableVoice.status(), 503);
+          assert.equal((await unavailableVoice.json()).code, 'voice_notes_unavailable');
+          expectedVoiceUnavailablePath = null;
+          await pendingVoice.locator('[data-retry]').waitFor({ state: 'detached' });
+          const discardPendingVoice = pendingVoice.locator('[data-discard]');
+          await discardPendingVoice.click();
+          await pendingVoice.waitFor({ state: 'detached' });
+          assert.equal(await page.evaluate(async (userId) => (await window.ecmsOffline.list(userId)).length, ownerUser.id),
+            initialQueueCount, 'Discard did not remove the pre-existing unavailable voice note.');
+        } else {
+          assert.equal(await voiceButton.isEnabled(), true, 'Writable local media storage did not preserve voice note availability.');
+        }
         const messageKind = page.locator('#cf select[name="kind"]');
         await messageKind.waitFor({ state: 'visible' });
         await messageKind.selectOption('task');

@@ -6,9 +6,11 @@ const { db, now, audit } = require('../db');
 const { idempotent } = require('../idempotency');
 const { auth, canAccessDept } = require('../auth');
 const { emitDept, emitOrg } = require('../realtime');
+const mediaStorage = require('../private-media-storage');
 
 const r = express.Router({ mergeParams: true });
-const root = process.env.PRIVATE_MEDIA_DIR || path.join(__dirname, '..', '..', 'uploads', 'private-media');
+const root = mediaStorage.root;
+const STORAGE_UNAVAILABLE = 'voice_notes_unavailable';
 const allowed = {
   'audio/webm': { ext: 'webm', signatures: ['1a45dfa3'] },
   'audio/mp4': { ext: 'm4a' },
@@ -22,6 +24,25 @@ async function getChannel(req, res, write = false) {
   if (channel.department_id !== null && !canAccessDept(req.user, channel.department_id)) { res.status(403).json({ error: 'No access' }); return null; }
   if (write && req.user.role === 'auditor') { res.status(403).json({ error: 'Auditors have read-only access' }); return null; }
   return channel;
+}
+
+async function requireMediaStorage(req, res, next) {
+  try {
+    const channel = await getChannel(req, res, true);
+    if (!channel) return;
+    req.voiceChannel = channel;
+    const storageStatus = await mediaStorage.inspectAvailability();
+    if (!storageStatus.available) {
+      return res.status(503).json({
+        error: 'Voice notes need server storage that this deployment does not have yet.',
+        code: STORAGE_UNAVAILABLE,
+        reason: storageStatus.reason,
+      });
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
 }
 
 function parseUpload(body) {
@@ -68,7 +89,7 @@ async function validateVoiceReplay(req, res, next) {
   try {
     const upload = parseUpload(body);
     req.voiceUpload = upload;
-    const channel = await getChannel(req, res, true);
+    const channel = req.voiceChannel || await getChannel(req, res, true);
     if (!channel) return;
     const existing = await db.prepare("SELECT * FROM messages WHERE channel_id=? AND user_id=? AND client_id=? AND kind='discussion'")
       .get(channel.id, req.user.id, upload.clientId);
@@ -83,10 +104,11 @@ async function validateVoiceReplay(req, res, next) {
   }
 }
 
-r.post('/', auth, validateVoiceReplay, idempotent(async (req, res) => {
+r.post('/', auth, requireMediaStorage, validateVoiceReplay, idempotent(async (req, res) => {
   let file;
+  let writingMedia = false;
   try {
-    const channel = await getChannel(req, res, true); if (!channel) return;
+    const channel = req.voiceChannel || await getChannel(req, res, true); if (!channel) return;
     const upload = req.voiceUpload || parseUpload(req.body);
     const { mime, type, bytes, clientId, clientCreatedAt } = upload;
     if (clientId) {
@@ -99,9 +121,11 @@ r.post('/', auth, validateVoiceReplay, idempotent(async (req, res) => {
       }
     }
     const voiceId = crypto.randomUUID();
+    writingMedia = true;
     await fs.promises.mkdir(root, { recursive: true });
     file = path.join(root, `voice-${voiceId}.${type.ext}`);
     await fs.promises.writeFile(file, bytes, { flag: 'wx', mode: 0o640 });
+    writingMedia = false;
     const created = now();
     const info = clientId
       ? await db.prepare(`INSERT INTO messages
@@ -127,6 +151,13 @@ r.post('/', auth, validateVoiceReplay, idempotent(async (req, res) => {
     return res.status(201).json(message);
   } catch (error) {
     if (file) await fs.promises.unlink(file).catch(() => {});
+    if (writingMedia) {
+      return res.status(503).json({
+        error: 'Voice notes need server storage that this deployment does not have yet.',
+        code: STORAGE_UNAVAILABLE,
+        reason: process.env.VERCEL ? 'storage_not_durable' : 'storage_unavailable',
+      });
+    }
     return res.status(error.status || 500).json({ error: error.status ? error.message : 'Could not save voice note' });
   }
 }));

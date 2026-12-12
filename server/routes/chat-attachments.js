@@ -217,13 +217,19 @@ async function finishScan(id, storageKey, scanStatus, userId, channelId) {
 
 r.get('/chat/attachments/capability', auth, async (_req, res) => {
   const ready = await tablesReady(db);
-  const scannerAvailable = await scanner.isAvailable();
+  const mediaStorage = await storage.inspectAvailability();
+  const scannerAvailable = ready && mediaStorage.available ? await scanner.isAvailable() : false;
+  const reason = !ready ? 'not_ready'
+    : !mediaStorage.available ? mediaStorage.reason
+      : scannerAvailable ? null : 'scanner_unavailable';
   res.json({
-    attachmentsEnabled: ready && scannerAvailable,
-    imageEnabled: ready && scannerAvailable,
+    attachmentsEnabled: ready && mediaStorage.available && scannerAvailable,
+    imageEnabled: ready && mediaStorage.available && scannerAvailable,
     imageMaxBytes: IMAGE_LIMIT,
     userQuotaBytes: USER_QUOTA,
-    reason: !ready ? 'not_ready' : scannerAvailable ? null : 'scanner_unavailable',
+    voiceNotesEnabled: mediaStorage.available,
+    voiceNotesReason: mediaStorage.reason,
+    reason,
   });
 });
 
@@ -232,6 +238,14 @@ r.post('/channels/:id/attachments', auth, uploadLimiter, async (req, res) => {
   if (!channel || !getChannel(req.user, channel)) return res.status(channel ? 403 : 404).json({ error: channel ? 'No access' : 'Chat board not found' });
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
   if (!await requireAttachmentTables(res)) return;
+
+  const mediaStorage = await storage.inspectAvailability();
+  if (!mediaStorage.available) {
+    const message = mediaStorage.reason === 'storage_not_durable'
+      ? 'Chat attachments need durable server storage.'
+      : 'Chat attachment storage is unavailable.';
+    return res.status(503).json({ error: message, code: mediaStorage.reason });
+  }
 
   const used = await currentQuota(req.user.id);
   if (used >= USER_QUOTA) return res.status(413).json({ error: quotaError().message });
