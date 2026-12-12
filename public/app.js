@@ -20,6 +20,9 @@ const I18N = {
   ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', tickets: 'خرابی ٹکٹس', supply: 'اسٹور و انڈینٹ', fleet: 'گاڑیاں و جی پی ایس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', patrol: 'گشت', secops: 'سیکیورٹی آپریشنز', handover: 'شفٹ ہینڈ اوور', incidents: 'واقعات', panic: 'ہنگامی الرٹ', gateLog: 'گاڑی و سامان لاگ', equipment: 'چابیاں و سامان', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', clockQr: 'کیو آر', clockGps: 'جی پی ایس', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 Object.assign(I18N.en, {
+  setupChecklist: 'Setup checklist', search: 'Search', searchPlaceholder: 'Search departments, modules, registers...',
+  departmentsReady: 'Departments ready', cameraRegisterReady: 'Camera register ready',
+  firstCameraReady: 'First camera added', firstEmployeeReady: 'First employee added',
   fieldEditor: 'Field editor', simpleMode: 'Simple', advancedMode: 'Advanced',
   fieldSaved: 'Saved ✓', undo: 'Undo', fieldPreview: 'Live preview', moveUp: 'Move up', moveDown: 'Move down',
   duplicateField: 'Duplicate', hideField: 'Hide / archive', basic: 'Basic', guidance: 'Guidance',
@@ -83,6 +86,9 @@ Object.assign(I18N.en, {
   attachmentScanFailed: 'Upload was rejected or quarantined. Remove it before continuing.',
 });
 Object.assign(I18N.ur, {
+  setupChecklist: 'سیٹ اپ چیک لسٹ', search: 'تلاش', searchPlaceholder: 'شعبے، ماڈیول، رجسٹر تلاش کریں...',
+  departmentsReady: 'شعبے تیار ہیں', cameraRegisterReady: 'کیمرہ رجسٹر تیار ہے',
+  firstCameraReady: 'پہلا کیمرہ شامل', firstEmployeeReady: 'پہلا ملازم شامل',
   fieldEditor: 'فیلڈ ایڈیٹر', simpleMode: 'سادہ', advancedMode: 'جدید',
   fieldSaved: 'محفوظ ✓', undo: 'واپس', fieldPreview: 'لائیو پیش منظر', moveUp: 'اوپر جائیں', moveDown: 'نیچے جائیں',
   duplicateField: 'نقل بنائیں', hideField: 'چھپائیں / غیر فعال', basic: 'بنیادی', guidance: 'راهنمائی',
@@ -153,6 +159,13 @@ const isMgr = (u = state.user) => ['owner', 'head', 'supervisor'].includes(u.rol
 const canConfig = () => ['owner', 'head', 'itadmin'].includes(state.user.role);
 const allDepts = () => ['owner', 'auditor', 'itadmin'].includes(state.user.role);
 const dept = () => state.depts.find((d) => d.id === state.deptId);
+function departmentColor(department = dept()) {
+  const code = String(department?.code || department?.name || 'EMS').toUpperCase();
+  let hash = 0;
+  for (const char of code) hash = ((hash * 31) + char.charCodeAt(0)) >>> 0;
+  const palette = ['#2e75b6', '#1e9e5a', '#7a4fd0', '#d97706', '#0f766e', '#be185d', '#2563eb', '#64748b'];
+  return palette[hash % palette.length];
+}
 const DEPARTMENT_CHOICES = [
   { code: 'CLER', name: 'Clerical & Office', name_ur: 'کلیریکل و دفتر', icon: '📄' },
   { code: 'ACC', name: 'Accounts & Billing', name_ur: 'اکاؤنٹس و بلنگ', icon: '💰' },
@@ -461,7 +474,8 @@ function fieldInput(f, value) {
     case 'file': case 'photo': input = `<input id="${esc(id)}" type="text" value="${esc(v)}" data-always-disabled="1" disabled placeholder="Secure upload is not available yet">`; break;
     default: input = `<input id="${esc(id)}" type="text" name="${esc(name)}" value="${esc(v)}"${ph}>`;
   }
-  return `<div class="${f.type === 'textarea' ? 'full' : ''}" data-custom-field="${esc(f.key)}" ${condition}><label for="${esc(id)}">${esc(f.label)}${req}</label>${input}${hint}</div>`;
+  const displayLabel = state.lang === 'ur' && f.label_ur ? f.label_ur : f.label;
+  return `<div class="${f.type === 'textarea' ? 'full' : ''}" data-custom-field="${esc(f.key)}" ${condition}><label for="${esc(id)}">${esc(displayLabel)}${req}</label>${input}${hint}</div>`;
 }
 function readFields(root, defs) {
   const out = {};
@@ -920,8 +934,9 @@ function layout() {
   document.body.dir = state.lang === 'ur' ? 'rtl' : 'ltr';
   const { items, rts } = navItems();
   const d = dept();
+  const departmentAccent = departmentColor(d);
   $('#app').innerHTML = `<div class="shell">
-    <nav class="side" id="side"><div class="brand">ECMS</div>
+    <nav class="side" id="side" style="--department-accent:${departmentAccent}"><div class="brand">ECMS</div>
       ${items.map(([h, i, l]) => `<a href="${h}" data-h="${h}"><span>${i}</span>${esc(l)}</a>`).join('')}
       ${rts.length ? `<div class="group">${t('registers')}</div>` : ''}
       ${rts.map((r) => `<a href="#/rec/${r.id}" data-h="#/rec/${r.id}"><span>${esc(r.icon || '📋')}</span>${esc(r.name)}</a>`).join('')}
@@ -933,7 +948,8 @@ function layout() {
       <a id="logout"><span>🚪</span>${t('logout')}</a></nav>
     <div class="main"><div class="top">
       <button class="btn sec menu-btn" id="menu">☰</button>
-      <div class="title">${d ? esc(d.icon || '') + ' ' + esc(d.name) : 'ECMS'}</div>
+      <div class="title department-accent" style="--department-accent:${departmentAccent}">${d ? esc(d.icon || '') + ' ' + esc(d.name) : 'ECMS'}</div>
+      <button class="btn sec sm" id="search-button" type="button" title="Search (Ctrl+K)">🔍 ${t('search')}</button>
       ${allDepts() ? `<select id="deptsel" aria-label="Department">${state.depts.map((x) => `<option value="${x.id}" ${x.id === state.deptId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
       <span class="muted small">${esc(state.user.full_name)} · ${esc(state.user.role)}</span><button id="sync-status" class="sync-status" type="button" aria-live="polite"></button></div>
       <div id="panic-banner"></div><div id="view"></div></div></div>`;
@@ -942,6 +958,7 @@ function layout() {
   $('#pwchange').onclick = changePasswordModal;
   $('#kiosk-pin').onclick = kioskPinModal;
   $('#langbtn').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); layout(); route(); };
+  $('#search-button')?.addEventListener('click', () => openSearchModal());
   $('#menu').onclick = () => $('#side').classList.toggle('open');
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a[href]')) $('#side').classList.remove('open'); });
   const sel = $('#deptsel');
@@ -950,6 +967,41 @@ function layout() {
   refreshPanicBanner();
   $('#sync-status').onclick = () => syncOfflineQueue(true);
 }
+
+function openSearchModal(initial = '') {
+  const items = [];
+  if (state.user.role === 'owner') items.push({ label: t('departments'), detail: 'Owner setup', hash: '#/departments' });
+  navItems().items.forEach(([hash, icon, label]) => items.push({ label, detail: 'Module', hash, icon }));
+  (state.config?.recordTypes || []).forEach((rt) => items.push({ label: rt.name, detail: 'Register', hash: `#/rec/${rt.id}`, icon: rt.icon || '📋' }));
+  if (canConfig()) ['Departments','Employees','Registers','Fields','Rules','Camera setup'].forEach((section) =>
+    items.push({ label: section, detail: 'Setup section', hash: '#/admin' }));
+  modal(`🔍 ${t('search')}`, `<input id="global-search" placeholder="${esc(t('searchPlaceholder'))}" value="${esc(initial)}" autofocus><div id="global-search-results" class="global-search-results"></div>`, (body, close) => {
+    const input = $('#global-search', body);
+    const results = $('#global-search-results', body);
+    const draw = () => {
+      const query = input.value.trim().toLocaleLowerCase();
+      const matches = items.filter((item) => !query
+        || item.label.toLocaleLowerCase().includes(query)
+        || item.detail.toLocaleLowerCase().includes(query)).slice(0, 20);
+      results.innerHTML = matches.length ? matches.map((item, index) =>
+        `<button type="button" class="global-search-result" data-search-hash="${esc(item.hash)}"><span class="grow"><b>${esc(item.label)}</b><span class="muted small"> · ${esc(item.detail)}</span></span><span>${esc(item.icon || '→')}</span></button>`
+      ).join('') : '<div class="muted">No matching departments, modules or registers.</div>';
+      $$('[data-search-hash]', results).forEach((button) => {
+        button.onclick = () => { close(); location.hash = button.dataset.searchHash; };
+      });
+    };
+    input.oninput = draw;
+    draw();
+  });
+  setTimeout(() => $('#global-search')?.focus(), 0);
+}
+
+window.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === 'k') {
+    event.preventDefault();
+    if (state.user) openSearchModal();
+  }
+});
 
 function updateInstallButton() {
   let button = $('#install-app');
@@ -3309,8 +3361,24 @@ views.admin = async (root) => {
     const expiryList = state.user.role === 'head' ? `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">Employee expiry dates</h3>
       <div class="tablewrap"><table><tr><th>Employee</th><th>Field</th><th>Expiry date</th><th>Alert thresholds</th><th>Status</th></tr>
       ${expiryRows.map((row) => `<tr><td>${esc(row.employee_name)}</td><td>${esc(row.field_label)}</td><td>${esc(row.expiry_date || '—')}</td><td>${esc(row.alert_thresholds.join(', '))} days</td><td>${expiryBadge(row)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No employee date fields.</td></tr>'}</table></div></div>` : '';
+    let cameraCount = 0;
+    const cameraRegister = cfg.recordTypes.find((rt) => rt.code === 'camera');
+    if (cameraRegister) {
+      try {
+        const cameraRecords = await api('GET', `/records?record_type=${cameraRegister.id}&page_size=1`);
+        cameraCount = Number(cameraRecords.total || (cameraRecords.rows || []).length);
+      } catch { cameraCount = 0; }
+    }
+    const otherEmployees = state.users.filter((employee) => employee.id !== state.user.id).length;
+    const checklistItems = [
+      { done: state.depts.length > 0, label: t('departmentsReady'), hash: '#/departments' },
+      { done: Boolean(cameraRegister), label: t('cameraRegisterReady'), hash: '#/admin' },
+      { done: cameraCount > 0, label: t('firstCameraReady'), hash: d?.code === 'SSR' ? '#/wall' : '#/admin' },
+      { done: otherEmployees > 0, label: t('firstEmployeeReady'), hash: '#/admin' },
+    ];
     root.innerHTML = `<h2>Setup: ${esc(d.name)}</h2>
       <div class="muted small" style="margin-bottom:12px">Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.</div>
+      ${state.user.role === 'owner' ? `<div class="card setup-checklist" style="margin-bottom:14px"><h3 style="margin-top:0">${t('setupChecklist')}</h3>${checklistItems.map((item) => `<a href="${item.hash}" class="setup-checklist-item"><span class="pill ${item.done ? 'done' : 'idle'}">${item.done ? '✓' : '○'}</span><span class="grow">${esc(item.label)}</span><span>→</span></a>`).join('')}</div>` : ''}
       ${state.user.role === 'owner' && d?.code === 'SSR' ? `<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin-top:0">${t('setupCameraWall')}</h3><p class="muted small">${state.config.recordTypes.some((rt) => rt.code === 'camera') ? t('cameraWallReady') : 'Create the camera register and required fields for Camera Wall.'}</p></div><button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button></div></div>` : ''}
       ${canConfigure ? '<div class="row" style="margin-bottom:10px"><button class="btn sec sm" data-config-export>Export configuration</button><button class="btn sec sm" data-config-import>Import configuration</button><button class="btn sec sm" data-config-history>History / restore</button></div>' : ''}
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 Trades / tradesman types</h3>

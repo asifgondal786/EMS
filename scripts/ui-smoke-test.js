@@ -349,6 +349,15 @@ async function main() {
         await checkScreen('owner Chat Boards', chatIssueStart);
       }
       if (href === '#/admin') {
+        assert.equal(await page.locator('.setup-checklist-item').count(), 4,
+          'Owner Setup checklist did not list department, camera, camera and employee setup states.');
+        assert.equal(await page.locator('#search-button').count(), 1, 'Owner search button is missing.');
+        await page.keyboard.press('Control+K');
+        await page.locator('#global-search').waitFor({ state: 'visible' });
+        await page.locator('#global-search').fill('Tasks');
+        assert.equal(await page.locator('.global-search-result').count() > 0, true,
+          'Ctrl+K search did not return a visible module.');
+        await page.locator('.modal .x').click();
         const cameraField = page.locator('[data-field-edit]').filter({ hasText: 'Camera Name' });
         if (await cameraField.count()) {
           await cameraField.first().click();
