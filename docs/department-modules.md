@@ -17,6 +17,10 @@ The supported keys and legacy defaults are:
 
 Other departments start with modules disabled. `modules = NULL` is interpreted using these legacy defaults so deployments retain existing SSR and VEH behavior. Updating an owner-managed module writes a JSON object in this text column.
 
+## Department-specific Setup
+
+Setup keeps Employee custom fields, Registers, and Employees available across departments. Trades and task custom fields are shown by default for Administration and departments with Security, Supply, Technical, or Fleet & GPS enabled. Camera-enabled departments get a Camera setup panel with register/required-field status and guided setup; Fleet-enabled departments get Traccar and vehicle status. Register rules, industry templates, and configuration import/export/history are available through **Show all sections** or the owner's **Advanced** mode. These controls only change visibility; the existing role and department permissions continue to govern every action. Camera Wall and Fleet also link directly to their Setup panels.
+
 ## PostgreSQL rollout
 
 For an existing PostgreSQL/Supabase database, apply `supabase/migrations/20261210120000_department_module_flags.sql` using the established manual migration process before deploying the matching app release. The migration adds the nullable column, backfills SSR and VEH only when their value is `NULL`, enables RLS on `public.departments`, and records an informational marker. It is additive and safe to apply more than once.

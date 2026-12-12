@@ -39,6 +39,12 @@ Object.assign(I18N.en, {
   moduleEnabled: 'enabled', moduleDisabled: 'disabled',
   moduleUnavailable: 'This module is turned off for the selected department.',
   setupCameraWall: 'Set up Camera Wall', cameraWallReady: 'Camera register is ready', noCameras: 'No cameras registered yet.',
+  showAllSections: 'Show all sections', showFewerSections: 'Show fewer sections',
+  cameraSetup: 'Camera setup', cameraRegisterStatus: 'Camera register',
+  requiredCameraFields: 'Required camera fields', setupComplete: 'Ready', setupIncomplete: 'Needs setup',
+  cameraFieldName: 'Camera Name', cameraFieldStreamType: 'Stream type', cameraFieldStreamUrl: 'Stream URL',
+  openCameraWall: 'Open Camera Wall', fleetSetup: 'Fleet setup', traccarStatus: 'Traccar configuration',
+  workerStatus: 'Scheduled worker', vehicleCount: 'Vehicles',
   cameraWallLoading: 'Loading cameras…', cameraWallUpdateAvailable: 'New version available · Refresh',
   cameraHealthPending: 'Health checks loading…', cameraHealthReady: 'Health checks updated',
   cameraHealthUnavailable: 'Health checks unavailable',
@@ -117,6 +123,12 @@ Object.assign(I18N.ur, {
   moduleEnabled: 'فعال کیا گیا', moduleDisabled: 'غیر فعال کیا گیا',
   moduleUnavailable: 'منتخب شعبے کے لیے یہ ماڈیول بند ہے۔',
   setupCameraWall: 'کیمرہ وال ترتیب دیں', cameraWallReady: 'کیمرہ رجسٹر تیار ہے', noCameras: 'ابھی کوئی کیمرہ درج نہیں۔',
+  showAllSections: 'تمام حصے دکھائیں', showFewerSections: 'کم حصے دکھائیں',
+  cameraSetup: 'کیمرہ سیٹ اپ', cameraRegisterStatus: 'کیمرہ رجسٹر',
+  requiredCameraFields: 'کیمرے کی لازمی فیلڈز', setupComplete: 'تیار', setupIncomplete: 'سیٹ اپ درکار ہے',
+  cameraFieldName: 'کیمرے کا نام', cameraFieldStreamType: 'اسٹریم کی قسم', cameraFieldStreamUrl: 'اسٹریم یو آر ایل',
+  openCameraWall: 'کیمرہ وال کھولیں', fleetSetup: 'فلیٹ سیٹ اپ', traccarStatus: 'ٹریکار کی ترتیب',
+  workerStatus: 'شیڈولڈ ورکر', vehicleCount: 'گاڑیاں',
   cameraWallLoading: 'کیمرے لوڈ ہو رہے ہیں…', cameraWallUpdateAvailable: 'نیا ورژن دستیاب ہے · تازہ کریں',
   cameraHealthPending: 'صحت کی جانچ لوڈ ہو رہی ہے…', cameraHealthReady: 'صحت کی جانچ تازہ ہو گئی',
   cameraHealthUnavailable: 'صحت کی جانچ دستیاب نہیں',
@@ -1101,7 +1113,8 @@ function route() {
   state.onEvent = null;
   const h = location.hash || (state.user.role === 'field' ? '#/my' : '#/live');
   if (state.offlineMode && !h.startsWith('#/chat')) { location.hash = '#/chat'; return; }
-  $$('#side a[data-h]').forEach((a) => a.classList.toggle('active', a.dataset.h === h || (h.startsWith('#/rec') && a.dataset.h === h)));
+  $$('#side a[data-h]').forEach((a) => a.classList.toggle('active',
+    a.dataset.h === h || (a.dataset.h === '#/admin' && h.startsWith('#/admin/')) || (h.startsWith('#/rec') && a.dataset.h === h)));
   const [, name, arg] = h.split('/');
   const recordType = name === 'rec'
     ? (state.config?.recordTypes || []).find((item) => String(item.id) === String(arg))
@@ -2528,6 +2541,7 @@ views.wall = async (root) => {
     const currentDraw = ++drawGeneration;
     if (refresh) clearInterval(refresh);
     root.innerHTML = `${state.user.role === 'owner' && !cameraWallSetupComplete(state.config?.recordTypes) ? `<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin-top:0">${t('setupCameraWall')}</h3><p class="muted small">Create the Camera register and all required camera fields.</p></div><button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button></div></div>` : ''}
+      <div class="row end" style="margin-bottom:10px"><a class="btn sec sm" href="#/admin/camera">${t('cameraSetup')}</a></div>
       <div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="tab"></div>`;
     $('#setup-camera-wall', root)?.addEventListener('click', guard(async () => { await setupCameraWall(); await draw(); }));
     $$('[data-t]', root).forEach((b) => (b.onclick = () => { tab = b.dataset.t; draw(); }));
@@ -2818,7 +2832,7 @@ views.fleet = async (root) => {
         <div class="grid cols">${fences.map((f) => `<div class="card"><b>⭕ ${esc(f.name)}</b><div class="small muted">${f.center_lat}, ${f.center_lng} · Radius: ${f.radius_m} m</div></div>`).join('') || '<div class="card muted">No geofences configured.</div>'}</div>`;
     }
 
-    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('fleet')}</h2></div>
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('fleet')}</h2><a class="btn sec sm" href="#/admin/fleet">${t('fleetSetup')}</a></div>
       <div class="tabs">${tabs.map(([k, l]) => `<button data-fl-tab="${k}" class="${k === tab ? 'active' : ''}">${esc(l)}</button>`).join('')}</div>${bodyHtml}`;
     $$('[data-fl-tab]', root).forEach((b) => (b.onclick = guard(() => { tab = b.dataset.flTab; return load(); })));
     $('#trail-veh', root)?.addEventListener('change', guard((e) => { selectedVehicleId = Number(e.target.value); return load(); }));
@@ -3439,20 +3453,26 @@ views.accounts = async (root) => {
 };
 
 // ===== Setup: custom fields, record types, trades, employees =====
-views.admin = async (root) => {
+views.admin = async (root, panel) => {
   const FT = ['text', 'textarea', 'number', 'date', 'datetime', 'time', 'select', 'multiselect', 'checkbox', 'phone', 'url', 'email', 'currency', 'percent', 'rating', 'lookup_user', 'lookup_trade', 'lookup_record', 'calculated', 'section', 'signature_text', 'geo', 'qr_code'];
+  let showAllSections = false;
+  let fieldMode = 'simple';
   async function load() {
     await loadConfig();
     const cfg = state.config; const d = dept();
+    const workforceModules = ['security', 'supply', 'technical', 'fleet_gps'];
+    const showTrades = d?.code === 'ADM' || workforceModules.some((module) => d?.modules?.[module]);
+    const showTaskFields = showTrades;
     let industryTemplates = [];
     try { industryTemplates = await fetch('/templates/industry.json', { credentials: 'same-origin' }).then((response) => response.ok ? response.json() : []); }
     catch { industryTemplates = []; }
-    const [employeeFields, presets, rules, expiryData, employeeExpiryData] = await Promise.all([
+    const [employeeFields, presets, rules, expiryData, employeeExpiryData, fleetStatus] = await Promise.all([
       api('GET', `/fields?dept=${state.deptId}&scope=employee`),
       api('GET', '/register-presets'),
       ['owner', 'head'].includes(state.user.role) ? api('GET', `/rules?dept=${state.deptId}`) : Promise.resolve([]),
       state.user.role === 'head' ? api('GET', `/employee-expiry?dept=${state.deptId}`) : Promise.resolve({ rows: [] }),
       api('GET', `/employee-expiry/badges?dept=${state.deptId}`),
+      d?.modules?.fleet_gps ? api('GET', '/vehicles') : Promise.resolve(null),
     ]);
     const expiryRows = expiryData.rows || [];
     const employeeExpiryBadges = employeeExpiryData.badges || [];
@@ -3506,24 +3526,41 @@ views.admin = async (root) => {
       { done: cameraCount > 0, label: t('firstCameraReady'), hash: d?.code === 'SSR' ? '#/wall' : '#/admin' },
       { done: otherEmployees > 0, label: t('firstEmployeeReady'), hash: '#/admin' },
     ];
+    const cameraWallEnabled = Boolean(d?.modules?.camera_wall);
+    const cameraSetupReady = cameraWallSetupComplete(cfg.recordTypes);
+    const cameraFields = new Set((cameraRegister?.fields || []).map((field) => field.key));
+    const cameraFieldLabels = {
+      camera_name: 'cameraFieldName',
+      stream_type: 'cameraFieldStreamType',
+      stream_url: 'cameraFieldStreamUrl',
+    };
     root.innerHTML = `<h2>Setup: ${esc(d.name)}</h2>
       <div class="muted small" style="margin-bottom:12px">Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.</div>
-      ${state.user.role === 'owner' ? `<div class="card" id="industry-template-card" style="margin-bottom:14px"><h3 style="margin-top:0">${t('templatePickerTitle')}</h3><div class="industry-template-list">${industryTemplates.map((template) => `<article class="industry-template" data-template="${esc(template.id)}"><b>${esc(template.name)}</b><p class="muted small">${esc(template.description)}</p><button class="btn sec sm" type="button" data-template-preview="${esc(template.id)}">${t('templatePreview')}</button></article>`).join('')}</div></div>` : ''}
-      ${state.user.role === 'owner' ? `<div class="card setup-checklist" style="margin-bottom:14px"><h3 style="margin-top:0">${t('setupChecklist')}</h3>${checklistItems.map((item) => `<a href="${item.hash}" class="setup-checklist-item"><span class="pill ${item.done ? 'done' : 'idle'}">${item.done ? '✓' : '○'}</span><span class="grow">${esc(item.label)}</span><span>→</span></a>`).join('')}</div>` : ''}
-      ${state.user.role === 'owner' && d?.modules?.camera_wall && !cameraWallSetupComplete(state.config.recordTypes) ? `<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin-top:0">${t('setupCameraWall')}</h3><p class="muted small">Create the Camera register and required fields for Camera Wall.</p></div><button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button></div></div>` : ''}
-      ${canConfigure ? '<div class="row" style="margin-bottom:10px"><button class="btn sec sm" data-config-export>Export configuration</button><button class="btn sec sm" data-config-import>Import configuration</button><button class="btn sec sm" data-config-history>History / restore</button></div>' : ''}
-      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 Trades / tradesman types</h3>
+      ${cameraWallEnabled ? `<section class="card" id="camera-setup-panel" style="margin-bottom:14px"><div class="row"><h3 class="grow" style="margin:0">${t('cameraSetup')}</h3><span class="pill ${cameraSetupReady ? 'done' : 'idle'}">${t(cameraSetupReady ? 'setupComplete' : 'setupIncomplete')}</span></div>
+        <p class="small">${t('cameraRegisterStatus')}: ${cameraRegister ? esc(cameraRegister.name) : t('setupIncomplete')}</p>
+        <div class="small muted">${t('requiredCameraFields')}</div><ul>${CAMERA_WALL_REQUIRED_FIELDS.map((key) => `<li>${cameraFields.has(key) ? '✓' : '○'} ${t(cameraFieldLabels[key])}</li>`).join('')}</ul>
+        <div class="row">${state.user.role === 'owner' && !cameraSetupReady ? `<button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button>` : ''}
+          <a class="btn sec sm" href="#/wall">${cameraCount === 0 ? t('addFirstCamera') : t('openCameraWall')}</a></div></section>` : ''}
+      ${d?.modules?.fleet_gps ? `<section class="card" id="fleet-setup-panel" style="margin-bottom:14px"><div class="row"><h3 class="grow" style="margin:0">${t('fleetSetup')}</h3><a class="btn sec sm" href="#/fleet">${t('fleet')}</a></div>
+        <p class="small">${t('traccarStatus')}: ${fleetStatus?.traccar_configured ? t('setupComplete') : t('setupIncomplete')}</p>
+        <p class="small">${t('workerStatus')}: ${fleetStatus?.traccar_worker_enabled ? t('setupComplete') : t('setupIncomplete')}</p>
+        <p class="small">${t('vehicleCount')}: ${fleetStatus?.rows?.length ?? 0}</p></section>` : ''}
+      <div class="row" style="margin-bottom:12px"><button class="btn sec sm" id="toggle-setup-sections" type="button" aria-expanded="false">${t('showAllSections')}</button></div>
+      ${state.user.role === 'owner' ? `<div class="card" id="industry-template-card" data-setup-section="advanced" style="margin-bottom:14px"><h3 style="margin-top:0">${t('templatePickerTitle')}</h3><div class="industry-template-list">${industryTemplates.map((template) => `<article class="industry-template" data-template="${esc(template.id)}"><b>${esc(template.name)}</b><p class="muted small">${esc(template.description)}</p><button class="btn sec sm" type="button" data-template-preview="${esc(template.id)}">${t('templatePreview')}</button></article>`).join('')}</div></div>` : ''}
+      ${state.user.role === 'owner' ? `<div class="card setup-checklist" data-setup-section="essential" style="margin-bottom:14px"><h3 style="margin-top:0">${t('setupChecklist')}</h3>${checklistItems.map((item) => `<a href="${item.hash}" class="setup-checklist-item"><span class="pill ${item.done ? 'done' : 'idle'}">${item.done ? '✓' : '○'}</span><span class="grow">${esc(item.label)}</span><span>→</span></a>`).join('')}</div>` : ''}
+      ${canConfigure ? '<div class="row" data-setup-section="advanced" style="margin-bottom:10px"><button class="btn sec sm" data-config-export>Export configuration</button><button class="btn sec sm" data-config-import>Import configuration</button><button class="btn sec sm" data-config-history>History / restore</button></div>' : ''}
+      <div class="card" data-setup-section="trades" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 Trades / tradesman types</h3>
         <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} ${canConfigure ? `<button class="btn sec sm" data-et="${x.id}">Edit</button><button class="btn sec sm" data-mt="${x.id}">Merge</button>` : ''} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || '<span class="muted">none</span>'}</div>
         <form class="row" id="tf" style="margin-top:8px"><input name="name" aria-label="New trade name" placeholder="New trade (e.g. Welder, Painter, Mason)" required class="inline" style="min-width:260px"><button class="btn sm">Add trade</button></form></div>
       ${state.user.role === 'owner' ? `<div class="row" style="margin-bottom:10px"><b>Field mode</b><div class="tabs" id="field-mode-toggle"><button type="button" data-field-mode="simple" class="active">${t('simpleMode')}</button><button type="button" data-field-mode="advanced">${t('advancedMode')}</button></div></div>` : ''}
-      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🗂 Extra fields on every task</h3><div>${fieldList(cfg.taskFields, 'task', '')}</div>${fieldForm('task')}</div>
-      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🧾 Employee custom fields</h3><div>${fieldList(employeeFields, 'employee', '')}</div>${fieldForm('employee')}</div>
-      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">📋 Registers (your own functionalities)</h3>
+      <div class="card" data-setup-section="task-fields" style="margin-bottom:14px"><h3 style="margin-top:0">🗂 Extra fields on every task</h3><div>${fieldList(cfg.taskFields, 'task', '')}</div>${fieldForm('task')}</div>
+      <div class="card" data-setup-section="essential" style="margin-bottom:14px"><h3 style="margin-top:0">🧾 Employee custom fields</h3><div>${fieldList(employeeFields, 'employee', '')}</div>${fieldForm('employee')}</div>
+      <div class="card" data-setup-section="essential" style="margin-bottom:14px"><h3 style="margin-top:0">📋 Registers (your own functionalities)</h3>
         ${cfg.recordTypes.length ? cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b>${canConfigure ? `<button class="btn sec sm" data-clone="${rt.id}">Clone</button>` : ''}<button class="btn sec sm" data-drt="${rt.id}">Archive</button></div><div>${fieldList(rt.fields, 'record', rt.id)}</div>${fieldForm('record', rt.id)}</div>`).join('') : `<div class="muted">${t('noRegisters')}</div><button class="btn sec sm" type="button" data-focus-register>Create the first register</button>`}
         <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" aria-label="New register icon" value="📋" class="inline" style="width:60px"><input name="name" aria-label="New register name" placeholder="New register name (e.g. Tradesman Job Card, Garden Log)" required class="inline" style="min-width:300px"><button class="btn sm">Create register</button></form>
         <form class="row" id="presetForm" style="border-top:1px solid var(--line);padding-top:10px"><select name="preset" aria-label="Register preset" class="inline">${presets.map((p) => `<option value="${esc(p.id)}">${esc(p.category || '')} · ${esc(p.name)} (${p.fields} fields)</option>`).join('')}</select><button class="btn sec sm">Apply preset</button></form>
         <div class="muted small">After creating a register, add its fields above, then use it from the Registers menu.</div></div>
-      ${canConfigure ? `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">⚙️ Register rules</h3>
+      ${canConfigure ? `<div class="card" data-setup-section="advanced" style="margin-bottom:14px"><h3 style="margin-top:0">⚙️ Register rules</h3>
         <form id="ruleBuilder" class="form-grid" style="margin-bottom:12px">
           <label>Rule name<input name="name" maxlength="120" required></label>
           <label>Register<select name="record_type_id" required>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select></label>
@@ -3547,7 +3584,7 @@ views.admin = async (root) => {
           <button class="btn" type="submit">Save rule</button>
         </form>
         ${rules.map((rule) => `<div class="row" style="padding:5px 0"><span class="grow">${esc(rule.name)} · ${esc(rule.trigger)}</span><button class="btn sec sm" data-rule-toggle="${rule.id}" data-active="${rule.active ? '1' : '0'}">${rule.active ? 'Disable' : 'Enable'}</button><button class="btn sec sm" data-rule-delete="${rule.id}">Archive</button></div>`).join('')}</div>` : ''}
-      <div class="card"><h3 style="margin-top:0">👥 Employees</h3>
+      <div class="card" data-setup-section="essential"><h3 style="margin-top:0">👥 Employees</h3>
         ${state.users.length ? `<div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trades</th>${employeeExpiryBadges.length ? '<th>Expiry</th>' : ''}${canConfigure ? '<th>Direct supervisor</th><th>Employee data</th>' : ''}${canResetUsers ? '<th>Account</th>' : ''}</tr>${state.users.map((u) => {
         const supervisors = state.users.filter((candidate) => candidate.role === 'supervisor'
           && Number(candidate.department_id) === Number(u.department_id) && candidate.id !== u.id);
@@ -3643,12 +3680,32 @@ views.admin = async (root) => {
         });
       });
     });
-    let fieldMode = 'simple';
+    const setSetupSections = () => {
+      const showAll = showAllSections || fieldMode === 'advanced';
+      $$('[data-setup-section]', root).forEach((section) => {
+        const category = section.dataset.setupSection;
+        section.hidden = !showAll && !(category === 'essential'
+          || (category === 'trades' && showTrades)
+          || (category === 'task-fields' && showTaskFields));
+      });
+      const toggle = $('#toggle-setup-sections', root);
+      if (toggle) {
+        toggle.textContent = t(showAll ? 'showFewerSections' : 'showAllSections');
+        toggle.setAttribute('aria-expanded', String(showAll));
+        toggle.disabled = fieldMode === 'advanced';
+      }
+    };
+    $('#toggle-setup-sections', root)?.addEventListener('click', () => {
+      showAllSections = !showAllSections;
+      setSetupSections();
+    });
     const setFieldMode = (mode) => {
       fieldMode = mode;
       $$('[data-field-mode]', root).forEach((button) => button.classList.toggle('active', button.dataset.fieldMode === mode));
       $$('[data-field-advanced]', root).forEach((element) => { element.hidden = mode === 'simple'; });
+      setSetupSections();
     };
+    setSetupSections();
     $$('[data-field-mode]', root).forEach((button) => { button.onclick = () => setFieldMode(button.dataset.fieldMode); });
     const allFields = [
       ...cfg.taskFields,
@@ -3999,6 +4056,8 @@ views.admin = async (root) => {
   }
   async function refreshAll() { await loadConfig(); layout(); route(); }
   await load();
+  if (panel === 'camera') $('#camera-setup-panel', root)?.scrollIntoView();
+  if (panel === 'fleet') $('#fleet-setup-panel', root)?.scrollIntoView();
 };
 
 // ---------------------------------------------------------------- start
