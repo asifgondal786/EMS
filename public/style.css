@@ -151,6 +151,12 @@ body[dir="rtl"] .tl li { padding: 4px 14px 10px 0; }
 .tabs button { border: 1px solid var(--line); background: #fff; padding: 7px 14px; border-radius: 999px; cursor: pointer; }
 .tabs button.active { background: var(--navy); color: #fff; border-color: var(--navy); }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.field-list { display: grid; gap: 6px; margin: 8px 0; }
+.field-row { width: 100%; border: 1px solid var(--line); background: #fff; color: var(--text); border-radius: 8px; padding: 8px 10px; display: flex; align-items: center; gap: 8px; text-align: start; cursor: pointer; touch-action: pan-y; }
+.field-row:hover { border-color: var(--blue); background: #f7fafe; }
+.field-ribbon { border: 1px solid var(--blue); border-radius: 10px; background: #f8fbff; padding: 12px; margin: 8px 0 12px; }
+.field-ribbon-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 8px; }
+.field-ribbon-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 .form-grid .full { grid-column: 1 / -1; }
 .check { display: flex; gap: 8px; align-items: center; margin-top: 8px; } .check input { width: auto; }
 
