@@ -349,6 +349,7 @@ async function main() {
         await checkScreen('owner Chat Boards', chatIssueStart);
       }
       if (href === '#/admin') {
+        await page.locator('.setup-checklist-item').first().waitFor({ state: 'visible' });
         assert.equal(await page.locator('.setup-checklist-item').count(), 4,
           'Owner Setup checklist did not list department, camera, camera and employee setup states.');
         assert.equal(await page.locator('#search-button').count(), 1, 'Owner search button is missing.');
