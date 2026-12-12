@@ -20,6 +20,8 @@ const I18N = {
   ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', tickets: 'خرابی ٹکٹس', supply: 'اسٹور و انڈینٹ', fleet: 'گاڑیاں و جی پی ایس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', patrol: 'گشت', secops: 'سیکیورٹی آپریشنز', handover: 'شفٹ ہینڈ اوور', incidents: 'واقعات', panic: 'ہنگامی الرٹ', gateLog: 'گاڑی و سامان لاگ', equipment: 'چابیاں و سامان', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', clockQr: 'کیو آر', clockGps: 'جی پی ایس', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 Object.assign(I18N.en, {
+  templatePickerTitle: 'What kind of work do you manage?',
+  templatePreview: 'Preview template', templateApply: 'Apply template',
   setupChecklist: 'Setup checklist', search: 'Search', searchPlaceholder: 'Search departments, modules, registers...',
   departmentsReady: 'Departments ready', cameraRegisterReady: 'Camera register ready',
   firstCameraReady: 'First camera added', firstEmployeeReady: 'First employee added',
@@ -86,6 +88,8 @@ Object.assign(I18N.en, {
   attachmentScanFailed: 'Upload was rejected or quarantined. Remove it before continuing.',
 });
 Object.assign(I18N.ur, {
+  templatePickerTitle: 'آپ کون سا کام سنبھالتے ہیں؟',
+  templatePreview: 'ٹمپلیٹ پیش منظر', templateApply: 'ٹمپلیٹ لگائیں',
   setupChecklist: 'سیٹ اپ چیک لسٹ', search: 'تلاش', searchPlaceholder: 'شعبے، ماڈیول، رجسٹر تلاش کریں...',
   departmentsReady: 'شعبے تیار ہیں', cameraRegisterReady: 'کیمرہ رجسٹر تیار ہے',
   firstCameraReady: 'پہلا کیمرہ شامل', firstEmployeeReady: 'پہلا ملازم شامل',
@@ -3317,6 +3321,9 @@ views.admin = async (root) => {
   async function load() {
     await loadConfig();
     const cfg = state.config; const d = dept();
+    let industryTemplates = [];
+    try { industryTemplates = await fetch('/templates/industry.json', { credentials: 'same-origin' }).then((response) => response.ok ? response.json() : []); }
+    catch { industryTemplates = []; }
     const [employeeFields, presets, rules, expiryData, employeeExpiryData] = await Promise.all([
       api('GET', `/fields?dept=${state.deptId}&scope=employee`),
       api('GET', '/register-presets'),
@@ -3378,6 +3385,7 @@ views.admin = async (root) => {
     ];
     root.innerHTML = `<h2>Setup: ${esc(d.name)}</h2>
       <div class="muted small" style="margin-bottom:12px">Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.</div>
+      ${state.user.role === 'owner' ? `<div class="card" id="industry-template-card" style="margin-bottom:14px"><h3 style="margin-top:0">${t('templatePickerTitle')}</h3><div class="industry-template-list">${industryTemplates.map((template) => `<article class="industry-template" data-template="${esc(template.id)}"><b>${esc(template.name)}</b><p class="muted small">${esc(template.description)}</p><button class="btn sec sm" type="button" data-template-preview="${esc(template.id)}">${t('templatePreview')}</button></article>`).join('')}</div></div>` : ''}
       ${state.user.role === 'owner' ? `<div class="card setup-checklist" style="margin-bottom:14px"><h3 style="margin-top:0">${t('setupChecklist')}</h3>${checklistItems.map((item) => `<a href="${item.hash}" class="setup-checklist-item"><span class="pill ${item.done ? 'done' : 'idle'}">${item.done ? '✓' : '○'}</span><span class="grow">${esc(item.label)}</span><span>→</span></a>`).join('')}</div>` : ''}
       ${state.user.role === 'owner' && d?.code === 'SSR' ? `<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin-top:0">${t('setupCameraWall')}</h3><p class="muted small">${state.config.recordTypes.some((rt) => rt.code === 'camera') ? t('cameraWallReady') : 'Create the camera register and required fields for Camera Wall.'}</p></div><button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button></div></div>` : ''}
       ${canConfigure ? '<div class="row" style="margin-bottom:10px"><button class="btn sec sm" data-config-export>Export configuration</button><button class="btn sec sm" data-config-import>Import configuration</button><button class="btn sec sm" data-config-history>History / restore</button></div>' : ''}
@@ -3435,6 +3443,83 @@ views.admin = async (root) => {
     $('#setup-camera-wall', root)?.addEventListener('click', guard(async () => { await setupCameraWall(); await load(); }));
     $('[data-focus-register]', root)?.addEventListener('click', () => $('#rtf input[name="name"]', root)?.focus());
     $('[data-focus-employee]', root)?.addEventListener('click', () => $('#uf input[name="full_name"]', root)?.focus());
+    $$('[data-template-preview]', root).forEach((button) => {
+      button.onclick = guard(async () => {
+        const template = industryTemplates.find((item) => item.id === button.dataset.templatePreview);
+        if (!template) return;
+        const previewDepartments = [];
+        const previewRegisters = [];
+        for (const department of template.departments) {
+          const existing = state.depts.find((item) => item.code === department.code);
+          previewDepartments.push({ code: department.code, name: department.name, existing: Boolean(existing) });
+          if (existing) {
+            const config = await api('GET', `/departments/${existing.id}/config`);
+            for (const register of template.registers.filter((item) => item.departmentCode === department.code)) {
+              previewRegisters.push({
+                departmentCode: department.code,
+                name: register.name,
+                existing: config.recordTypes.some((item) => item.code === register.code),
+                fields: register.fields.length,
+              });
+            }
+          } else {
+            for (const register of template.registers.filter((item) => item.departmentCode === department.code)) {
+              previewRegisters.push({ departmentCode: department.code, name: register.name, existing: false, fields: register.fields.length });
+            }
+          }
+        }
+        modal(`${esc(template.name)} preview`, `<div class="card"><h3>Departments</h3>${previewDepartments.map((item) => `<p><b>${esc(item.code)} · ${esc(item.name)}</b><span class="pill ${item.existing ? 'done' : 'idle'}">${item.existing ? 'Existing · skip' : 'Create'}</span></p>`).join('')}</div><div class="card"><h3>Registers</h3>${previewRegisters.map((item) => `<p><b>${esc(item.departmentCode)} · ${esc(item.name)}</b> (${item.fields} fields) <span class="pill ${item.existing ? 'done' : 'idle'}">${item.existing ? 'Existing · skip' : 'Create'}</span></p>`).join('') || '<p class="muted">No registers in this template.</p>'}</div>`, (body, close) => {
+          const apply = document.createElement('div');
+          apply.className = 'row end';
+          apply.innerHTML = `<button class="btn" type="button">${t('templateApply')}</button>`;
+          body.appendChild(apply);
+          apply.querySelector('button').onclick = guard(async () => {
+            state.depts = await api('GET', '/departments');
+            let selectedDepartmentId = state.deptId;
+            for (const department of template.departments) {
+              let existing = state.depts.find((item) => item.code === department.code);
+              if (!existing) {
+                try {
+                  const created = await api('POST', '/departments', department);
+                  state.depts = await api('GET', '/departments');
+                  existing = state.depts.find((item) => Number(item.id) === Number(created.id));
+                } catch (error) {
+                  if (error.status !== 409) throw error;
+                  existing = null;
+                }
+              }
+              if (!existing) continue;
+              selectedDepartmentId = selectedDepartmentId || Number(existing.id);
+              let config = await api('GET', `/departments/${existing.id}/config`);
+              for (const register of template.registers.filter((item) => item.departmentCode === department.code)) {
+                let recordType = config.recordTypes.find((item) => item.code === register.code);
+                if (!recordType) {
+                  recordType = await api('POST', '/record-types', {
+                    department_id: existing.id, code: register.code, name: register.name, icon: '📋',
+                  });
+                  recordType = { id: Number(recordType.id), code: register.code, name: register.name, fields: [] };
+                }
+                for (const field of register.fields) {
+                  if (recordType.fields?.some((item) => item.key === field.key)) continue;
+                  await api('POST', '/fields', {
+                    department_id: existing.id, scope: 'record', record_type_id: recordType.id,
+                    key: field.key, label: field.label, type: field.type, required: Boolean(field.required),
+                    options: field.options,
+                  });
+                }
+                config = await api('GET', `/departments/${existing.id}/config`);
+              }
+            }
+            state.deptId = Number(selectedDepartmentId || state.deptId);
+            await loadConfig();
+            close();
+            layout();
+            route();
+            toast('Template applied');
+          });
+        });
+      });
+    });
     let fieldMode = 'simple';
     const setFieldMode = (mode) => {
       fieldMode = mode;

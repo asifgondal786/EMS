@@ -1,0 +1,76 @@
+[
+  {
+    "id": "security-facility",
+    "name": "Security & Facility",
+    "description": "Security operations, SSR camera wall, and supply management.",
+    "departments": [
+      {"code":"SEC","name":"Security","icon":"🛡️"},
+      {"code":"SSR","name":"SSR (Camera & Telephone Exchange)","icon":"📹"},
+      {"code":"SUP","name":"Supply, Store & Logistics","icon":"📦"}
+    ],
+    "registers": [
+      {"departmentCode":"SEC","code":"visitor","name":"Visitor Entry","fields":[
+        {"key":"visitor_name","label":"Visitor Name","type":"text","required":true},
+        {"key":"host","label":"Host","type":"text","required":true},
+        {"key":"purpose","label":"Purpose","type":"text"},
+        {"key":"time_in","label":"Time In","type":"datetime"}
+      ]},
+      {"departmentCode":"SSR","code":"camera","name":"Camera","fields":[
+        {"key":"camera_name","label":"Camera Name","type":"text","required":true},
+        {"key":"location","label":"Location","type":"text"},
+        {"key":"stream_type","label":"Stream Type","type":"select","required":true,"options":["snapshot","mjpeg","hls","rtsp"]},
+        {"key":"stream_url","label":"Stream URL","type":"url"},
+        {"key":"status","label":"Status","type":"select","options":["Online","Offline","Maintenance"]},
+        {"key":"recording","label":"Recording","type":"checkbox"},
+        {"key":"last_checked","label":"Last Checked","type":"datetime"}
+      ]}
+    ]
+  },
+  {
+    "id": "workshop-fleet",
+    "name": "Workshop & Fleet",
+    "description": "Vehicles, supply, and technical fault management.",
+    "departments": [
+      {"code":"VEH","name":"Vehicular & Transport","icon":"🚌"},
+      {"code":"SUP","name":"Supply, Store & Logistics","icon":"📦"},
+      {"code":"TECH","name":"Technical","icon":"🔧"}
+    ],
+    "registers": [
+      {"departmentCode":"VEH","code":"vehicle","name":"Vehicles","fields":[
+        {"key":"registration_no","label":"Registration No","type":"text","required":true},
+        {"key":"vehicle_type","label":"Vehicle Type","type":"text"},
+        {"key":"capacity","label":"Capacity","type":"number"},
+        {"key":"driver","label":"Driver","type":"text"}
+      ]},
+      {"departmentCode":"TECH","code":"ticket","name":"Fault Tickets","fields":[
+        {"key":"location","label":"Location","type":"text","required":true},
+        {"key":"asset","label":"Asset / Equipment","type":"text"},
+        {"key":"problem","label":"Problem","type":"textarea","required":true},
+        {"key":"priority","label":"Priority","type":"select","options":["Low","Normal","High","Urgent"]}
+      ]}
+    ]
+  },
+  {
+    "id": "office-accounts",
+    "name": "Office & Accounts",
+    "description": "Clerical records and accounts management.",
+    "departments": [
+      {"code":"CLER","name":"Clerical & Office","icon":"📄"},
+      {"code":"ACC","name":"Accounts & Billing","icon":"💰"}
+    ],
+    "registers": [
+      {"departmentCode":"CLER","code":"letter_diary","name":"Letter Diary","fields":[
+        {"key":"direction","label":"Direction","type":"select","required":true,"options":["Incoming","Outgoing"]},
+        {"key":"reference_no","label":"Reference No","type":"text","required":true},
+        {"key":"date","label":"Date","type":"date","required":true},
+        {"key":"subject","label":"Subject","type":"text","required":true}
+      ]},
+      {"departmentCode":"ACC","code":"voucher","name":"Vouchers","fields":[
+        {"key":"voucher_no","label":"Voucher No","type":"text","required":true},
+        {"key":"voucher_type","label":"Type","type":"select","required":true,"options":["Cash","Bank","Journal"]},
+        {"key":"voucher_date","label":"Date","type":"date","required":true},
+        {"key":"amount","label":"Amount","type":"number","required":true}
+      ]}
+    ]
+  }
+]
