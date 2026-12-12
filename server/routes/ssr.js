@@ -2,16 +2,20 @@ const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { auth, canAccessDept } = require('../auth');
 const { emitDept } = require('../realtime');
+const { departmentHasModule } = require('../department-modules');
 const { todayLocal, dayRange } = require('../time');
 const { runCameraHealthCheck } = require('../ssr-camera-health');
 const { AmiError, getAsteriskLiveStatus } = require('../asterisk-ami');
 
 const r = asyncRouter();
-const activeSsrDept = () => db.prepare("SELECT id, name FROM departments WHERE code='SSR' AND active=1 ORDER BY id LIMIT 1").get();
+async function activeSsrDept(moduleKey) {
+  const department = await db.prepare("SELECT id, name FROM departments WHERE code='SSR' AND active=1 ORDER BY id LIMIT 1").get();
+  return department && await departmentHasModule(department.id, moduleKey) ? department : null;
+}
 
 // ---------------- SSR Camera Health Check ----------------
 r.get('/ssr/cameras/health', auth, async (req, res) => {
-  const ssr = await activeSsrDept();
+  const ssr = await activeSsrDept('camera_wall');
   if (!ssr) return res.status(404).json({ error: 'SSR department is not active' });
   if (!canAccessDept(req.user, ssr.id)) return res.status(403).json({ error: 'No access to SSR' });
   const rows = await db.prepare(`SELECT h.*, u.full_name AS checked_by_name
@@ -22,7 +26,7 @@ r.get('/ssr/cameras/health', auth, async (req, res) => {
 
 r.post('/ssr/cameras/health-check', auth, async (req, res) => {
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
-  const ssr = await activeSsrDept();
+  const ssr = await activeSsrDept('camera_wall');
   if (!ssr) return res.status(404).json({ error: 'SSR department is not active' });
   if (!canAccessDept(req.user, ssr.id)) return res.status(403).json({ error: 'No access to SSR' });
 
@@ -31,7 +35,7 @@ r.post('/ssr/cameras/health-check', auth, async (req, res) => {
 
 // ---------------- SSR Telephone Exchange Directory & CDR Import ----------------
 r.get('/ssr/exchange/live-status', auth, async (req, res) => {
-  const ssr = await activeSsrDept();
+  const ssr = await activeSsrDept('telephone_exchange');
   if (!ssr) return res.status(404).json({ error: 'SSR department is not active' });
   if (!canAccessDept(req.user, ssr.id)) return res.status(403).json({ error: 'No access to SSR live status' });
   try {
@@ -48,7 +52,7 @@ r.get('/ssr/exchange/live-status', auth, async (req, res) => {
 });
 
 r.get('/ssr/exchange/extensions', auth, async (req, res) => {
-  const ssr = await activeSsrDept();
+  const ssr = await activeSsrDept('telephone_exchange');
   if (!ssr) return res.json({ department_id: null, rows: [] });
   const rt = await db.prepare("SELECT id FROM record_types WHERE department_id=? AND code='extension' AND active=1").get(ssr.id);
   if (!rt) return res.json({ department_id: ssr.id, rows: [] });
@@ -60,7 +64,7 @@ r.get('/ssr/exchange/extensions', auth, async (req, res) => {
 });
 
 r.get('/ssr/exchange/call-logs', auth, async (req, res) => {
-  const ssr = await activeSsrDept();
+  const ssr = await activeSsrDept('telephone_exchange');
   if (!ssr) return res.status(404).json({ error: 'SSR department is not active' });
   if (!canAccessDept(req.user, ssr.id)) return res.status(403).json({ error: 'No access to SSR call logs' });
   const q = String(req.query.q || '').trim().toLowerCase();
@@ -83,7 +87,7 @@ function parseCsvLine(line) {
 
 r.post('/ssr/exchange/cdr-import', auth, async (req, res) => {
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
-  const ssr = await activeSsrDept();
+  const ssr = await activeSsrDept('telephone_exchange');
   if (!ssr) return res.status(404).json({ error: 'SSR department is not active' });
   if (!canAccessDept(req.user, ssr.id)) return res.status(403).json({ error: 'No access to SSR' });
 
@@ -135,7 +139,7 @@ r.post('/ssr/exchange/cdr-import', auth, async (req, res) => {
 });
 
 r.get('/ssr/exchange/stats', auth, async (req, res) => {
-  const ssr = await activeSsrDept();
+  const ssr = await activeSsrDept('telephone_exchange');
   if (!ssr) return res.status(404).json({ error: 'SSR department is not active' });
   if (!canAccessDept(req.user, ssr.id)) return res.status(403).json({ error: 'No access to SSR' });
   const date = String(req.query.date || todayLocal());

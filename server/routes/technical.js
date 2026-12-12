@@ -3,6 +3,7 @@ const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { emitDept, emitTaskUpdate, emitOrg } = require('../realtime');
 const { todayLocal, addDays } = require('../time');
+const { departmentHasModule } = require('../department-modules');
 
 const r = asyncRouter();
 const PRIORITIES = ['urgent', 'high', 'normal', 'low'];
@@ -15,7 +16,10 @@ const validDate = (value) => {
   const parsed = Date.parse(`${value}T00:00:00Z`);
   return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
 };
-const activeTechDept = () => db.prepare("SELECT id, name FROM departments WHERE code='TECH' AND active=1 ORDER BY id LIMIT 1").get();
+async function activeTechDept() {
+  const department = await db.prepare("SELECT id, name FROM departments WHERE code='TECH' AND active=1 ORDER BY id LIMIT 1").get();
+  return department && await departmentHasModule(department.id, 'technical') ? department : null;
+}
 
 const selectTicket = `SELECT tk.*, req.full_name AS requester_name, asg.full_name AS assigned_to_name,
     t.status AS task_status, t.progress AS task_progress

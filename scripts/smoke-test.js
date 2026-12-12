@@ -136,7 +136,9 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(legacy.prepare('SELECT type FROM field_defs WHERE id=1').get().type, 'multiselect');
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM employee_trades WHERE user_id=1 AND trade_id=1').get().n, 1);
     assert.equal(legacy.prepare("SELECT COUNT(*) AS n FROM records_fts WHERE records_fts MATCH 'camera'").get().n, 1);
-    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 11);
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 12);
+    assert.deepEqual(JSON.parse(legacy.prepare('SELECT modules FROM departments WHERE id=1').get().modules),
+      { camera_wall: true, telephone_exchange: true });
     legacy.close();
     ok('custom-field migrations upgrade a legacy seeded database idempotently without losing records');
     require('./offline-chat.test').run();
@@ -183,6 +185,51 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('GET', '/api/departments', null, 'tech.elec')).data.length, 1); ok('staff sees only own department');
 
     const tech = depts.find((d) => d.code === 'TECH'); const ssr = depts.find((d) => d.code === 'SSR');
+    const veh = depts.find((d) => d.code === 'VEH');
+    assert.equal(ssr.modules.camera_wall, true);
+    assert.equal(ssr.modules.telephone_exchange, true);
+    assert.equal(veh.modules.fleet_gps, true);
+    const customDepartment = await api('POST', '/api/departments', {
+      code: 'QC', name: 'Quality Control', icon: '🏢',
+    }, 'owner');
+    assert.equal(customDepartment.status, 201);
+    assert.equal(customDepartment.data.modules.camera_wall, false);
+    assert.equal((await api('PUT', `/api/departments/${customDepartment.data.id}/modules`, {
+      modules: { fleet_gps: true },
+    }, 'owner')).status, 400);
+    assert.equal((await api('PUT', `/api/departments/${customDepartment.data.id}/modules`, {
+      modules: { unknown_module: true },
+    }, 'owner')).status, 400);
+    assert.equal((await api('PUT', `/api/departments/${customDepartment.data.id}/modules`, {
+      modules: { camera_wall: true },
+    }, 'tech.head')).status, 403);
+    const enabledCustomCamera = await api('PUT', `/api/departments/${customDepartment.data.id}/modules`, {
+      modules: { camera_wall: true },
+    }, 'owner');
+    assert.equal(enabledCustomCamera.status, 200);
+    assert.equal(enabledCustomCamera.data.modules.camera_wall, true);
+    const moduleAudit = await db.prepare(`SELECT detail FROM audit_log
+      WHERE action='update' AND entity='department_modules' AND entity_id=? ORDER BY id DESC LIMIT 1`)
+      .get(customDepartment.data.id);
+    assert.deepEqual(JSON.parse(moduleAudit.detail).modules, enabledCustomCamera.data.modules);
+    const disableCameraWall = await api('PUT', `/api/departments/${ssr.id}/modules`, {
+      modules: { camera_wall: false },
+    }, 'owner');
+    assert.equal(disableCameraWall.status, 200);
+    assert.equal((await api('GET', '/api/ssr/cameras/health', null, 'owner')).status, 404);
+    assert.equal((await api('PUT', `/api/departments/${ssr.id}/modules`, {
+      modules: { camera_wall: true },
+    }, 'owner')).status, 200);
+    assert.equal((await api('GET', '/api/ssr/exchange/live-status', null, 'owner')).status, 503);
+    assert.equal((await api('PUT', `/api/departments/${ssr.id}/modules`, {
+      modules: { telephone_exchange: false },
+    }, 'owner')).status, 200);
+    assert.deepEqual((await api('GET', '/api/ssr/exchange/extensions', null, 'owner')).data,
+      { department_id: null, rows: [] });
+    assert.equal((await api('PUT', `/api/departments/${ssr.id}/modules`, {
+      modules: { telephone_exchange: true },
+    }, 'owner')).status, 200);
+    ok('department module defaults, owner-only updates, audit trail and disabled SSR API gate');
     const expiryUsers = (await api('GET', `/api/users?dept=${tech.id}`, null, 'tech.head')).data;
     const expiryEmployee = expiryUsers.find((user) => user.username === 'tech.elec');
     const expirySupervisor = expiryUsers.find((user) => user.username === 'tech.sup');
@@ -878,7 +925,7 @@ const ok = (name) => console.log('  PASS', name);
     ok(`EOD report: planned ${r.data.totals.planned}, done ${r.data.totals.done}, worked ${r.data.totals.worked_seconds}s, plan ${r.data.tomorrow.plan.length}`);
     r = await api('POST', '/api/eod/close', { dept: tech.id }, 'tech.head'); assert.equal(r.status, 200); assert(r.data.carried >= 1); ok('day closed, carried ' + r.data.carried);
     assert.equal((await api('POST', '/api/eod/close', { dept: tech.id }, 'tech.head')).status, 400); ok('cannot close twice');
-    r = await api('GET', '/api/eod/summary', null, 'owner'); assert.equal(r.data.length, 8); ok('owner org summary');
+    r = await api('GET', '/api/eod/summary', null, 'owner'); assert.equal(r.data.length, 9); ok('owner org summary includes the custom module-test department');
     const adminDept = await db.prepare("SELECT id FROM departments WHERE code='ADM'").get();
     await db.prepare("UPDATE departments SET code='LEGACY_ADMIN',name='Admin' WHERE id=?").run(adminDept.id);
     await db.prepare("INSERT INTO departments (code,name,active) VALUES ('OLDTM','Historic Team',0)").run();
@@ -922,6 +969,16 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('POST', `/api/visitors/${r.data.id}/decision`, { decision: 'rejected' }, 'sec.guard1')).status, 400);
     r = await api('POST', `/api/visitors/${r.data.id}/decision`, { decision: 'rejected', note: 'Host unavailable' }, 'sec.guard1'); assert.equal(r.status, 200); assert.equal(r.data.status, 'rejected');
     ok('Security visitor request, host approval, gate pass, checked-in/out status, rejection and department isolation');
+    assert.equal((await api('PUT', `/api/departments/${security.id}/modules`, {
+      modules: { security: false },
+    }, 'owner')).status, 200);
+    assert.equal((await api('GET', `/api/visitors?dept=${security.id}`, null, 'owner')).status, 404);
+    assert.deepEqual((await api('GET', '/api/visitor-approvals', null, 'sec.guard1')).data, []);
+    assert.equal((await api('POST', `/api/visitors/${visitorId}/check-out`, null, 'sec.head')).status, 404);
+    assert.equal((await api('PUT', `/api/departments/${security.id}/modules`, {
+      modules: { security: true },
+    }, 'owner')).status, 200);
+    ok('Security module disabled state gates visitor read, approval, and check-in/out routes');
 
     const checkpoints = [];
     for (const [sequence, name] of [[1, 'Main gate'], [2, 'Control room'], [3, 'North wing']]) {

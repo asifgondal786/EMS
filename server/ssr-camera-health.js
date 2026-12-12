@@ -3,6 +3,7 @@
 const net = require('node:net');
 const { db, now, audit } = require('./db');
 const { emitDept } = require('./realtime');
+const { departmentHasModule } = require('./department-modules');
 
 function isBlockedPrivateIp(host) {
   const h = String(host || '').toLowerCase();
@@ -42,6 +43,9 @@ async function probeStreamUrl(urlStr) {
 async function runCameraHealthCheck({ actorId = null } = {}) {
   const ssr = await db.prepare("SELECT id FROM departments WHERE code='SSR' AND active=1 ORDER BY id LIMIT 1").get();
   if (!ssr) throw new Error('SSR department is not active');
+  if (!await departmentHasModule(ssr.id, 'camera_wall')) {
+    return { department_id: ssr.id, checked: 0, online: 0, offline: 0, results: [] };
+  }
 
   const rt = await db.prepare("SELECT id FROM record_types WHERE department_id=? AND code='camera' AND active=1").get(ssr.id);
   if (!rt) return { department_id: ssr.id, checked: 0, online: 0, offline: 0, results: [] };

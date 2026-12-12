@@ -3,11 +3,12 @@ const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept } = require('../auth');
 const { emitDept } = require('../realtime');
+const { departmentHasModule } = require('../department-modules');
 
 const r = asyncRouter();
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
 const conflict = (error) => error.code === '23505' || String(error.code || '').startsWith('SQLITE_CONSTRAINT');
-const isSecurity = async (deptId) => !!(await db.prepare("SELECT id FROM departments WHERE id=? AND code='SEC' AND active=1").get(deptId));
+const isSecurity = (deptId) => departmentHasModule(deptId, 'security');
 const checkDeptAccess = (user, deptId) => Number.isInteger(deptId) && deptId > 0 && canAccessDept(user, deptId);
 const selectRound = (id) => db.prepare(`SELECT r.*,u.full_name AS officer_name FROM patrol_rounds r
   JOIN users u ON u.id=r.user_id WHERE r.id=?`);

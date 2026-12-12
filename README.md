@@ -54,6 +54,8 @@ For Supabase, `public.schema_migrations` is informational; only the local SQLite
 
 For every database change, add a new migration file and update `supabase/schema.sql` to match. Apply migrations by hand to staging first, verify, then production. Never edit a migration after it has been applied.
 
+Department module availability is stored in the nullable `departments.modules` text column. Apply [`20261210120000_department_module_flags.sql`](./supabase/migrations/20261210120000_department_module_flags.sql) manually before deploying the matching application version; see [Department modules](./docs/department-modules.md) for supported flags, verification, and rollback guidance. This additive migration does not replace existing role or department authorization.
+
 Set the transaction-pooler URI in server-only `DATABASE_URL`, or enter its host, port, database, and user in the `SUPABASE_URI_*` fields with `SUPABASE_DATABASE_PW`. Download the Supabase root certificate from Database Settings → SSL Configuration and save it as `supabase/prod-ca-2021.crt` (or set `PGSSL_CA_FILE`); EMS verifies TLS certificates and hostnames. Never expose connection credentials to browser code or commit them. Then set `EMS_OWNER_USERNAME`, `EMS_OWNER_NAME`, and a 12+ character `EMS_OWNER_PASSWORD` for `npm run provision:owner`. EMS refuses to create demo users on Supabase.
 
 ## Security hardening

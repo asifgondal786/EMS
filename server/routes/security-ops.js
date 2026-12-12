@@ -2,6 +2,7 @@ const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { emitDept, emitTaskUpdate, emitOrg } = require('../realtime');
+const { departmentHasModule } = require('../department-modules');
 
 const r = asyncRouter();
 const INCIDENT_TYPES = new Set(['theft', 'trespass', 'fire', 'fight', 'suspicious', 'damage', 'other']);
@@ -9,7 +10,10 @@ const SEVERITIES = new Set(['low', 'medium', 'high', 'critical']);
 const PRIORITY_BY_SEVERITY = { critical: 'urgent', high: 'high', medium: 'normal', low: 'low' };
 
 const validId = (value) => Number.isInteger(Number(value)) && Number(value) > 0;
-const activeSecDept = (deptId) => db.prepare("SELECT id FROM departments WHERE id=? AND code='SEC' AND active=1").get(deptId);
+async function activeSecDept(deptId) {
+  const department = await db.prepare("SELECT id FROM departments WHERE id=? AND code='SEC' AND active=1").get(deptId);
+  return Boolean(department && await departmentHasModule(department.id, 'security'));
+}
 
 async function requireSecRead(req, res) {
   const deptId = Number(req.query.dept || req.user.department_id);
@@ -212,7 +216,7 @@ const selectPanic = `SELECT p.*, tu.full_name AS triggered_by_name, au.full_name
 
 r.get('/panic/active', auth, async (req, res) => {
   const sec = await db.prepare("SELECT id FROM departments WHERE code='SEC' AND active=1").get();
-  if (!sec) return res.json([]);
+  if (!sec || !await departmentHasModule(sec.id, 'security')) return res.json([]);
   if (!seesAllDepts(req.user) && req.user.department_id !== sec.id) return res.json([]);
   const rows = await db.prepare(`${selectPanic} WHERE p.department_id=? AND p.status IN ('active','acknowledged')
     ORDER BY p.created_at DESC LIMIT 10`).all(sec.id);

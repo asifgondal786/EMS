@@ -1,0 +1,36 @@
+# Department modules
+
+The owner can turn modules on or off for active departments from **Departments**. A module flag controls feature availability only; every existing role, department-access, and auditor read-only check still applies.
+
+The supported keys and legacy defaults are:
+
+| Key | Legacy department | Custom department support |
+|---|---|---|
+| `camera_wall` | SSR enabled | Supported |
+| `telephone_exchange` | SSR enabled | Not supported |
+| `fleet_gps` | VEH enabled | Not supported |
+| `security` | SEC enabled | Not supported |
+| `supply` | SUP enabled | Not supported |
+| `technical` | TECH enabled | Not supported |
+| `clerical` | CLER enabled | Not supported |
+| `accounts` | ACC enabled | Not supported |
+
+Other departments start with modules disabled. `modules = NULL` is interpreted using these legacy defaults so deployments retain existing SSR and VEH behavior. Updating an owner-managed module writes a JSON object in this text column.
+
+## PostgreSQL rollout
+
+For an existing PostgreSQL/Supabase database, apply `supabase/migrations/20261210120000_department_module_flags.sql` using the established manual migration process before deploying the matching app release. The migration adds the nullable column, backfills SSR and VEH only when their value is `NULL`, enables RLS on `public.departments`, and records an informational marker. It is additive and safe to apply more than once.
+
+After applying it, confirm:
+
+1. `public.departments.modules` exists and SSR contains `{"camera_wall":true,"telephone_exchange":true}` while VEH contains `{"fleet_gps":true}`.
+2. `public.departments` still has RLS enabled.
+3. `public.schema_migrations` contains one row named `20261210120000_department_module_flags.sql`.
+4. The owner can change a supported module, while a non-owner receives HTTP 403; disabling a module removes its navigation and the module endpoint follows its existing unavailable response.
+5. SSR Camera Wall, SSR telephone exchange, and VEH Fleet & GPS still work with their default flags.
+
+Do not run `npm run db:migrate:supabase` against an existing database; that command is only for a new empty project.
+
+## Rollback
+
+If the application release must be rolled back, keep the additive column and migration marker. The previous application ignores `departments.modules`; dropping the column while a newer application is running would break its department queries. Restore module values from a database backup if needed, or disable an individual feature through the owner UI. Only consider removing the column after all application versions that read it are retired and a reviewed database rollback is approved.

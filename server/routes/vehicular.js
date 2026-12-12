@@ -3,10 +3,14 @@ const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept } = require('../auth');
 const { emitDept } = require('../realtime');
 const { recordPosition, syncTraccarVehicles, TraccarSyncError } = require('../vehicular-service');
+const { departmentHasModule } = require('../department-modules');
 
 const r = asyncRouter();
 const conflict = (error) => error.code === '23505' || String(error.code || '').startsWith('SQLITE_CONSTRAINT');
-const activeVehDept = () => db.prepare("SELECT id, name FROM departments WHERE code='VEH' AND active=1 ORDER BY id LIMIT 1").get();
+async function activeVehDept() {
+  const department = await db.prepare("SELECT id, name FROM departments WHERE code='VEH' AND active=1 ORDER BY id LIMIT 1").get();
+  return department && await departmentHasModule(department.id, 'fleet_gps') ? department : null;
+}
 const validDate = (value) => {
   if (!value) return true;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
