@@ -3,8 +3,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pipeline } = require('node:stream/promises');
+const privateMediaStorage = require('./private-media-storage');
 
-const mediaRoot = path.resolve(process.env.PRIVATE_MEDIA_DIR || path.join(__dirname, '..', 'uploads', 'private-media'));
+const mediaRoot = privateMediaStorage.root;
 const attachmentRoot = path.join(mediaRoot, 'chat-attachments');
 const quarantineRoot = path.join(attachmentRoot, 'quarantine');
 const objectRoot = path.join(attachmentRoot, 'objects');
@@ -71,6 +72,7 @@ module.exports = {
   freeSpace,
   move,
   remove,
+  inspectAvailability: privateMediaStorage.inspectAvailability,
   storagePath,
   stream,
   writeStream,

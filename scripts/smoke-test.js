@@ -812,6 +812,44 @@ const ok = (name) => console.log('  PASS', name);
     ok('voice note upload, private department-scoped playback and idempotent replay');
     await require('./chat-attachments.test').run({ base, tokens, api, db, proofId, voiceId });
     ok('chat attachment signatures, scanner fail-closed, quota, private authorization and legacy media isolation');
+    const originalVercel = process.env.VERCEL;
+    delete process.env.VERCEL;
+    const localMediaCapability = await api('GET', '/api/chat/attachments/capability', null, 'tech.head');
+    assert.equal(localMediaCapability.data.voiceNotesEnabled, true, 'writable non-Vercel media storage enables voice notes');
+    assert.equal(localMediaCapability.data.voiceNotesReason, null);
+    process.env.VERCEL = '1';
+    try {
+      const vercelCapability = await api('GET', '/api/chat/attachments/capability', null, 'tech.head');
+      assert.equal(vercelCapability.status, 200);
+      assert.equal(vercelCapability.data.voiceNotesEnabled, false);
+      assert.equal(vercelCapability.data.voiceNotesReason, 'storage_not_durable');
+      assert.equal(vercelCapability.data.attachmentsEnabled, false);
+      assert.equal(vercelCapability.data.reason, 'storage_not_durable');
+      const unavailableVoice = await api('POST', `/api/channels/${board.id}/voice-notes`, {
+        mime: 'audio/webm', dataUrl: voiceData, client_id: crypto.randomUUID(),
+      }, 'tech.elec');
+      assert.equal(unavailableVoice.status, 503);
+      assert.equal(unavailableVoice.data.code, 'voice_notes_unavailable');
+      assert.equal((await api('POST', `/api/channels/${board.id}/voice-notes`, {
+        mime: 'audio/webm', dataUrl: voiceData,
+      }, 'ssr.op1')).status, 403, 'unavailable storage does not bypass channel authorization');
+      const unavailableForm = new FormData();
+      unavailableForm.append('file', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxioAAAAASUVORK5CYII=', 'base64')], {
+        type: 'image/png',
+      }), 'unavailable.png');
+      const unavailableAttachmentResponse = await fetch(`${base}/api/channels/${board.id}/attachments`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${tokens['tech.elec']}` },
+        body: unavailableForm,
+      });
+      const unavailableAttachment = await unavailableAttachmentResponse.json();
+      assert.equal(unavailableAttachmentResponse.status, 503);
+      assert.equal(unavailableAttachment.code, 'storage_not_durable');
+    } finally {
+      if (originalVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = originalVercel;
+    }
+    ok('Vercel media capability fails closed with explicit storage reasons and preserves authorization');
     const chatBody = 'Offline queue replay smoke check';
     const chatKey = 'offline-chat-replay-smoke-001';
     const firstMessage = await api('POST', '/api/channels/' + board.id + '/messages', { kind: 'discussion', body: chatBody }, 'tech.elec', { 'Idempotency-Key': chatKey });
