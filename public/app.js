@@ -20,6 +20,11 @@ const I18N = {
   ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', tickets: 'خرابی ٹکٹس', supply: 'اسٹور و انڈینٹ', fleet: 'گاڑیاں و جی پی ایس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', patrol: 'گشت', secops: 'سیکیورٹی آپریشنز', handover: 'شفٹ ہینڈ اوور', incidents: 'واقعات', panic: 'ہنگامی الرٹ', gateLog: 'گاڑی و سامان لاگ', equipment: 'چابیاں و سامان', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', clockQr: 'کیو آر', clockGps: 'جی پی ایس', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 Object.assign(I18N.en, {
+  departments: 'Departments', addDepartment: 'Add department', customDepartment: 'Custom department…',
+  departmentName: 'Department name', departmentCode: 'Department code', customDepartmentConfirm: 'This cannot be undone from the setup screen.',
+  setupCameraWall: 'Set up Camera Wall', cameraWallReady: 'Camera register is ready', noCameras: 'No cameras registered yet.',
+  addFirstCamera: 'Add your first camera', noRegisters: 'No registers yet.', createFirstRegister: 'Create your first register',
+  noEmployees: 'No employees in this department yet.', addFirstEmployee: 'Add your first employee',
   clerical: 'Documents & Dispatch', documents: 'Documents', templates: 'Templates', dispatch: 'Diary / Dispatch',
   accounts: 'Accounts & Payroll', chart: 'Chart of accounts', trialBalance: 'Trial balance',
   accountingDocuments: 'Accounting documents', newAccountingDocument: 'New voucher / journal',
@@ -74,6 +79,11 @@ Object.assign(I18N.en, {
   attachmentScanFailed: 'Upload was rejected or quarantined. Remove it before continuing.',
 });
 Object.assign(I18N.ur, {
+  departments: 'شعبے', addDepartment: 'شعبہ شامل کریں', customDepartment: 'اپنا شعبہ…',
+  departmentName: 'شعبے کا نام', departmentCode: 'شعبے کا کوڈ', customDepartmentConfirm: 'اس ترتیب کے لیے حذف کا طریقہ ابھی دستیاب نہیں ہے۔',
+  setupCameraWall: 'کیمرہ وال ترتیب دیں', cameraWallReady: 'کیمرہ رجسٹر تیار ہے', noCameras: 'ابھی کوئی کیمرہ درج نہیں۔',
+  addFirstCamera: 'پہلا کیمرہ شامل کریں', noRegisters: 'ابھی کوئی رجسٹر نہیں۔', createFirstRegister: 'پہلا رجسٹر بنائیں',
+  noEmployees: 'اس شعبے میں ابھی کوئی ملازم نہیں۔', addFirstEmployee: 'پہلا ملازم شامل کریں',
   clerical: 'دستاویزات و ڈاک', documents: 'دستاویزات', templates: 'نمونے', dispatch: 'ڈائری / ڈاک',
   accounts: 'اکاؤنٹس و تنخواہیں', chart: 'اکاؤنٹس چارٹ', trialBalance: 'ٹرائل بیلنس',
   accountingDocuments: 'مالی دستاویزات', newAccountingDocument: 'نیا واؤچر / جرنل',
@@ -415,27 +425,35 @@ function fieldInput(f, value) {
   const v = value === undefined || value === null ? '' : value;
   const condition = f.visible_when ? `data-visible-when="${esc(JSON.stringify(f.visible_when))}" hidden` : '';
   const options = (f.options || []).map((option) => typeof option === 'string' ? { value: option, label: option } : option);
+  let placeholder = f.placeholder || '';
+  let help = f.help_text || '';
+  if (f.key === 'camera_name') { placeholder = 'e.g. Main Gate'; help = 'Enter a recognizable name for this camera.'; }
+  if (f.key === 'stream_type') { placeholder = 'Choose stream type'; help = 'snapshot, mjpeg and hls play in the browser; rtsp needs a gateway.'; }
+  if (f.key === 'stream_url') { placeholder = 'e.g. http://192.168.1.50/snapshot.jpg'; help = 'Use an MJPEG/HLS/snapshot URL, or an RTSP URL for gateway setup.'; }
+  if (f.key === 'location') { placeholder = 'e.g. Gate 1 / Server Room'; help = 'Where is this item located?'; }
+  const hint = help ? `<div class="small muted" style="margin-top:4px">${esc(help)}</div>` : '';
+  const ph = placeholder ? ` placeholder="${esc(placeholder)}"` : '';
   let input;
   switch (f.type) {
-    case 'textarea': input = `<textarea id="${esc(id)}" name="${esc(name)}">${esc(v)}</textarea>`; break;
-    case 'number': input = `<input id="${esc(id)}" type="number" step="any" name="${esc(name)}" value="${esc(v)}">`; break;
-    case 'date': input = `<input id="${esc(id)}" type="date" name="${esc(name)}" value="${esc(String(v).slice(0, 10))}">`; break;
-    case 'datetime': input = `<input id="${esc(id)}" type="datetime-local" name="${esc(name)}" value="${esc(v ? new Date(v).toLocaleString('sv').replace(' ', 'T').slice(0, 16) : '')}">`; break;
-    case 'time': input = `<input id="${esc(id)}" type="time" name="${esc(name)}" value="${esc(v)}">`; break;
-    case 'email': input = `<input id="${esc(id)}" type="email" name="${esc(name)}" value="${esc(v)}">`; break;
+    case 'textarea': input = `<textarea id="${esc(id)}" name="${esc(name)}"${ph}>${esc(v)}</textarea>`; break;
+    case 'number': input = `<input id="${esc(id)}" type="number" step="any" name="${esc(name)}" value="${esc(v)}"${ph}>`; break;
+    case 'date': input = `<input id="${esc(id)}" type="date" name="${esc(name)}" value="${esc(String(v).slice(0, 10))}"${ph}>`; break;
+    case 'datetime': input = `<input id="${esc(id)}" type="datetime-local" name="${esc(name)}" value="${esc(v ? new Date(v).toLocaleString('sv').replace(' ', 'T').slice(0, 16) : '')}"${ph}>`; break;
+    case 'time': input = `<input id="${esc(id)}" type="time" name="${esc(name)}" value="${esc(v)}"${ph}>`; break;
+    case 'email': input = `<input id="${esc(id)}" type="email" name="${esc(name)}" value="${esc(v)}"${ph}>`; break;
     case 'currency': case 'percent': case 'rating':
-      input = `<input id="${esc(id)}" type="number" step="${f.type === 'rating' ? '1' : 'any'}" name="${esc(name)}" value="${esc(v)}">`; break;
+      input = `<input id="${esc(id)}" type="number" step="${f.type === 'rating' ? '1' : 'any'}" name="${esc(name)}" value="${esc(v)}"${ph}>`; break;
     case 'select': input = `<select id="${esc(id)}" name="${esc(name)}"><option value=""></option>${options.filter((o) => o.active !== false).map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(v) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`; break;
     case 'multiselect': input = `<select id="${esc(id)}" name="${esc(name)}" multiple>${options.filter((o) => o.active !== false).map((o) => `<option value="${esc(o.value)}" ${(Array.isArray(v) && v.map(String).includes(String(o.value))) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`; break;
-    case 'checkbox': return `<div class="check"><input id="${esc(id)}" type="checkbox" name="${esc(name)}" ${v ? 'checked' : ''}><label for="${esc(id)}">${esc(f.label)}${req}</label></div>`;
-    case 'phone': input = `<input id="${esc(id)}" type="tel" name="${esc(name)}" value="${esc(v)}">`; break;
-    case 'url': input = `<input id="${esc(id)}" type="url" name="${esc(name)}" value="${esc(v)}" placeholder="https://...">`; break;
+    case 'checkbox': return `<div data-custom-field="${esc(f.key)}"><div class="check"><input id="${esc(id)}" type="checkbox" name="${esc(name)}" ${v ? 'checked' : ''}><label for="${esc(id)}">${esc(f.label)}${req}</label></div>${hint}</div>`;
+    case 'phone': input = `<input id="${esc(id)}" type="tel" name="${esc(name)}" value="${esc(v)}"${ph}>`; break;
+    case 'url': input = `<input id="${esc(id)}" type="url" name="${esc(name)}" value="${esc(v)}"${ph || ' placeholder="https://..."'}>`; break;
     case 'calculated': input = `<input id="${esc(id)}" type="text" name="${esc(name)}" value="${esc(v)}" readonly>`; break;
     case 'section': return `<div class="full"><h3>${esc(f.label)}</h3></div>`;
     case 'file': case 'photo': input = `<input id="${esc(id)}" type="text" value="${esc(v)}" data-always-disabled="1" disabled placeholder="Secure upload is not available yet">`; break;
-    default: input = `<input id="${esc(id)}" type="text" name="${esc(name)}" value="${esc(v)}">`;
+    default: input = `<input id="${esc(id)}" type="text" name="${esc(name)}" value="${esc(v)}"${ph}>`;
   }
-  return `<div class="${f.type === 'textarea' ? 'full' : ''}" data-custom-field="${esc(f.key)}" ${condition}><label for="${esc(id)}">${esc(f.label)}${req}</label>${input}</div>`;
+  return `<div class="${f.type === 'textarea' ? 'full' : ''}" data-custom-field="${esc(f.key)}" ${condition}><label for="${esc(id)}">${esc(f.label)}${req}</label>${input}${hint}</div>`;
 }
 function readFields(root, defs) {
   const out = {};
@@ -774,8 +792,8 @@ function emptyOrganizationScreen() {
   document.body.dir = state.lang === 'ur' ? 'rtl' : 'ltr';
   const ownerForm = state.user?.role === 'owner'
     ? `<p class="muted">Your Supabase workspace is connected. Add the first department to start setting up EMS.</p>
-       <form id="first-dept-form"><label>Department name *</label><input name="name" required maxlength="120" placeholder="e.g. Technical">
-       <label>Short code * (2–12 letters/numbers)</label><input name="code" required maxlength="12" pattern="[A-Za-z0-9_-]{2,12}" placeholder="e.g. TECH">
+       <form id="first-dept-form"><label>Department name *</label><input name="name" required minlength="2" maxlength="60" placeholder="e.g. Technical">
+       <label>Short code * (2–8 letters/numbers)</label><input name="code" required maxlength="8" pattern="[A-Za-z0-9]{2,8}" placeholder="e.g. TECH">
        <label>Urdu name</label><input name="name_ur" maxlength="120"><label>Icon (optional)</label><input name="icon" maxlength="16" placeholder="🔧">
        <button class="btn grow" style="margin-top:14px">Create department</button></form>`
     : '<p class="muted">No department has been set up yet. Ask your EMS owner to create the first department.</p>';
@@ -867,6 +885,7 @@ async function refreshPanicBanner() {
 function navItems() {
   const items = [];
   const isField = state.user.role === 'field';
+  if (state.user.role === 'owner') items.push(['#/departments', '🏢', t('departments')]);
   items.push(['#/my', '✅', t('my')]);
   if (!isField) items.push(['#/live', '📡', t('live')]);
   items.push(['#/tasks', '🗂️', t('tasks')]);
@@ -996,6 +1015,79 @@ window.addEventListener('hashchange', route);
 
 // ---------------------------------------------------------------- views
 const views = {};
+
+views.departments = async (root) => {
+  if (state.user.role !== 'owner') {
+    root.innerHTML = '<div class="card">Departments are managed by the owner.</div>';
+    return;
+  }
+  const standardCodes = new Set(DEPARTMENT_CHOICES.map((choice) => choice.code));
+  const existingCodes = new Set(state.depts.map((item) => String(item.code || '').trim().toUpperCase()));
+  const existingNames = new Set(state.depts.map((item) => String(item.name || '').trim().toLocaleLowerCase()));
+  const choices = DEPARTMENT_CHOICES.filter((choice) =>
+    !existingCodes.has(choice.code)
+    && !existingNames.has(choice.name.toLocaleLowerCase())
+    && !(choice.code === 'ADM' && existingNames.has('admin')));
+  const rows = state.depts.map((item) => `<tr><td>${esc(item.icon || '🏢')}</td><td><b>${esc(item.name)}</b></td><td><code>${esc(item.code)}</code></td><td><span class="pill ${item.active === false ? 'blocked' : 'done'}">${item.active === false ? 'Inactive' : 'Active'}</span></td></tr>`).join('');
+  root.innerHTML = `<h2>${t('departments')}</h2>
+    <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">${t('addDepartment')}</h3>
+      <form id="department-page-form">
+        <label for="department-choice">Department</label>
+        <select id="department-choice" name="choice" required><option value="">Choose a department</option>${choices.map((choice) => `<option value="${esc(choice.code)}">${esc(choice.name)}</option>`).join('')}<option value="CUSTOM">${esc(t('customDepartment'))}</option></select>
+        <div id="custom-department-fields" hidden>
+          <label for="custom-department-name">${t('departmentName')} *</label>
+          <input id="custom-department-name" name="name" minlength="2" maxlength="60" placeholder="e.g. Quality Control">
+          <label for="custom-department-code">${t('departmentCode')} (optional)</label>
+          <input id="custom-department-code" name="code" minlength="2" maxlength="8" pattern="[A-Za-z0-9]{2,8}" placeholder="e.g. QC">
+        </div>
+        <p class="small muted">${esc(t('customDepartmentConfirm'))}</p>
+        <div class="row end"><button class="btn" type="submit">${t('addDepartment')}</button></div>
+      </form>
+    </div>
+    <div class="card"><h3 style="margin-top:0">Current departments</h3>
+      ${rows ? `<div class="tablewrap"><table><tr><th></th><th>Name</th><th>Code</th><th>Status</th></tr>${rows}</table></div>` : '<p class="muted">No departments yet.</p><button class="btn sec sm" type="button" id="departments-first-action">Add the first department</button>'}
+    </div>`;
+  const choice = $('#department-choice', root);
+  const customFields = $('#custom-department-fields', root);
+  const nameInput = $('#custom-department-name', root);
+  const codeInput = $('#custom-department-code', root);
+  choice.onchange = () => {
+    const custom = choice.value === 'CUSTOM';
+    customFields.hidden = !custom;
+    nameInput.required = custom;
+    codeInput.required = false;
+  };
+  nameInput.oninput = () => {
+    if (!codeInput.dataset.edited) {
+      const suggested = nameInput.value.trim().split(/\s+/).filter(Boolean).slice(0, 4)
+        .map((word) => word[0]).join('').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 8);
+      codeInput.value = suggested;
+    }
+  };
+  codeInput.oninput = () => { codeInput.dataset.edited = '1'; };
+  $('#department-page-form', root).onsubmit = guard(async (event) => {
+    event.preventDefault();
+    let payload;
+    if (choice.value === 'CUSTOM') {
+      const name = nameInput.value.trim();
+      const code = (codeInput.value.trim() || name.split(/\s+/).map((word) => word[0]).join('').replace(/[^A-Za-z0-9]/g, '').toUpperCase()).slice(0, 8);
+      if (name.length < 2 || name.length > 60) throw new Error('Department name must be 2–60 characters');
+      if (!/^[A-Z0-9]{2,8}$/.test(code)) throw new Error('Department code must be 2–8 letters/numbers');
+      payload = { code, name, name_ur: '', icon: '🏢' };
+    } else {
+      payload = DEPARTMENT_CHOICES.find((item) => item.code === choice.value);
+      if (!payload) throw new Error('Choose a department');
+    }
+    if (!confirm(`Create ${payload.name} (${payload.code})?`)) return;
+    const created = await api('POST', '/departments', payload);
+    state.depts = await api('GET', '/departments');
+    state.deptId = Number(created.id);
+    await loadConfig();
+    layout();
+    route();
+    toast('Department created');
+  });
+};
 
 // ===== Live dashboard =====
 views.live = async (root) => {
@@ -2096,7 +2188,13 @@ function renderRegister(root, rt, opts = {}) {
     });
     const add = $('#add', root); if (add) add.onclick = () => edit();
     $$('[data-e]', root).forEach((b) => (b.onclick = () => edit(rows.find((r) => r.id === Number(b.dataset.e)))));
-    $$('[data-d]', root).forEach((b) => (b.onclick = guard(async () => { if (confirm('Delete this record?')) { await api('DELETE', `/records/${b.dataset.d}`); load(); } })));
+    $$('[data-d]', root).forEach((b) => (b.onclick = guard(async () => {
+      const record = rows.find((item) => item.id === Number(b.dataset.d));
+      if (!record) return;
+      const title = record.title || `Record #${record.id}`;
+      if (prompt(`Type "${title}" to archive this record:`) !== title) return;
+      await api('DELETE', `/records/${b.dataset.d}`); load();
+    })));
   }
   function edit(rec, overrides = {}) {
     modal(`${rec ? 'Edit' : 'Add'} - ${esc(rt.name)}`, `<form id="rf"><div class="form-grid">${rt.fields.map((f) => fieldInput(f, Object.hasOwn(overrides, f.key) ? overrides[f.key] : rec && rec.data[f.key])).join('')}</div><div class="row end" style="margin-top:14px"><button class="btn" type="submit">Save</button></div></form>`, (body, close) => {
@@ -2208,13 +2306,54 @@ views.tickets = async (root) => {
 };
 
 // ===== SSR: camera wall + exchange =====
+async function setupCameraWall() {
+  if (state.user.role !== 'owner') throw new Error('Only the owner can set up Camera Wall');
+  const ssr = dept();
+  if (!ssr || ssr.code !== 'SSR') throw new Error('Select the SSR department first');
+  await loadConfig();
+  const existingTypes = await api('GET', `/record-types?dept=${ssr.id}`);
+  state.config.recordTypes = existingTypes;
+  let cameraType = existingTypes.find((rt) => rt.code === 'camera');
+  if (!cameraType) {
+    const created = await api('POST', '/record-types', {
+      department_id: ssr.id, code: 'camera', name: 'Camera', icon: '📹',
+      title_field_key: 'camera_name',
+    });
+    await loadConfig();
+    cameraType = state.config.recordTypes.find((rt) => rt.id === Number(created.id) || rt.code === 'camera');
+  }
+  if (!cameraType) throw new Error('Camera register could not be prepared');
+  const desiredFields = [
+    { key: 'camera_name', label: 'Camera Name', type: 'text', required: true, placeholder: 'e.g. Main Gate', help_text: 'Enter a recognizable name for this camera.' },
+    { key: 'location', label: 'Location', type: 'text', required: false, placeholder: 'e.g. Gate 1', help_text: 'Where is this camera located?' },
+    { key: 'stream_type', label: 'Stream Type', type: 'select', required: true, options: ['snapshot', 'mjpeg', 'hls', 'rtsp'], placeholder: 'Choose stream type', help_text: 'snapshot, mjpeg and hls play in the browser; rtsp needs a gateway.' },
+    { key: 'stream_url', label: 'Stream URL', type: 'url', required: false, placeholder: 'e.g. http://192.168.1.50/snapshot.jpg', help_text: 'Use an MJPEG/HLS/snapshot URL, or an RTSP URL for gateway setup.' },
+    { key: 'status', label: 'Status', type: 'select', required: false, options: ['Online', 'Offline', 'Maintenance'] },
+    { key: 'recording', label: 'Recording', type: 'checkbox', required: false },
+    { key: 'last_checked', label: 'Last Checked', type: 'datetime', required: false },
+  ];
+  for (const field of desiredFields) {
+    if (cameraType.fields.some((existing) => existing.key === field.key)) continue;
+    await api('POST', '/fields', {
+      department_id: ssr.id, scope: 'record', record_type_id: cameraType.id,
+      key: field.key, label: field.label, type: field.type, required: field.required,
+      options: field.options, placeholder: field.placeholder, help_text: field.help_text,
+    });
+  }
+  const refreshedTypes = await api('GET', `/record-types?dept=${ssr.id}`);
+  state.config.recordTypes = refreshedTypes;
+  toast('Camera Wall is ready');
+}
+
 views.wall = async (root) => {
-  const rts = state.config.recordTypes; const byCode = (c) => rts.find((r) => r.code === c);
+  let rts = state.config.recordTypes; const byCode = (c) => rts.find((r) => r.code === c);
   const tabs = [['wall', '📹 Camera Wall'], ['ami', '☎️ PBX Live Status'], ['extension', '☎️ Extensions'], ['call_log', '📞 Call Log'], ['cdr', '📊 CDR Import & Stats'], ['camera', '🗃 Camera Register'], ['ssr_issue', '🛠 Faults']];
   let tab = 'wall'; let cols = 3; let refresh = null;
   async function draw() {
     if (refresh) clearInterval(refresh);
-    root.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="tab"></div>`;
+    root.innerHTML = `${state.user.role === 'owner' ? `<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin-top:0">${t('setupCameraWall')}</h3><p class="muted small">Create the Camera register and all required camera fields.</p></div><button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button></div></div>` : ''}
+      <div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="tab"></div>`;
+    $('#setup-camera-wall', root)?.addEventListener('click', guard(async () => { await setupCameraWall(); await draw(); }));
     $$('[data-t]', root).forEach((b) => (b.onclick = () => { tab = b.dataset.t; draw(); }));
     const box = $('#tab', root);
     box.addEventListener('error', (event) => {
@@ -2250,7 +2389,15 @@ views.wall = async (root) => {
       return;
     }
     if (tab !== 'wall') { const rt = byCode(tab); return rt ? renderRegister(box, rt, { noTitle: true }) : (box.innerHTML = '<div class="card">Register missing.</div>'); }
-    const cameraType = byCode('camera');
+    let cameraType = byCode('camera');
+    if (!cameraType && dept()?.code === 'SSR') {
+      try {
+        const refreshedTypes = await api('GET', `/record-types?dept=${state.deptId}`);
+        state.config.recordTypes = refreshedTypes;
+        rts = refreshedTypes;
+        cameraType = refreshedTypes.find((rt) => rt.code === 'camera');
+      } catch { cameraType = null; }
+    }
     if (!cameraType) {
       box.innerHTML = '<div class="card">Camera register is not configured for this department. Add a Camera register in Setup to use Camera Wall.</div>';
       return;
@@ -2260,10 +2407,15 @@ views.wall = async (root) => {
     const online = cams.filter((c) => c.data.status === 'Online').length;
     box.innerHTML = `<div class="row" style="margin-bottom:10px"><span class="pill Online">${online} online</span><span class="pill Offline">${cams.length - online} not online</span>${state.user.role !== 'auditor' ? '<button class="btn sec sm" id="run-cam-health">🩺 Run health check</button>' : ''}<span class="grow"></span>
       <label style="margin:0">Columns</label><select id="cols" class="inline">${[1, 2, 3, 4].map((n) => `<option ${n === cols ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div class="wall" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cams.map((c) => tile(c.data)).join('') || '<div class="card">No cameras registered yet. Add them in Camera Register.</div>'}</div>
+      <div class="wall" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cams.map((c) => tile(c.data)).join('') || `<div class="card"><b>${t('noCameras')}</b><p class="muted small">Add camera name, stream details and status to see it here.</p><button class="btn sm" id="add-camera">${t('addFirstCamera')}</button></div>`}</div>
       <div class="muted small" style="margin-top:10px">Snapshot cameras refresh every 5 seconds. Browsers cannot play RTSP directly: run a gateway (for example go2rtc or MediaMTX) and register its HLS / MJPEG / snapshot URL instead.</div>
       ${(health.rows || []).length ? `<h3>Recent health checks</h3><div class="tablewrap"><table><tr><th>Camera</th><th>Status</th><th>HTTP / Latency</th><th>Note</th><th>Checked</th></tr>${health.rows.slice(0, 15).map((h) => `<tr><td>${esc(h.camera_name)}</td><td><span class="pill ${h.status === 'online' ? 'Online' : 'Offline'}">${esc(h.status)}</span></td><td class="small">${h.http_status || '-'} / ${h.latency_ms ?? '-'}ms</td><td class="small muted">${esc(h.error_note || '')}${h.fault_task_id ? ` (Task #${h.fault_task_id})` : ''}</td><td class="small muted">${dt(h.checked_at)}</td></tr>`).join('')}</table></div>` : ''}`;
     $('#cols', box).onchange = (e) => { cols = Number(e.target.value); draw(); };
+    $('#add-camera', box)?.addEventListener('click', () => {
+      if (!cameraType) return;
+      tab = 'camera';
+      draw();
+    });
     $('#run-cam-health', box)?.addEventListener('click', guard(async () => { const r = await api('POST', '/ssr/cameras/health-check'); toast(`Health check: ${r.online} online, ${r.offline} offline`); await draw(); }));
     refresh = setInterval(() => $$('img[data-snap]', box).forEach((img) => { img.src = img.dataset.snap + (img.dataset.snap.includes('?') ? '&' : '?') + '_=' + Date.now(); }), 5000);
   }
@@ -3105,7 +3257,6 @@ views.admin = async (root) => {
   async function load() {
     await loadConfig();
     const cfg = state.config; const d = dept();
-    const addableDepartments = DEPARTMENT_CHOICES.filter((choice) => !departmentChoiceExists(choice));
     const [employeeFields, presets, rules, expiryData, employeeExpiryData] = await Promise.all([
       api('GET', `/fields?dept=${state.deptId}&scope=employee`),
       api('GET', '/register-presets'),
@@ -3129,8 +3280,11 @@ views.admin = async (root) => {
     const initialStatusFields = ruleFields(initialRuleType, (field) => ['select', 'text'].includes(field.type));
     const initialDateFields = ruleFields(initialRuleType, (field) => ['date', 'datetime'].includes(field.type));
     const fieldForm = (scope, rtId) => `    <form class="row addfield" data-scope="${scope}" data-rt="${rtId || ''}" style="margin-top:8px">
-    <input name="label" aria-label="Field name" placeholder="Field name" required class="inline"><select name="type" aria-label="Field type" class="inline">${FT.map((x) => `<option>${x}</option>`).join('')}</select>
-    <input name="options" aria-label="Field options" placeholder="Options (a, b, c) for select" class="inline"><select name="lookup_register" aria-label="Lookup register" class="inline"><option value="">Lookup register</option>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select><input name="formula" aria-label="Field formula" placeholder="Formula for calculated fields" class="inline">
+    <input name="label" aria-label="Field name" placeholder="e.g. Camera Name" required class="inline"><div class="small muted">Enter the label users will see.</div>
+    <select name="type" aria-label="Field type" class="inline">${FT.map((x) => `<option>${x}</option>`).join('')}</select><div class="small muted">Choose the data type.</div>
+    <input name="options" data-field-type-specific="select,multiselect" aria-label="Field options" placeholder="Options (a, b, c)" class="inline"><div class="small muted" data-field-type-specific="select,multiselect">For select fields, enter comma-separated choices.</div>
+    <select name="lookup_register" data-field-type-specific="lookup_record" aria-label="Lookup register" class="inline"><option value="">Lookup register</option>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select>
+    <input name="formula" data-field-type-specific="calculated" aria-label="Field formula" placeholder="e.g. hours*rate" class="inline"><div class="small muted" data-field-type-specific="calculated">Use field keys and basic arithmetic.</div>
       ${scope === 'employee' ? '<label class="inline" for="employee-expiry-alert-days">Expiry alert days (date fields)</label><input id="employee-expiry-alert-days" name="expiry_alert_days" value="30" placeholder="30, 7, 1" class="inline">' : ''}
       <label class="check" for="field-required-${scope}-${rtId || 'new'}" style="margin:0"><input id="field-required-${scope}-${rtId || 'new'}" type="checkbox" name="required"> required</label><button class="btn sm" type="submit">Add field</button></form>`;
     const fieldList = (defs) => defs.map((f) => `<span class="pill normal" style="margin:2px">${esc(f.label)} · ${f.type}${f.required ? '*' : ''}${f.scope === 'employee' && f.type === 'date' ? ` · alerts ${(f.rules?.expiry_alert_days || [30]).join(', ')}d` : ''} <a data-df="${f.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join(' ') || '<span class="muted small">none yet</span>';
@@ -3147,9 +3301,7 @@ views.admin = async (root) => {
       ${expiryRows.map((row) => `<tr><td>${esc(row.employee_name)}</td><td>${esc(row.field_label)}</td><td>${esc(row.expiry_date || '—')}</td><td>${esc(row.alert_thresholds.join(', '))} days</td><td>${expiryBadge(row)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No employee date fields.</td></tr>'}</table></div></div>` : '';
     root.innerHTML = `<h2>Setup: ${esc(d.name)}</h2>
       <div class="muted small" style="margin-bottom:12px">Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.</div>
-      ${state.user.role === 'owner' ? `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">Add department</h3>${addableDepartments.length
-    ? `<form id="department-form" class="row"><select name="department_code" aria-label="Department to add" required class="inline">${addableDepartments.map((choice) => `<option value="${esc(choice.code)}">${esc(choice.name)}</option>`).join('')}</select><button class="btn sm" type="submit">Add department</button></form>`
-    : '<div class="muted">All standard departments are already present.</div>'}</div>` : ''}
+      ${state.user.role === 'owner' && d?.code === 'SSR' ? `<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin-top:0">${t('setupCameraWall')}</h3><p class="muted small">${state.config.recordTypes.some((rt) => rt.code === 'camera') ? t('cameraWallReady') : 'Create the camera register and required fields for Camera Wall.'}</p></div><button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button></div></div>` : ''}
       ${canConfigure ? '<div class="row" style="margin-bottom:10px"><button class="btn sec sm" data-config-export>Export configuration</button><button class="btn sec sm" data-config-import>Import configuration</button><button class="btn sec sm" data-config-history>History / restore</button></div>' : ''}
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 Trades / tradesman types</h3>
         <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} ${canConfigure ? `<button class="btn sec sm" data-et="${x.id}">Edit</button><button class="btn sec sm" data-mt="${x.id}">Merge</button>` : ''} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || '<span class="muted">none</span>'}</div>
@@ -3157,7 +3309,7 @@ views.admin = async (root) => {
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🗂 Extra fields on every task</h3><div>${fieldList(cfg.taskFields)}</div>${fieldForm('task')}</div>
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🧾 Employee custom fields</h3><div>${fieldList(employeeFields)}</div>${fieldForm('employee')}</div>
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">📋 Registers (your own functionalities)</h3>
-        ${cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b>${canConfigure ? `<button class="btn sec sm" data-clone="${rt.id}">Clone</button>` : ''}<button class="btn sec sm" data-drt="${rt.id}">Archive</button></div><div>${fieldList(rt.fields)}</div>${fieldForm('record', rt.id)}</div>`).join('')}
+        ${cfg.recordTypes.length ? cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b>${canConfigure ? `<button class="btn sec sm" data-clone="${rt.id}">Clone</button>` : ''}<button class="btn sec sm" data-drt="${rt.id}">Archive</button></div><div>${fieldList(rt.fields)}</div>${fieldForm('record', rt.id)}</div>`).join('') : `<div class="muted">${t('noRegisters')}</div><button class="btn sec sm" type="button" data-focus-register>Create the first register</button>`}
         <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" aria-label="New register icon" value="📋" class="inline" style="width:60px"><input name="name" aria-label="New register name" placeholder="New register name (e.g. Tradesman Job Card, Garden Log)" required class="inline" style="min-width:300px"><button class="btn sm">Create register</button></form>
         <form class="row" id="presetForm" style="border-top:1px solid var(--line);padding-top:10px"><select name="preset" aria-label="Register preset" class="inline">${presets.map((p) => `<option value="${esc(p.id)}">${esc(p.category || '')} · ${esc(p.name)} (${p.fields} fields)</option>`).join('')}</select><button class="btn sec sm">Apply preset</button></form>
         <div class="muted small">After creating a register, add its fields above, then use it from the Registers menu.</div></div>
@@ -3186,7 +3338,7 @@ views.admin = async (root) => {
         </form>
         ${rules.map((rule) => `<div class="row" style="padding:5px 0"><span class="grow">${esc(rule.name)} · ${esc(rule.trigger)}</span><button class="btn sec sm" data-rule-toggle="${rule.id}" data-active="${rule.active ? '1' : '0'}">${rule.active ? 'Disable' : 'Enable'}</button><button class="btn sec sm" data-rule-delete="${rule.id}">Archive</button></div>`).join('')}</div>` : ''}
       <div class="card"><h3 style="margin-top:0">👥 Employees</h3>
-        <div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trades</th>${employeeExpiryBadges.length ? '<th>Expiry</th>' : ''}${canConfigure ? '<th>Direct supervisor</th><th>Employee data</th>' : ''}${canResetUsers ? '<th>Account</th>' : ''}</tr>${state.users.map((u) => {
+        ${state.users.length ? `<div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trades</th>${employeeExpiryBadges.length ? '<th>Expiry</th>' : ''}${canConfigure ? '<th>Direct supervisor</th><th>Employee data</th>' : ''}${canResetUsers ? '<th>Account</th>' : ''}</tr>${state.users.map((u) => {
         const supervisors = state.users.filter((candidate) => candidate.role === 'supervisor'
           && Number(candidate.department_id) === Number(u.department_id) && candidate.id !== u.id);
         const currentIsAvailable = supervisors.some((candidate) => Number(candidate.id) === Number(u.supervisor_id));
@@ -3197,24 +3349,13 @@ views.admin = async (root) => {
           ? `<td>${badges.map((badge) => `<span class="pill ${badge.status === 'expired' ? 'blocked' : 'high'}">${badge.status === 'expired' ? 'Expired' : 'Expiring soon'} · ${esc(badge.field_label)}</span>`).join(' ') || '<span class="muted">—</span>'}</td>`
           : '';
         return `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.trades || []).map((trade) => trade.name).join(', ') || u.trade || '')}${canConfigure ? ` <button class="btn sec sm" data-trades="${u.id}">Edit trades</button>` : ''}</td>${expiryBadgeCells}${canConfigure ? `<td><select class="inline" data-supervisor="${u.id}" data-current-supervisor="${u.supervisor_id || ''}" aria-label="Direct supervisor for ${esc(u.full_name)}"><option value="">None</option>${unavailableAssignment}${supervisors.map((candidate) => `<option value="${candidate.id}" ${Number(candidate.id) === Number(u.supervisor_id) ? 'selected' : ''}>${esc(candidate.full_name)}</option>`).join('')}</select></td><td><button class="btn sec sm" data-ec="${u.id}">Edit fields</button></td>` : ''}${canResetUsers ? `<td>${u.id === state.user.id ? '<span class="muted">—</span>' : `<button class="btn sec sm" data-reset="${u.id}">Reset password</button>`}</td>` : ''}</tr>`;
-      }).join('')}</table></div>
-        <form class="row" id="uf" style="margin-top:10px"><input name="full_name" aria-label="Employee full name" placeholder="Full name" maxlength="120" required class="inline"><input name="username" aria-label="Employee username" placeholder="Username" maxlength="80" required class="inline"><input name="password" aria-label="Employee password" type="password" minlength="12" maxlength="128" placeholder="Password (min 12)" required class="inline">
+      }).join('')}</table></div>` : `<div class="muted">${t('noEmployees')}</div><button class="btn sec sm" type="button" data-focus-employee>${t('addFirstEmployee')}</button>`}
+        <form class="row" id="uf" style="margin-top:10px"><input name="full_name" aria-label="Employee full name" placeholder="e.g. Ahmed Khan" maxlength="120" required class="inline"><input name="username" aria-label="Employee username" placeholder="e.g. ahmed.staff" maxlength="80" required class="inline"><input name="password" aria-label="Employee password" type="password" minlength="12" maxlength="128" placeholder="At least 12 characters" required class="inline">
           <select name="role" aria-label="Employee role" class="inline"><option value="field">Field worker</option><option value="staff">Staff</option><option value="supervisor">Supervisor</option>${state.user.role !== 'supervisor' ? '<option value="head">Head</option>' : ''}</select>
           <select name="trade_id" aria-label="Employee trade" class="inline"><option value="">No trade</option>${cfg.trades.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn sm">Add employee</button></form></div>${expiryList}`;
-    $('#department-form', root)?.addEventListener('submit', guard(async (event) => {
-      event.preventDefault();
-      const choice = DEPARTMENT_CHOICES.find((item) => item.code === event.currentTarget.elements.department_code.value);
-      if (!choice) throw new Error('Choose a standard department');
-      const created = await api('POST', '/departments', choice);
-      state.depts = await api('GET', '/departments');
-      const department = state.depts.find((item) => Number(item.id) === Number(created.id));
-      if (!department) throw new Error('Department was created but is not available to this account');
-      state.deptId = Number(department.id);
-      await loadConfig();
-      layout();
-      route();
-      toast('Department created');
-    }));
+    $('#setup-camera-wall', root)?.addEventListener('click', guard(async () => { await setupCameraWall(); await load(); }));
+    $('[data-focus-register]', root)?.addEventListener('click', () => $('#rtf input[name="name"]', root)?.focus());
+    $('[data-focus-employee]', root)?.addEventListener('click', () => $('#uf input[name="full_name"]', root)?.focus());
     $('#tf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/trades', { department_id: state.deptId, name: e.target.elements.name.value }); await refreshAll(); });
     $('#rtf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/record-types', { department_id: state.deptId, name: e.target.elements.name.value, icon: e.target.elements.icon.value }); await refreshAll(); });
     $('#presetForm', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', `/register-presets/${encodeURIComponent(e.target.elements.preset.value)}/apply`, { department_id: state.deptId }); await refreshAll(); toast('Register preset applied'); });
@@ -3272,11 +3413,24 @@ views.admin = async (root) => {
         await refreshAll(); toast('Rule saved');
       });
     }
-    $$('.addfield', root).forEach((f) => (f.onsubmit = guard(async (e) => {
-      e.preventDefault();
-      await api('POST', '/fields', { department_id: state.deptId, scope: f.dataset.scope, record_type_id: f.dataset.rt ? Number(f.dataset.rt) : undefined, label: f.elements.label.value, type: f.elements.type.value, options: f.elements.options.value, lookup: f.elements.lookup_register.value ? { register_id: Number(f.elements.lookup_register.value) } : undefined, formula: f.elements.formula.value, required: f.elements.required.checked, rules: f.dataset.scope === 'employee' && f.elements.type.value === 'date' ? { expiry_alert_days: f.elements.expiry_alert_days.value } : undefined });
-      await refreshAll();
-    })));
+    $$('.addfield', root).forEach((f) => {
+      const syncFieldTypes = () => {
+        const type = f.elements.type.value;
+        $$('[data-field-type-specific]', f).forEach((control) => {
+          const allowed = control.dataset.fieldTypeSpecific.split(',');
+          const visible = allowed.includes(type);
+          control.hidden = !visible;
+          if (control.matches('input,select')) control.disabled = !visible;
+        });
+      };
+      f.elements.type.onchange = syncFieldTypes;
+      syncFieldTypes();
+      f.onsubmit = guard(async (e) => {
+        e.preventDefault();
+        await api('POST', '/fields', { department_id: state.deptId, scope: f.dataset.scope, record_type_id: f.dataset.rt ? Number(f.dataset.rt) : undefined, label: f.elements.label.value, type: f.elements.type.value, options: f.elements.options.value, lookup: f.elements.lookup_register.value ? { register_id: Number(f.elements.lookup_register.value) } : undefined, formula: f.elements.formula.value, required: f.elements.required.checked, rules: f.dataset.scope === 'employee' && f.elements.type.value === 'date' ? { expiry_alert_days: f.elements.expiry_alert_days.value } : undefined });
+        await refreshAll();
+      });
+    });
     $$('[data-supervisor]', root).forEach((select) => {
       select.onchange = guard(async (event) => {
         const input = event.currentTarget;
@@ -3410,7 +3564,12 @@ views.admin = async (root) => {
       const a = e.target.closest('a[data-df], a[data-dt], button[data-drt]'); if (!a) return;
       if (a.dataset.df) await api('DELETE', `/fields/${a.dataset.df}`);
       if (a.dataset.dt) await api('DELETE', `/trades/${a.dataset.dt}`);
-      if (a.dataset.drt) { if (!confirm('Remove this register? Existing records are hidden but kept.')) return; await api('DELETE', `/record-types/${a.dataset.drt}`); }
+      if (a.dataset.drt) {
+        const register = cfg.recordTypes.find((rt) => rt.id === Number(a.dataset.drt));
+        if (!register) return;
+        if (prompt(`Type "${register.name}" to archive this register. Existing records are kept:`) !== register.name) return;
+        await api('DELETE', `/record-types/${a.dataset.drt}`);
+      }
       await refreshAll();
     });
   }

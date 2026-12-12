@@ -530,14 +530,15 @@ async function main() {
     adminPage.on('crash', () => {
       if (captureModuleErrors) moduleIssues.push('page crashed');
     });
-    await adminPage.locator('#side a[href="#/admin"]').click();
-    await adminPage.waitForFunction(() => window.location.hash === '#/admin');
-    await adminPage.locator('#department-form').waitFor({ state: 'visible' });
+    await adminPage.locator('#side a[href="#/departments"]').click();
+    await adminPage.waitForFunction(() => window.location.hash === '#/departments');
+    await adminPage.locator('#department-page-form').waitFor({ state: 'visible' });
+    adminPage.on('dialog', (dialog) => dialog.accept());
     assert.deepEqual(await adminPage.locator('#deptsel option').allTextContents(), ['Admin'],
       'Admin-only fixture must start with exactly one active department.');
-    const departmentSelect = adminPage.locator('#department-form select[name="department_code"]');
-    const availableCodes = await departmentSelect.locator('option').evaluateAll((options) => options.map((option) => option.value));
-    assert.deepEqual(availableCodes, ['CLER', 'ACC', 'VEH', 'SUP', 'SEC', 'TECH', 'SSR'],
+    const departmentSelect = adminPage.locator('#department-choice');
+    const availableCodes = await departmentSelect.locator('option').evaluateAll((options) => options.map((option) => option.value).filter(Boolean));
+    assert.deepEqual(availableCodes, ['CLER', 'ACC', 'VEH', 'SUP', 'SEC', 'TECH', 'SSR', 'CUSTOM'],
       'Department choices do not match the standard catalog or the existing Admin alias was not excluded.');
     console.log('PASS Admin-only owner setup displays only non-duplicate standard department choices');
 
@@ -555,12 +556,29 @@ async function main() {
     } finally { adminFixtureDb.close(); }
 
     await departmentSelect.selectOption('SUP');
-    await adminPage.locator('#department-form button[type="submit"]').click();
+    await adminPage.locator('#department-page-form button[type="submit"]').click();
     await adminPage.locator('.toast.err').last().waitFor({ state: 'visible' });
     assert.match(await adminPage.locator('.toast.err').last().innerText(), /code or name already exists/i,
       'An inactive department with the same name was not rejected clearly.');
     assert.deepEqual(await adminPage.locator('#deptsel option').allTextContents(), ['Admin'],
       'A duplicate inactive department was added to the active department selector.');
+
+    await departmentSelect.selectOption('CUSTOM');
+    await adminPage.locator('#custom-department-name').fill('Quality Control');
+    await adminPage.locator('#custom-department-code').fill('QC');
+    await adminPage.locator('#department-page-form button[type="submit"]').click();
+    await adminPage.locator('#deptsel option').filter({ hasText: 'Quality Control' }).waitFor({ state: 'attached' });
+    assert.equal(await adminPage.locator('#deptsel').inputValue(),
+      await adminPage.locator('#deptsel option').filter({ hasText: 'Quality Control' }).getAttribute('value'),
+      'Custom Quality Control department was not selected in the top dropdown.');
+
+    await departmentSelect.selectOption('CUSTOM');
+    await adminPage.locator('#custom-department-name').fill('Quality Control');
+    await adminPage.locator('#custom-department-code').fill('QC');
+    await adminPage.locator('#department-page-form button[type="submit"]').click();
+    await adminPage.locator('.toast.err').last().waitFor({ state: 'visible' });
+    assert.match(await adminPage.locator('.toast.err').last().innerText(), /already exists/i,
+      'A duplicate custom department was not rejected.');
 
     const adminAliasStatus = await adminPage.evaluate(async () => {
       const token = sessionStorage.getItem('ecmsToken');
@@ -603,9 +621,9 @@ async function main() {
     await nonOwnerPage.getByRole('button', { name: 'Log in', exact: true }).click();
     assert.equal((await nonOwnerLoginResponse).status(), 200,
       'The disposable non-owner login was rejected or rate-limited.');
-    await nonOwnerPage.locator('#side a[href="#/admin"]').click();
-    await nonOwnerPage.waitForFunction(() => window.location.hash === '#/admin');
-    assert.equal(await nonOwnerPage.locator('#department-form').count(), 0, 'A non-owner sees Add department.');
+    assert.equal(await nonOwnerPage.locator('#side a[href="#/departments"]').count(), 0,
+      'A non-owner sees the Departments page in the sidebar.');
+    assert.equal(await nonOwnerPage.locator('#department-page-form').count(), 0, 'A non-owner sees Add department.');
     const nonOwnerCreateStatus = await nonOwnerPage.evaluate(async () => {
       const token = sessionStorage.getItem('ecmsToken');
       const response = await fetch('/api/departments', {
@@ -631,10 +649,10 @@ async function main() {
     captureModuleErrors = true;
     for (const module of moduleChecks) {
       activeModuleRoute = `${module.code} department creation`;
-      await adminPage.locator('#side a[href="#/admin"]').click();
-      await adminPage.waitForFunction(() => window.location.hash === '#/admin');
-      await adminPage.locator('#department-form select[name="department_code"]').selectOption(module.code);
-      await adminPage.locator('#department-form button[type="submit"]').click();
+      await adminPage.locator('#side a[href="#/departments"]').click();
+      await adminPage.waitForFunction(() => window.location.hash === '#/departments');
+      await adminPage.locator('#department-choice').selectOption(module.code);
+      await adminPage.locator('#department-page-form button[type="submit"]').click();
       await adminPage.locator('#deptsel option').filter({ hasText: module.name }).waitFor({ state: 'attached' });
       assert.equal(await adminPage.locator('#deptsel').inputValue(),
         await adminPage.locator('#deptsel option').filter({ hasText: module.name }).getAttribute('value'),
@@ -645,13 +663,44 @@ async function main() {
         await link.waitFor({ state: 'visible' });
         await link.click();
         await adminPage.waitForFunction((expected) => window.location.hash === expected, href);
+        if (module.code === 'SSR' && href === '#/wall') {
+          await adminPage.locator('#setup-camera-wall').waitFor({ state: 'visible' });
+          await adminPage.locator('#setup-camera-wall').click();
+          await adminPage.waitForFunction(() => [...document.querySelectorAll('.toast')].some((toast) => toast.textContent.includes('Camera Wall is ready')));
+          await adminPage.locator('#add-camera').waitFor({ state: 'visible', timeout: 10000 });
+          await adminPage.locator('#setup-camera-wall').click();
+          await adminPage.waitForFunction(() => [...document.querySelectorAll('.toast')].some((toast) => toast.textContent.includes('Camera Wall is ready')));
+          const cameraDiagnostic = await adminPage.evaluate(async () => {
+            const token = sessionStorage.getItem('ecmsToken');
+            const headers = { Authorization: `Bearer ${token}` };
+            const departments = await (await fetch('/api/departments', { headers })).json();
+            const ssr = departments.find((department) => department.code === 'SSR');
+            if (!ssr) return { ssr: null };
+            const types = await (await fetch(`/api/record-types?dept=${ssr.id}`, { headers })).json();
+            const camera = types.find((type) => type.code === 'camera');
+            return { ssr: ssr.code, camera: camera ? { id: camera.id, code: camera.code, fields: camera.fields.map((field) => field.key) } : null };
+          });
+          if (!cameraDiagnostic.camera) throw new Error(`Guided Camera setup did not create a camera register: ${JSON.stringify(cameraDiagnostic)}`);
+          await adminPage.locator('#add-camera').click();
+          await adminPage.locator('#add').waitFor({ state: 'visible' });
+          await adminPage.locator('#add').click();
+          await adminPage.locator('#rf').waitFor({ state: 'visible' });
+          await adminPage.locator('#rf [name="cf_camera_name"]').fill('Main Gate');
+          await adminPage.locator('#rf [name="cf_stream_type"]').selectOption('snapshot');
+          await adminPage.locator('#rf [name="cf_stream_url"]').fill('http://127.0.0.1:3280/camera-snapshot.jpg');
+          await adminPage.locator('#rf [name="cf_status"]').selectOption('Online');
+          await adminPage.locator('#rf button[type="submit"]').click();
+          await adminPage.locator('.toast').last().waitFor({ state: 'visible' });
+          await adminPage.locator('#side a[href="#/wall"]').click();
+          await adminPage.waitForFunction(() => window.location.hash === '#/wall');
+        }
         const view = adminPage.locator('#view > [data-route-generation]');
         await view.locator(':scope > *').first().waitFor({ state: 'visible' });
         const text = await view.innerText();
         const errorCard = text.split('\n')[0].startsWith('⚠️');
         if (module.code === 'SSR' && href === '#/wall') {
-          assert.match(text, /Camera register is not configured for this department/,
-            'SSR Camera Wall did not explain how to configure a missing camera register.');
+          assert.match(text, /Main Gate/,
+            'SSR Camera Wall did not show the snapshot camera record added through guided setup.');
         }
         moduleResults.push({ code: module.code, route: href, errorCard, text: errorCard ? text.split('\n')[0] : '' });
       }
