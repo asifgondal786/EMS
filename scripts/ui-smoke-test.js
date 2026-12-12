@@ -788,6 +788,47 @@ async function main() {
           await adminPage.locator('#side a[href="#/wall"]').click();
           await adminPage.waitForFunction(() => window.location.hash === '#/wall');
           await adminPage.locator('#add-camera').waitFor({ state: 'visible' });
+          let releaseHealthResponse;
+          let signalHealthRequest;
+          const healthRequestStarted = new Promise((resolve) => { signalHealthRequest = resolve; });
+          const healthResponseGate = new Promise((resolve) => { releaseHealthResponse = resolve; });
+          await adminPage.route('**/api/ssr/cameras/health', async (route) => {
+            signalHealthRequest();
+            await healthResponseGate;
+            await route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({
+                department_id: cameraDiagnostic.ssrId,
+                rows: [{
+                  camera_name: 'Delayed health response',
+                  status: 'online',
+                  http_status: 200,
+                  latency_ms: 12,
+                  error_note: null,
+                  fault_task_id: null,
+                  checked_at: '2026-03-01T00:00:00.000Z',
+                }],
+              }),
+            });
+          });
+          try {
+            await adminPage.locator('#side a[href="#/admin"]').click();
+            await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+            await adminPage.locator('#side a[href="#/wall"]').click();
+            await adminPage.waitForFunction(() => window.location.hash === '#/wall');
+            await healthRequestStarted;
+            await adminPage.locator('#add-camera').waitFor({ state: 'visible' });
+            assert.equal(await adminPage.locator('#camera-health-status').innerText(), 'Health checks loading…',
+              'Camera Wall waited for health data or failed to expose its pending state.');
+            releaseHealthResponse();
+            await adminPage.locator('#camera-health').getByText('Delayed health response').waitFor({ state: 'visible' });
+            assert.equal(await adminPage.locator('#camera-health-status').innerText(), 'Health checks updated',
+              'The delayed health response did not update its status badge.');
+          } finally {
+            releaseHealthResponse();
+            await adminPage.unroute('**/api/ssr/cameras/health');
+          }
           const ownerSsrDb = new Database(dbFile);
           try {
             ownerSsrDb.prepare('UPDATE users SET department_id=? WHERE username IN (?,?)')
