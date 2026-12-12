@@ -510,6 +510,23 @@ const ok = (name) => console.log('  PASS', name);
     // custom field on tasks (head adds), then a task uses it
     let r = await api('POST', '/api/fields', { department_id: tech.id, scope: 'task', label: 'Job Card No', type: 'text', required: true }, 'tech.head');
     assert.equal(r.status, 201); ok('head adds custom task field');
+    const ribbonFieldId = r.data.id;
+    r = await api('PUT', `/api/fields/${ribbonFieldId}`, {
+      label: 'Job Card No', required: true, placeholder: 'e.g. JC-100', help_text: 'Enter the printed card number',
+      type: 'text',
+    }, 'tech.head');
+    assert.equal(r.status, 200);
+    assert.equal(r.data.key, 'job_card_no', 'Field ribbon changed the immutable field key.');
+    const usage = await api('GET', `/api/fields/${ribbonFieldId}/usage`, null, 'tech.head');
+    assert.equal(usage.status, 200);
+    assert.equal((await api('POST', '/api/fields/reorder', { ids: [ribbonFieldId] }, 'tech.head')).status, 200);
+    assert.equal((await api('POST', `/api/fields/${ribbonFieldId}/archive`, {}, 'tech.head')).status, 200);
+    assert.equal((await api('POST', `/api/fields/${ribbonFieldId}/restore`, {}, 'tech.head')).status, 200);
+    assert.equal((await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'task', label: 'Job Card Number copy', type: 'text',
+      placeholder: 'e.g. JC-100', help_text: 'Enter the printed card number',
+    }, 'tech.head')).status, 201);
+    ok('field ribbon updates guidance, preserves key, reorders and archives/restores fields');
     const restrictedField = await api('POST', '/api/fields', { department_id: tech.id, scope: 'task', key: 'supervisor_note', label: 'Supervisor note', type: 'text', view_roles: ['head'], edit_roles: ['head'] }, 'tech.head');
     assert.equal(restrictedField.status, 201);
     assert.equal((await api('POST', '/api/fields', { department_id: tech.id, scope: 'task', label: 'X', type: 'text' }, 'tech.elec')).status, 403); ok('field worker cannot add fields');

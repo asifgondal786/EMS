@@ -20,6 +20,10 @@ const I18N = {
   ur: { live: 'لائیو ڈیش بورڈ', my: 'میرا دن', tasks: 'ٹاسکس', tickets: 'خرابی ٹکٹس', supply: 'اسٹور و انڈینٹ', fleet: 'گاڑیاں و جی پی ایس', chat: 'چیٹ بورڈ', eod: 'دن کا اختتام', attendance: 'حاضری', roster: 'شفٹ روسٹر', leave: 'چھٹی کی درخواستیں', visitors: 'ملاقاتی', patrol: 'گشت', secops: 'سیکیورٹی آپریشنز', handover: 'شفٹ ہینڈ اوور', incidents: 'واقعات', panic: 'ہنگامی الرٹ', gateLog: 'گاڑی و سامان لاگ', equipment: 'چابیاں و سامان', clockIn: 'حاضری لگائیں', clockOut: 'چھٹی لگائیں', clockQr: 'کیو آر', clockGps: 'جی پی ایس', present: 'ڈیوٹی پر', finished: 'شفٹ مکمل', notClocked: 'حاضری نہیں لگی', recordedBy: 'درج کرنے والا', teamAttendance: 'شعبے کی حاضری', wall: 'کیمرہ وال', admin: 'سیٹ اپ', registers: 'رجسٹر', logout: 'لاگ آؤٹ', newTask: 'نیا ٹاسک', login: 'لاگ اِن', username: 'صارف نام', password: 'پاس ورڈ', changePassword: 'پاس ورڈ تبدیل کریں', kiosk: 'کیوسک / شناختی کارڈ', passwordLogin: 'پاس ورڈ لاگ اِن', employeeId: 'ملازم آئی ڈی', pin: '۶ تا ۸ ہندسوں کا پن', scanId: 'کیو آر اسکین کریں', setKioskPin: 'کیوسک پن مقرر کریں' },
 };
 Object.assign(I18N.en, {
+  fieldEditor: 'Field editor', simpleMode: 'Simple', advancedMode: 'Advanced',
+  fieldSaved: 'Saved ✓', undo: 'Undo', fieldPreview: 'Live preview', moveUp: 'Move up', moveDown: 'Move down',
+  duplicateField: 'Duplicate', hideField: 'Hide / archive', basic: 'Basic', guidance: 'Guidance',
+  typeSpecific: 'Type-specific', actions: 'Actions',
   departments: 'Departments', addDepartment: 'Add department', customDepartment: 'Custom department…',
   departmentName: 'Department name', departmentCode: 'Department code', customDepartmentConfirm: 'This cannot be undone from the setup screen.',
   setupCameraWall: 'Set up Camera Wall', cameraWallReady: 'Camera register is ready', noCameras: 'No cameras registered yet.',
@@ -79,6 +83,10 @@ Object.assign(I18N.en, {
   attachmentScanFailed: 'Upload was rejected or quarantined. Remove it before continuing.',
 });
 Object.assign(I18N.ur, {
+  fieldEditor: 'فیلڈ ایڈیٹر', simpleMode: 'سادہ', advancedMode: 'جدید',
+  fieldSaved: 'محفوظ ✓', undo: 'واپس', fieldPreview: 'لائیو پیش منظر', moveUp: 'اوپر جائیں', moveDown: 'نیچے جائیں',
+  duplicateField: 'نقل بنائیں', hideField: 'چھپائیں / غیر فعال', basic: 'بنیادی', guidance: 'راهنمائی',
+  typeSpecific: 'قسم کے مطابق', actions: 'اعمال',
   departments: 'شعبے', addDepartment: 'شعبہ شامل کریں', customDepartment: 'اپنا شعبہ…',
   departmentName: 'شعبے کا نام', departmentCode: 'شعبے کا کوڈ', customDepartmentConfirm: 'اس ترتیب کے لیے حذف کا طریقہ ابھی دستیاب نہیں ہے۔',
   setupCameraWall: 'کیمرہ وال ترتیب دیں', cameraWallReady: 'کیمرہ رجسٹر تیار ہے', noCameras: 'ابھی کوئی کیمرہ درج نہیں۔',
@@ -3287,7 +3295,9 @@ views.admin = async (root) => {
     <input name="formula" data-field-type-specific="calculated" aria-label="Field formula" placeholder="e.g. hours*rate" class="inline"><div class="small muted" data-field-type-specific="calculated">Use field keys and basic arithmetic.</div>
       ${scope === 'employee' ? '<label class="inline" for="employee-expiry-alert-days">Expiry alert days (date fields)</label><input id="employee-expiry-alert-days" name="expiry_alert_days" value="30" placeholder="30, 7, 1" class="inline">' : ''}
       <label class="check" for="field-required-${scope}-${rtId || 'new'}" style="margin:0"><input id="field-required-${scope}-${rtId || 'new'}" type="checkbox" name="required"> required</label><button class="btn sm" type="submit">Add field</button></form>`;
-    const fieldList = (defs) => defs.map((f) => `<span class="pill normal" style="margin:2px">${esc(f.label)} · ${f.type}${f.required ? '*' : ''}${f.scope === 'employee' && f.type === 'date' ? ` · alerts ${(f.rules?.expiry_alert_days || [30]).join(', ')}d` : ''} <a data-df="${f.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join(' ') || '<span class="muted small">none yet</span>';
+    const fieldList = (defs, scope, rtId) => `${defs.length
+      ? `<div class="field-list" data-field-list="${esc(scope)}" data-field-rt="${esc(rtId || '')}" draggable="true">${defs.map((f) => `<button type="button" class="field-row" draggable="true" data-field-edit="${f.id}" data-field-key="${esc(f.key)}"><span class="grow"><b>${esc(f.label)}</b> <span class="muted small">${esc(f.type)}${f.required ? ' · required' : ''}</span></span><span class="muted small">⋮⋮</span></button>`).join('')}</div>`
+      : '<span class="muted small">No fields yet. Add the first field below.</span>'}<div class="field-ribbon" data-field-ribbon="${esc(scope)}" data-field-rt="${esc(rtId || '')}" hidden></div>`;
     const expiryBadge = (row) => {
       if (row.status === 'expired') return `<span class="pill blocked">Expired ${Math.abs(row.days_until)}d ago</span>`;
       if (row.status === 'due') return '<span class="pill high">Due today</span>';
@@ -3306,10 +3316,11 @@ views.admin = async (root) => {
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 Trades / tradesman types</h3>
         <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} ${canConfigure ? `<button class="btn sec sm" data-et="${x.id}">Edit</button><button class="btn sec sm" data-mt="${x.id}">Merge</button>` : ''} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || '<span class="muted">none</span>'}</div>
         <form class="row" id="tf" style="margin-top:8px"><input name="name" aria-label="New trade name" placeholder="New trade (e.g. Welder, Painter, Mason)" required class="inline" style="min-width:260px"><button class="btn sm">Add trade</button></form></div>
-      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🗂 Extra fields on every task</h3><div>${fieldList(cfg.taskFields)}</div>${fieldForm('task')}</div>
-      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🧾 Employee custom fields</h3><div>${fieldList(employeeFields)}</div>${fieldForm('employee')}</div>
+      ${state.user.role === 'owner' ? `<div class="row" style="margin-bottom:10px"><b>Field mode</b><div class="tabs" id="field-mode-toggle"><button type="button" data-field-mode="simple" class="active">${t('simpleMode')}</button><button type="button" data-field-mode="advanced">${t('advancedMode')}</button></div></div>` : ''}
+      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🗂 Extra fields on every task</h3><div>${fieldList(cfg.taskFields, 'task', '')}</div>${fieldForm('task')}</div>
+      <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🧾 Employee custom fields</h3><div>${fieldList(employeeFields, 'employee', '')}</div>${fieldForm('employee')}</div>
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">📋 Registers (your own functionalities)</h3>
-        ${cfg.recordTypes.length ? cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b>${canConfigure ? `<button class="btn sec sm" data-clone="${rt.id}">Clone</button>` : ''}<button class="btn sec sm" data-drt="${rt.id}">Archive</button></div><div>${fieldList(rt.fields)}</div>${fieldForm('record', rt.id)}</div>`).join('') : `<div class="muted">${t('noRegisters')}</div><button class="btn sec sm" type="button" data-focus-register>Create the first register</button>`}
+        ${cfg.recordTypes.length ? cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b>${canConfigure ? `<button class="btn sec sm" data-clone="${rt.id}">Clone</button>` : ''}<button class="btn sec sm" data-drt="${rt.id}">Archive</button></div><div>${fieldList(rt.fields, 'record', rt.id)}</div>${fieldForm('record', rt.id)}</div>`).join('') : `<div class="muted">${t('noRegisters')}</div><button class="btn sec sm" type="button" data-focus-register>Create the first register</button>`}
         <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" aria-label="New register icon" value="📋" class="inline" style="width:60px"><input name="name" aria-label="New register name" placeholder="New register name (e.g. Tradesman Job Card, Garden Log)" required class="inline" style="min-width:300px"><button class="btn sm">Create register</button></form>
         <form class="row" id="presetForm" style="border-top:1px solid var(--line);padding-top:10px"><select name="preset" aria-label="Register preset" class="inline">${presets.map((p) => `<option value="${esc(p.id)}">${esc(p.category || '')} · ${esc(p.name)} (${p.fields} fields)</option>`).join('')}</select><button class="btn sec sm">Apply preset</button></form>
         <div class="muted small">After creating a register, add its fields above, then use it from the Registers menu.</div></div>
@@ -3356,6 +3367,120 @@ views.admin = async (root) => {
     $('#setup-camera-wall', root)?.addEventListener('click', guard(async () => { await setupCameraWall(); await load(); }));
     $('[data-focus-register]', root)?.addEventListener('click', () => $('#rtf input[name="name"]', root)?.focus());
     $('[data-focus-employee]', root)?.addEventListener('click', () => $('#uf input[name="full_name"]', root)?.focus());
+    let fieldMode = 'simple';
+    const setFieldMode = (mode) => {
+      fieldMode = mode;
+      $$('[data-field-mode]', root).forEach((button) => button.classList.toggle('active', button.dataset.fieldMode === mode));
+      $$('[data-field-advanced]', root).forEach((element) => { element.hidden = mode === 'simple'; });
+    };
+    $$('[data-field-mode]', root).forEach((button) => { button.onclick = () => setFieldMode(button.dataset.fieldMode); });
+    const allFields = [
+      ...cfg.taskFields,
+      ...employeeFields,
+      ...cfg.recordTypes.flatMap((rt) => rt.fields),
+    ];
+    $$('[data-field-edit]', root).forEach((button) => {
+      button.onclick = guard(async () => {
+        const field = allFields.find((item) => item.id === Number(button.dataset.fieldEdit));
+        if (!field) return;
+        const ribbon = $(`[data-field-ribbon="${field.scope}"][data-field-rt="${field.record_type_id || ''}"]`, root);
+        if (!ribbon) return;
+        $$('.field-ribbon', root).forEach((item) => { if (item !== ribbon) item.hidden = true; });
+        const usage = await api('GET', `/fields/${field.id}/usage`);
+        const options = Array.isArray(field.options) ? field.options.map((option) => typeof option === 'string' ? option : option.value).join(',') : '';
+        const siblings = allFields.filter((item) => item.scope === field.scope
+          && Number(item.record_type_id || 0) === Number(field.record_type_id || 0));
+        siblings.sort((left, right) => Number(left.sort || 0) - Number(right.sort || 0));
+        const index = siblings.findIndex((item) => item.id === field.id);
+        ribbon.hidden = false;
+        ribbon.innerHTML = `<div class="field-ribbon-head"><div><b>${esc(field.label)}</b><span class="muted small"> · key: <code>${esc(field.key)}</code></span></div><span class="muted small">${usage.count ? `${usage.count} saved value(s); type change locked` : 'No saved values; type change available'}</span></div>
+          <div class="form-grid field-ribbon-form">
+            <div><label>Field label</label><input name="ribbon-label" value="${esc(field.label)}" placeholder="Enter a field label"></div>
+            <div><label>Field type</label><select name="ribbon-type"${usage.count ? ' disabled' : ''}>${FT.map((type) => `<option value="${type}" ${type === field.type ? 'selected' : ''}>${type}</option>`).join('')}</select>${usage.count ? '<div class="small muted">Changing type could alter existing records.</div>' : ''}</div>
+            <label class="check"><input name="ribbon-required" type="checkbox" ${field.required ? 'checked' : ''}> Required</label>
+            <div><label>Hint / placeholder</label><input name="ribbon-placeholder" value="${esc(field.placeholder || '')}" placeholder="e.g. Main Gate"></div>
+            <div><label>Help line</label><input name="ribbon-help" value="${esc(field.help_text || '')}" placeholder="Explain how to fill this field"></div>
+            <div><label>Default value</label><input name="ribbon-default" value="${esc(field.default_value || '')}" placeholder="Optional default"></div>
+            <div data-field-advanced ${fieldMode === 'simple' ? 'hidden' : ''}><label>Options (comma-separated)</label><input name="ribbon-options" value="${esc(options)}" placeholder="Open,Closed" ${['select', 'multiselect'].includes(field.type) ? '' : 'disabled'}></div>
+            <div data-field-advanced ${fieldMode === 'simple' ? 'hidden' : ''}><label>Formula</label><input name="ribbon-formula" value="${esc(field.formula || '')}" placeholder="hours*rate" ${field.type === 'calculated' ? '' : 'disabled'}></div>
+            <div class="full"><label>${t('fieldPreview')}</label><div id="field-live-preview" class="card muted">${esc(field.placeholder || field.label)} preview</div></div>
+          </div>
+          <div class="field-ribbon-actions"><button class="btn" type="button" data-ribbon-save>${t('fieldSaved')}</button><span id="field-ribbon-status" class="small muted"></span><button class="btn sec sm" type="button" data-ribbon-up ${index <= 0 ? 'disabled' : ''}>${t('moveUp')}</button><button class="btn sec sm" type="button" data-ribbon-down ${index >= siblings.length - 1 ? 'disabled' : ''}>${t('moveDown')}</button><button class="btn sec sm" type="button" data-ribbon-duplicate>${t('duplicateField')}</button><button class="btn red sm" type="button" data-ribbon-archive>${t('hideField')}</button></div>`;
+        const labelInput = $('[name="ribbon-label"]', ribbon);
+        const typeInput = $('[name="ribbon-type"]', ribbon);
+        const requiredInput = $('[name="ribbon-required"]', ribbon);
+        const placeholderInput = $('[name="ribbon-placeholder"]', ribbon);
+        const helpInput = $('[name="ribbon-help"]', ribbon);
+        const defaultInput = $('[name="ribbon-default"]', ribbon);
+        const optionsInput = $('[name="ribbon-options"]', ribbon);
+        const formulaInput = $('[name="ribbon-formula"]', ribbon);
+        const preview = $('#field-live-preview', ribbon);
+        const updatePreview = () => {
+          const type = usage.count ? field.type : typeInput.value;
+          preview.innerHTML = type === 'checkbox'
+            ? `<label class="check"><input type="checkbox" disabled> ${esc(labelInput.value || field.label)}</label><div class="small muted">${esc(helpInput.value)}</div>`
+            : type === 'select'
+              ? `<label>${esc(labelInput.value || field.label)}${requiredInput.checked ? ' *' : ''}</label><select disabled><option>${esc((optionsInput.value || 'Choose an option').split(',')[0].trim())}</option></select><div class="small muted">${esc(helpInput.value)}</div>`
+              : `<label>${esc(labelInput.value || field.label)}${requiredInput.checked ? ' *' : ''}</label><input disabled value="${esc(defaultInput.value)}" placeholder="${esc(placeholderInput.value)}"><div class="small muted">${esc(helpInput.value)}</div>`;
+          optionsInput.disabled = !['select', 'multiselect'].includes(type);
+          formulaInput.disabled = type !== 'calculated';
+        };
+        [labelInput, typeInput, requiredInput, placeholderInput, helpInput, defaultInput, optionsInput, formulaInput].forEach((input) => input?.addEventListener('input', updatePreview));
+        typeInput.addEventListener('change', updatePreview);
+        updatePreview();
+        let undoPayload = null;
+        $('[data-ribbon-save]', ribbon).onclick = guard(async () => {
+          undoPayload = {
+            label: field.label, type: field.type, required: field.required,
+            placeholder: field.placeholder || null, help_text: field.help_text || null,
+            default_value: field.default_value || null,
+            options: options, formula: field.formula || null,
+          };
+          const nextType = usage.count ? field.type : typeInput.value;
+          const payload = {
+            label: labelInput.value.trim(), type: nextType, required: requiredInput.checked,
+            placeholder: placeholderInput.value.trim() || null, help_text: helpInput.value.trim() || null,
+            default_value: defaultInput.value || null,
+            options: optionsInput.disabled ? undefined : optionsInput.value,
+            formula: formulaInput.disabled ? undefined : formulaInput.value,
+          };
+          if (nextType !== field.type) {
+            const previewResult = await api('POST', `/fields/${field.id}/type-change/preview`, { type: nextType });
+            if (previewResult.failures?.length || previewResult.convertible !== previewResult.total) throw new Error('Existing values cannot be converted safely');
+            await api('POST', `/fields/${field.id}/type-change/apply`, { type: nextType, confirm: true });
+          }
+          await api('PUT', `/fields/${field.id}`, payload);
+          toast('Saved ✓ · Undo available in configuration history');
+          await refreshAll();
+        });
+        const reorder = guard(async (nextIndex) => {
+          if (nextIndex < 0 || nextIndex >= siblings.length) return;
+          const reordered = siblings.slice();
+          const [moved] = reordered.splice(index, 1); reordered.splice(nextIndex, 0, moved);
+          await api('POST', '/fields/reorder', { ids: reordered.map((item) => item.id) });
+          await refreshAll();
+        });
+        $('[data-ribbon-up]', ribbon).onclick = () => reorder(index - 1);
+        $('[data-ribbon-down]', ribbon).onclick = () => reorder(index + 1);
+        $('[data-ribbon-duplicate]', ribbon).onclick = guard(async () => {
+          await api('POST', '/fields', {
+            department_id: state.deptId, scope: field.scope,
+            record_type_id: field.record_type_id || undefined,
+            label: `${field.label} copy`, type: field.type, required: field.required,
+            options: options, placeholder: field.placeholder, help_text: field.help_text,
+            default_value: field.default_value, formula: field.formula,
+          });
+          await refreshAll();
+          toast('Field duplicated');
+        });
+        $('[data-ribbon-archive]', ribbon).onclick = guard(async () => {
+          if (!confirm(`Archive field "${field.label}"? Existing record values are kept but hidden.`)) return;
+          await api('POST', `/fields/${field.id}/archive`);
+          await refreshAll();
+          toast('Field hidden');
+        });
+      });
+    });
     $('#tf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/trades', { department_id: state.deptId, name: e.target.elements.name.value }); await refreshAll(); });
     $('#rtf', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', '/record-types', { department_id: state.deptId, name: e.target.elements.name.value, icon: e.target.elements.icon.value }); await refreshAll(); });
     $('#presetForm', root).onsubmit = guard(async (e) => { e.preventDefault(); await api('POST', `/register-presets/${encodeURIComponent(e.target.elements.preset.value)}/apply`, { department_id: state.deptId }); await refreshAll(); toast('Register preset applied'); });
@@ -3428,6 +3553,29 @@ views.admin = async (root) => {
       f.onsubmit = guard(async (e) => {
         e.preventDefault();
         await api('POST', '/fields', { department_id: state.deptId, scope: f.dataset.scope, record_type_id: f.dataset.rt ? Number(f.dataset.rt) : undefined, label: f.elements.label.value, type: f.elements.type.value, options: f.elements.options.value, lookup: f.elements.lookup_register.value ? { register_id: Number(f.elements.lookup_register.value) } : undefined, formula: f.elements.formula.value, required: f.elements.required.checked, rules: f.dataset.scope === 'employee' && f.elements.type.value === 'date' ? { expiry_alert_days: f.elements.expiry_alert_days.value } : undefined });
+        await refreshAll();
+      });
+    });
+    $$('.field-list', root).forEach((list) => {
+      let draggedId = null;
+      list.querySelectorAll('[data-field-edit]').forEach((row) => {
+        row.ondragstart = (event) => {
+          draggedId = Number(row.dataset.fieldEdit);
+          event.dataTransfer?.setData('text/plain', String(draggedId));
+        };
+      });
+      list.ondragover = (event) => { event.preventDefault(); };
+      list.ondrop = guard(async (event) => {
+        event.preventDefault();
+        const target = event.target.closest('[data-field-edit]');
+        if (!target || !draggedId) return;
+        const ids = Array.from(list.querySelectorAll('[data-field-edit]')).map((row) => Number(row.dataset.fieldEdit));
+        const oldIndex = ids.indexOf(draggedId);
+        const newIndex = ids.indexOf(Number(target.dataset.fieldEdit));
+        if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return;
+        ids.splice(oldIndex, 1);
+        ids.splice(newIndex, 0, draggedId);
+        await api('POST', '/fields/reorder', { ids });
         await refreshAll();
       });
     });

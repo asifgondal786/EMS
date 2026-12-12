@@ -348,6 +348,25 @@ async function main() {
           'Chat task picker includes the seeded auditor.');
         await checkScreen('owner Chat Boards', chatIssueStart);
       }
+      if (href === '#/admin') {
+        const cameraField = page.locator('[data-field-edit]').filter({ hasText: 'Camera Name' });
+        if (await cameraField.count()) {
+          await cameraField.first().click();
+          await page.locator('.field-ribbon').filter({ has: page.locator('[name="ribbon-label"]') }).waitFor({ state: 'visible' });
+          const ribbon = page.locator('.field-ribbon').filter({ has: page.locator('[name="ribbon-label"]') });
+          assert.equal(await ribbon.locator('[name="ribbon-label"]').count(), 1, 'Field ribbon is missing label editing.');
+          assert.equal(await ribbon.locator('[name="ribbon-type"]').isDisabled(), true,
+            'A field with saved records did not lock type changes.');
+          assert.equal(await ribbon.locator('[name="ribbon-label"][value]').inputValue(), 'Camera Name',
+            'Field key was exposed as an editable label or the wrong field opened.');
+          await ribbon.locator('[name="ribbon-label"]').fill('Camera Name Edited');
+          await ribbon.locator('[data-ribbon-save]').click();
+          await page.waitForFunction(() => document.body.innerText.includes('Saved') || document.querySelector('.toast'));
+          await page.locator('#field-mode-toggle [data-field-mode="advanced"]').click();
+          assert.equal(await page.locator('[data-field-advanced]:visible').count() > 0, true,
+            'Advanced field mode did not reveal guidance/type-specific controls.');
+        }
+      }
     }
     console.log(`PASS owner navigation and clean rendering for ${ownerRoutes.length} main screens`);
 
