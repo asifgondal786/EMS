@@ -32,6 +32,7 @@ Object.assign(I18N.en, {
   departments: 'Departments', addDepartment: 'Add department', customDepartment: 'Custom department…',
   departmentName: 'Department name', departmentCode: 'Department code', customDepartmentConfirm: 'This cannot be undone from the setup screen.',
   setupCameraWall: 'Set up Camera Wall', cameraWallReady: 'Camera register is ready', noCameras: 'No cameras registered yet.',
+  cameraWallLoading: 'Loading cameras…', cameraWallUpdateAvailable: 'New version available · Refresh',
   addFirstCamera: 'Add your first camera', noRegisters: 'No registers yet.', createFirstRegister: 'Create your first register',
   noEmployees: 'No employees in this department yet.', addFirstEmployee: 'Add your first employee',
   clerical: 'Documents & Dispatch', documents: 'Documents', templates: 'Templates', dispatch: 'Diary / Dispatch',
@@ -100,6 +101,7 @@ Object.assign(I18N.ur, {
   departments: 'شعبے', addDepartment: 'شعبہ شامل کریں', customDepartment: 'اپنا شعبہ…',
   departmentName: 'شعبے کا نام', departmentCode: 'شعبے کا کوڈ', customDepartmentConfirm: 'اس ترتیب کے لیے حذف کا طریقہ ابھی دستیاب نہیں ہے۔',
   setupCameraWall: 'کیمرہ وال ترتیب دیں', cameraWallReady: 'کیمرہ رجسٹر تیار ہے', noCameras: 'ابھی کوئی کیمرہ درج نہیں۔',
+  cameraWallLoading: 'کیمرے لوڈ ہو رہے ہیں…', cameraWallUpdateAvailable: 'نیا ورژن دستیاب ہے · تازہ کریں',
   addFirstCamera: 'پہلا کیمرہ شامل کریں', noRegisters: 'ابھی کوئی رجسٹر نہیں۔', createFirstRegister: 'پہلا رجسٹر بنائیں',
   noEmployees: 'اس شعبے میں ابھی کوئی ملازم نہیں۔', addFirstEmployee: 'پہلا ملازم شامل کریں',
   clerical: 'دستاویزات و ڈاک', documents: 'دستاویزات', templates: 'نمونے', dispatch: 'ڈائری / ڈاک',
@@ -435,7 +437,12 @@ const guard = (fn) => async (...a) => { try { return await fn(...a); } catch (e)
 function modal(title, html, onMount) {
   const bg = document.createElement('div'); bg.className = 'modal-bg';
   bg.innerHTML = `<div class="modal"><h2><span>${title}</span><button class="x" aria-label="Close">&times;</button></h2><div class="mbody">${html}</div></div>`;
-  const close = () => bg.remove();
+  const onKeyDown = (event) => { if (event.key === 'Escape') close(); };
+  const close = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    bg.remove();
+  };
+  document.addEventListener('keydown', onKeyDown);
   bg.addEventListener('mousedown', (e) => { if (e.target === bg) close(); });
   $('.x', bg).onclick = close;
   document.body.appendChild(bg);
@@ -2370,6 +2377,13 @@ views.tickets = async (root) => {
 };
 
 // ===== SSR: camera wall + exchange =====
+const CAMERA_WALL_REQUIRED_FIELDS = ['camera_name', 'stream_type', 'stream_url'];
+function cameraWallSetupComplete(recordTypes) {
+  const cameraType = (recordTypes || []).find((recordType) => recordType.code === 'camera');
+  return Boolean(cameraType && CAMERA_WALL_REQUIRED_FIELDS.every((key) =>
+    (cameraType.fields || []).some((field) => field.key === key)));
+}
+
 async function setupCameraWall() {
   if (state.user.role !== 'owner') throw new Error('Only the owner can set up Camera Wall');
   const ssr = dept();
@@ -2396,13 +2410,21 @@ async function setupCameraWall() {
     { key: 'recording', label: 'Recording', type: 'checkbox', required: false },
     { key: 'last_checked', label: 'Last Checked', type: 'datetime', required: false },
   ];
+  const allFields = await api('GET', `/fields?dept=${ssr.id}&scope=record&record_type=${cameraType.id}&include_archived=1`);
   for (const field of desiredFields) {
-    if (cameraType.fields.some((existing) => existing.key === field.key)) continue;
-    await api('POST', '/fields', {
+    if (allFields.some((existing) => existing.key === field.key && !existing.archived)) continue;
+    const archivedField = allFields.find((existing) => existing.key === field.key && existing.archived);
+    if (archivedField) {
+      await api('POST', `/fields/${archivedField.id}/restore`);
+      archivedField.archived = false;
+      continue;
+    }
+    const created = await api('POST', '/fields', {
       department_id: ssr.id, scope: 'record', record_type_id: cameraType.id,
       key: field.key, label: field.label, type: field.type, required: field.required,
       options: field.options, placeholder: field.placeholder, help_text: field.help_text,
     });
+    allFields.push({ id: Number(created.id), key: field.key, archived: false });
   }
   const refreshedTypes = await api('GET', `/record-types?dept=${ssr.id}`);
   state.config.recordTypes = refreshedTypes;
@@ -2410,12 +2432,19 @@ async function setupCameraWall() {
 }
 
 views.wall = async (root) => {
-  let rts = state.config.recordTypes; const byCode = (c) => rts.find((r) => r.code === c);
+  const departmentId = state.deptId;
+  root.innerHTML = `<div class="card" role="status">${t('cameraWallLoading')}</div>`;
+  const freshTypes = await api('GET', `/record-types?dept=${departmentId}`);
+  if (!root.isConnected || state.deptId !== departmentId) return;
+  state.config = { ...state.config, recordTypes: freshTypes };
+  const byCode = (code) => (state.config?.recordTypes || []).find((recordType) => recordType.code === code);
   const tabs = [['wall', '📹 Camera Wall'], ['ami', '☎️ PBX Live Status'], ['extension', '☎️ Extensions'], ['call_log', '📞 Call Log'], ['cdr', '📊 CDR Import & Stats'], ['camera', '🗃 Camera Register'], ['ssr_issue', '🛠 Faults']];
-  let tab = 'wall'; let cols = 3; let refresh = null;
+  let tab = 'wall'; let cols = 3; let refresh = null; let drawGeneration = 0;
+  root.innerHTML = `<div class="card" role="status">${t('cameraWallLoading')}</div>`;
   async function draw() {
+    const currentDraw = ++drawGeneration;
     if (refresh) clearInterval(refresh);
-    root.innerHTML = `${state.user.role === 'owner' ? `<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin-top:0">${t('setupCameraWall')}</h3><p class="muted small">Create the Camera register and all required camera fields.</p></div><button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button></div></div>` : ''}
+    root.innerHTML = `${state.user.role === 'owner' && !cameraWallSetupComplete(state.config?.recordTypes) ? `<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin-top:0">${t('setupCameraWall')}</h3><p class="muted small">Create the Camera register and all required camera fields.</p></div><button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button></div></div>` : ''}
       <div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div><div id="tab"></div>`;
     $('#setup-camera-wall', root)?.addEventListener('click', guard(async () => { await setupCameraWall(); await draw(); }));
     $$('[data-t]', root).forEach((b) => (b.onclick = () => { tab = b.dataset.t; draw(); }));
@@ -2453,20 +2482,14 @@ views.wall = async (root) => {
       return;
     }
     if (tab !== 'wall') { const rt = byCode(tab); return rt ? renderRegister(box, rt, { noTitle: true }) : (box.innerHTML = '<div class="card">Register missing.</div>'); }
-    let cameraType = byCode('camera');
-    if (!cameraType && dept()?.code === 'SSR') {
-      try {
-        const refreshedTypes = await api('GET', `/record-types?dept=${state.deptId}`);
-        state.config.recordTypes = refreshedTypes;
-        rts = refreshedTypes;
-        cameraType = refreshedTypes.find((rt) => rt.code === 'camera');
-      } catch { cameraType = null; }
-    }
+    const cameraType = byCode('camera');
     if (!cameraType) {
       box.innerHTML = '<div class="card">Camera register is not configured for this department. Add a Camera register in Setup to use Camera Wall.</div>';
       return;
     }
+    box.innerHTML = `<div class="card" role="status">${t('cameraWallLoading')}</div>`;
     const [camsRaw, health] = await Promise.all([api('GET', `/records?record_type=${cameraType.id}&page_size=100`), api('GET', '/ssr/cameras/health').catch(() => ({ rows: [] }))]);
+    if (currentDraw !== drawGeneration || !root.isConnected || state.deptId !== departmentId) return;
     const cams = (camsRaw.rows || []).filter((c) => c.data.camera_name);
     const online = cams.filter((c) => c.data.status === 'Online').length;
     box.innerHTML = `<div class="row" style="margin-bottom:10px"><span class="pill Online">${online} online</span><span class="pill Offline">${cams.length - online} not online</span>${state.user.role !== 'auditor' ? '<button class="btn sec sm" id="run-cam-health">🩺 Run health check</button>' : ''}<span class="grow"></span>
@@ -3387,7 +3410,7 @@ views.admin = async (root) => {
       <div class="muted small" style="margin-bottom:12px">Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.</div>
       ${state.user.role === 'owner' ? `<div class="card" id="industry-template-card" style="margin-bottom:14px"><h3 style="margin-top:0">${t('templatePickerTitle')}</h3><div class="industry-template-list">${industryTemplates.map((template) => `<article class="industry-template" data-template="${esc(template.id)}"><b>${esc(template.name)}</b><p class="muted small">${esc(template.description)}</p><button class="btn sec sm" type="button" data-template-preview="${esc(template.id)}">${t('templatePreview')}</button></article>`).join('')}</div></div>` : ''}
       ${state.user.role === 'owner' ? `<div class="card setup-checklist" style="margin-bottom:14px"><h3 style="margin-top:0">${t('setupChecklist')}</h3>${checklistItems.map((item) => `<a href="${item.hash}" class="setup-checklist-item"><span class="pill ${item.done ? 'done' : 'idle'}">${item.done ? '✓' : '○'}</span><span class="grow">${esc(item.label)}</span><span>→</span></a>`).join('')}</div>` : ''}
-      ${state.user.role === 'owner' && d?.code === 'SSR' ? `<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin-top:0">${t('setupCameraWall')}</h3><p class="muted small">${state.config.recordTypes.some((rt) => rt.code === 'camera') ? t('cameraWallReady') : 'Create the camera register and required fields for Camera Wall.'}</p></div><button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button></div></div>` : ''}
+      ${state.user.role === 'owner' && d?.code === 'SSR' && !cameraWallSetupComplete(state.config.recordTypes) ? `<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin-top:0">${t('setupCameraWall')}</h3><p class="muted small">Create the Camera register and required fields for Camera Wall.</p></div><button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button></div></div>` : ''}
       ${canConfigure ? '<div class="row" style="margin-bottom:10px"><button class="btn sec sm" data-config-export>Export configuration</button><button class="btn sec sm" data-config-import>Import configuration</button><button class="btn sec sm" data-config-history>History / restore</button></div>' : ''}
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 Trades / tradesman types</h3>
         <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} ${canConfigure ? `<button class="btn sec sm" data-et="${x.id}">Edit</button><button class="btn sec sm" data-mt="${x.id}">Merge</button>` : ''} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || '<span class="muted">none</span>'}</div>
@@ -3879,7 +3902,26 @@ views.admin = async (root) => {
 };
 
 // ---------------------------------------------------------------- start
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').then((registration) => {
+    registration.addEventListener('updatefound', () => {
+      const installing = registration.installing;
+      if (!installing) return;
+      installing.addEventListener('statechange', () => {
+        if (installing.state !== 'installed' || !navigator.serviceWorker.controller || $('#sw-update-toast')) return;
+        const notice = document.createElement('button');
+        notice.id = 'sw-update-toast';
+        notice.type = 'button';
+        notice.className = 'toast';
+        notice.textContent = t('cameraWallUpdateAvailable');
+        notice.style.cursor = 'pointer';
+        notice.setAttribute('aria-live', 'polite');
+        notice.onclick = () => location.reload();
+        $('#toasts')?.appendChild(notice);
+      });
+    });
+  }).catch(() => {});
+}
 window.addEventListener('online', () => { refreshOfflineIndicator(); syncOfflineQueue(); });
 window.addEventListener('offline', refreshOfflineIndicator);
 boot();

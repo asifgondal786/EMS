@@ -358,7 +358,8 @@ async function main() {
         await page.locator('#global-search').fill('Tasks');
         assert.equal(await page.locator('.global-search-result').count() > 0, true,
           'Ctrl+K search did not return a visible module.');
-        await page.locator('.modal .x').click();
+        await page.keyboard.press('Escape');
+        await page.locator('.modal').waitFor({ state: 'detached' });
         const cameraField = page.locator('[data-field-edit]').filter({ hasText: 'Camera Name' });
         if (await cameraField.count()) {
           await cameraField.first().click();
@@ -535,7 +536,6 @@ async function main() {
     const adminPage = await context.newPage();
     const moduleIssues = [];
     let activeModuleRoute = 'owner department setup';
-    let captureModuleErrors = false;
     await adminPage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await adminPage.setViewportSize({ width: 1360, height: 900 });
     await adminPage.locator('#lf').waitFor({ state: 'visible' });
@@ -545,20 +545,6 @@ async function main() {
     await adminPage.locator('#side').waitFor({ state: 'visible' });
     assert((await context.cookies()).some((cookie) => cookie.name === 'ecms_refresh'),
       'Owner login did not establish the refresh cookie needed for the session-isolation check.');
-    adminPage.on('console', (message) => {
-      if (captureModuleErrors && message.type() === 'error') moduleIssues.push(`console: ${redact(message.text())}`);
-    });
-    adminPage.on('response', (response) => {
-      if (captureModuleErrors && response.status() === 409) {
-        moduleIssues.push(`HTTP 409 ${activeModuleRoute}: ${response.request().method()} ${new URL(response.url()).pathname}`);
-      }
-    });
-    adminPage.on('pageerror', (error) => {
-      if (captureModuleErrors) moduleIssues.push(`page error: ${redact(error.message)}`);
-    });
-    adminPage.on('crash', () => {
-      if (captureModuleErrors) moduleIssues.push('page crashed');
-    });
     await adminPage.locator('#side a[href="#/departments"]').click();
     await adminPage.waitForFunction(() => window.location.hash === '#/departments');
     await adminPage.locator('#department-page-form').waitFor({ state: 'visible' });
@@ -591,6 +577,9 @@ async function main() {
       'An inactive department with the same name was not rejected clearly.');
     assert.deepEqual(await adminPage.locator('#deptsel option').allTextContents(), ['Admin'],
       'A duplicate inactive department was added to the active department selector.');
+    const cleanupDepartmentFixture = new Database(dbFile);
+    try { cleanupDepartmentFixture.prepare("DELETE FROM departments WHERE code='OLD_SUP' AND active=0").run(); }
+    finally { cleanupDepartmentFixture.close(); }
 
     await departmentSelect.selectOption('CUSTOM');
     await adminPage.locator('#custom-department-name').fill('Quality Control');
@@ -667,21 +656,40 @@ async function main() {
     console.log('PASS non-owner cannot see Add department and receives HTTP 403');
 
     const moduleChecks = [
-      { code: 'SSR', name: 'SSR (Camera & Telephone Exchange)', routes: ['#/wall'] },
       { code: 'VEH', name: 'Vehicular & Transport', routes: ['#/fleet'] },
+      { code: 'SSR', name: 'SSR (Camera & Telephone Exchange)', routes: ['#/wall'] },
       { code: 'SEC', name: 'Security', routes: ['#/visitors', '#/patrol', '#/secops'] },
       { code: 'ACC', name: 'Accounts & Billing', routes: ['#/accounts'] },
       { code: 'CLER', name: 'Clerical & Office', routes: ['#/clerical'] },
     ];
     const moduleResults = [];
     const navigationCount = await adminPage.evaluate(() => performance.getEntriesByType('navigation').length);
-    captureModuleErrors = true;
+    adminPage.on('console', (message) => {
+      if (message.type() === 'error') moduleIssues.push(`console: ${redact(message.text())}`);
+    });
+    adminPage.on('response', (response) => {
+      if (response.status() === 409) {
+        moduleIssues.push(`HTTP 409 ${activeModuleRoute}: ${response.request().method()} ${new URL(response.url()).pathname}`);
+      }
+    });
+    adminPage.on('pageerror', (error) => {
+      moduleIssues.push(`page error: ${redact(error.message)}`);
+    });
+    adminPage.on('crash', () => {
+      moduleIssues.push('page crashed');
+    });
     for (const module of moduleChecks) {
       activeModuleRoute = `${module.code} department creation`;
       await adminPage.locator('#side a[href="#/departments"]').click();
       await adminPage.waitForFunction(() => window.location.hash === '#/departments');
       await adminPage.locator('#department-choice').selectOption(module.code);
+      const createDepartmentResponse = adminPage.waitForResponse((response) =>
+        new URL(response.url()).pathname === '/api/departments'
+        && response.request().method() === 'POST');
       await adminPage.locator('#department-page-form button[type="submit"]').click();
+      const createdDepartment = await createDepartmentResponse;
+      assert.equal(createdDepartment.status(), 201,
+        `${module.code} department creation returned HTTP ${createdDepartment.status()}: ${await createdDepartment.text()}`);
       await adminPage.locator('#deptsel option').filter({ hasText: module.name }).waitFor({ state: 'attached' });
       assert.equal(await adminPage.locator('#deptsel').inputValue(),
         await adminPage.locator('#deptsel option').filter({ hasText: module.name }).getAttribute('value'),
@@ -696,9 +704,7 @@ async function main() {
           await adminPage.locator('#setup-camera-wall').waitFor({ state: 'visible' });
           await adminPage.locator('#setup-camera-wall').click();
           await adminPage.waitForFunction(() => [...document.querySelectorAll('.toast')].some((toast) => toast.textContent.includes('Camera Wall is ready')));
-          await adminPage.locator('#add-camera').waitFor({ state: 'visible', timeout: 10000 });
-          await adminPage.locator('#setup-camera-wall').click();
-          await adminPage.waitForFunction(() => [...document.querySelectorAll('.toast')].some((toast) => toast.textContent.includes('Camera Wall is ready')));
+          await adminPage.locator('#add-camera').waitFor({ state: 'visible' });
           const cameraDiagnostic = await adminPage.evaluate(async () => {
             const token = sessionStorage.getItem('ecmsToken');
             const headers = { Authorization: `Bearer ${token}` };
@@ -707,9 +713,165 @@ async function main() {
             if (!ssr) return { ssr: null };
             const types = await (await fetch(`/api/record-types?dept=${ssr.id}`, { headers })).json();
             const camera = types.find((type) => type.code === 'camera');
-            return { ssr: ssr.code, camera: camera ? { id: camera.id, code: camera.code, fields: camera.fields.map((field) => field.key) } : null };
+            const records = camera
+              ? await (await fetch(`/api/records?record_type=${camera.id}&page_size=100`, { headers })).json()
+              : { rows: [] };
+            return {
+              ssr: ssr.code,
+              ssrId: ssr.id,
+              camera: camera ? {
+                id: camera.id,
+                code: camera.code,
+                fields: camera.fields.map((field) => ({ id: field.id, key: field.key })),
+              } : null,
+              records: records.rows || [],
+            };
           });
           if (!cameraDiagnostic.camera) throw new Error(`Guided Camera setup did not create a camera register: ${JSON.stringify(cameraDiagnostic)}`);
+          assert.deepEqual(cameraDiagnostic.camera.fields.map((field) => field.key).sort(),
+            ['camera_name', 'location', 'stream_type', 'stream_url', 'status', 'recording', 'last_checked'].sort(),
+            'Guided Camera setup did not create all seven fields.');
+          assert.equal(cameraDiagnostic.records.length, 0, 'Camera Wall reproduction must begin with zero camera records.');
+          assert.equal(await adminPage.locator('#setup-camera-wall').count(), 0,
+            'A complete Camera Wall setup card is still visible on the wall.');
+          await adminPage.locator('#side a[href="#/admin"]').click();
+          await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+          await adminPage.locator('#industry-template-card').waitFor({ state: 'visible' });
+          assert.equal(await adminPage.locator('#setup-camera-wall').count(), 0,
+            'A complete Camera Wall setup card is still visible in Setup.');
+          const streamTypeField = cameraDiagnostic.camera.fields.find((field) => field.key === 'stream_type');
+          const removeFieldStatus = await adminPage.evaluate(async (fieldId) => {
+            const token = sessionStorage.getItem('ecmsToken');
+            const response = await fetch(`/api/fields/${fieldId}`, {
+              method: 'DELETE',
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            return response.status;
+          }, streamTypeField.id);
+          assert.equal(removeFieldStatus, 200, 'Could not create the partial Camera register fixture.');
+          const archivedFieldCheckDb = new Database(dbFile);
+          try {
+            assert.equal(archivedFieldCheckDb.prepare(
+              'SELECT COUNT(*) AS count FROM field_defs WHERE record_type_id=? AND key=? AND COALESCE(archived,0)=1',
+            ).get(cameraDiagnostic.camera.id, 'stream_type').count, 1,
+            'The partial Camera register fixture did not archive Stream Type.');
+          } finally { archivedFieldCheckDb.close(); }
+          await adminPage.locator('#side a[href="#/wall"]').click();
+          await adminPage.waitForFunction(() => window.location.hash === '#/wall');
+          await adminPage.locator('#setup-camera-wall').waitFor({ state: 'visible' });
+          await adminPage.locator('#side a[href="#/admin"]').click();
+          await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+          await adminPage.locator('#setup-camera-wall').waitFor({ state: 'visible' });
+          const restoredFieldResponse = adminPage.waitForResponse((response) =>
+            new URL(response.url()).pathname === `/api/fields/${streamTypeField.id}/restore`
+            && response.request().method() === 'POST'
+          );
+          await adminPage.locator('#setup-camera-wall').click();
+          const restoredField = await restoredFieldResponse;
+          assert.equal(restoredField.status(), 200,
+            `Guided setup did not restore the archived Stream Type field: HTTP ${restoredField.status()} ${await restoredField.text()}`);
+          await adminPage.locator('#setup-camera-wall').waitFor({ state: 'detached' });
+          const repairedCamera = await adminPage.evaluate(async () => {
+            const token = sessionStorage.getItem('ecmsToken');
+            const departments = await (await fetch('/api/departments', { headers: { Authorization: `Bearer ${token}` } })).json();
+            const ssr = departments.find((department) => department.code === 'SSR');
+            const types = await (await fetch(`/api/record-types?dept=${ssr.id}`, { headers: { Authorization: `Bearer ${token}` } })).json();
+            const camera = types.find((type) => type.code === 'camera');
+            return camera?.fields.map((field) => ({ id: field.id, key: field.key })) || [];
+          });
+          assert.deepEqual(repairedCamera.map((field) => field.key).sort(),
+            ['camera_name', 'location', 'stream_type', 'stream_url', 'status', 'recording', 'last_checked'].sort(),
+            'Guided setup did not restore the missing field without duplicating fields.');
+          assert.equal(repairedCamera.find((field) => field.key === 'camera_name').id,
+            cameraDiagnostic.camera.fields.find((field) => field.key === 'camera_name').id,
+            'Guided setup replaced an existing camera field instead of preserving it.');
+          await adminPage.locator('#side a[href="#/wall"]').click();
+          await adminPage.waitForFunction(() => window.location.hash === '#/wall');
+          await adminPage.locator('#add-camera').waitFor({ state: 'visible' });
+          const ownerSsrDb = new Database(dbFile);
+          try {
+            ownerSsrDb.prepare('UPDATE users SET department_id=? WHERE username IN (?,?)')
+              .run(cameraDiagnostic.ssrId, owner.username, 'setup.head');
+          } finally { ownerSsrDb.close(); }
+
+          const cameraWallCounts = {
+            opens: 0,
+            immediateEmptyState: 0,
+            immediateAddButton: 0,
+            immediateSetupCard: 0,
+            settledEmptyState: 0,
+            settledAddButton: 0,
+            settledSetupCard: 0,
+          };
+          for (let open = 0; open < 20; open += 1) {
+            activeModuleRoute = `SSR Camera Wall reproduction ${open + 1}`;
+            if (open % 3 === 0) {
+              await adminPage.goto(`${baseUrl}/#/wall`, { waitUntil: 'domcontentloaded' });
+              await adminPage.locator('#side').waitFor({ state: 'visible' });
+            } else if (open % 3 === 1) {
+              await adminPage.evaluate(() => { window.location.hash = '#/live'; });
+              await adminPage.waitForFunction(() => window.location.hash === '#/live');
+              await adminPage.locator('#view > [data-route-generation] > *').first().waitFor({ state: 'visible' });
+              await adminPage.locator('#side a[href="#/wall"]').click();
+              await adminPage.waitForFunction(() => window.location.hash === '#/wall');
+            } else {
+              const switchDepartment = async (name) => {
+                const option = adminPage.locator('#deptsel option').filter({ hasText: name }).first();
+                const id = await option.getAttribute('value');
+                const configResponse = adminPage.waitForResponse((response) =>
+                  new URL(response.url()).pathname === `/api/departments/${id}/config` && response.status() === 200);
+                await adminPage.locator('#deptsel').selectOption(id);
+                await configResponse;
+                await adminPage.locator('.title').filter({ hasText: name }).waitFor({ state: 'visible' });
+              };
+              await switchDepartment(open % 2 ? 'Admin' : 'Vehicular & Transport');
+              await switchDepartment('SSR (Camera & Telephone Exchange)');
+              await adminPage.locator('#side a[href="#/wall"]').click();
+              await adminPage.waitForFunction(() => window.location.hash === '#/wall');
+            }
+            await adminPage.locator('#view > [data-route-generation] > *').first().waitFor({ state: 'visible' });
+            cameraWallCounts.opens += 1;
+            if (await adminPage.locator('#add-camera').count()) cameraWallCounts.immediateAddButton += 1;
+            if (/No cameras registered yet/i.test(await adminPage.locator('#view > [data-route-generation]').innerText())) {
+              cameraWallCounts.immediateEmptyState += 1;
+            }
+            if (await adminPage.locator('#setup-camera-wall').count()) cameraWallCounts.immediateSetupCard += 1;
+            await adminPage.locator('#add-camera').waitFor({ state: 'visible' });
+            const wallText = await adminPage.locator('#view > [data-route-generation]').innerText();
+            if (/No cameras registered yet/i.test(wallText)) cameraWallCounts.settledEmptyState += 1;
+            if (await adminPage.locator('#add-camera').isVisible()) cameraWallCounts.settledAddButton += 1;
+            if (await adminPage.locator('#setup-camera-wall').count()) cameraWallCounts.settledSetupCard += 1;
+            assert.match(wallText, /No cameras registered yet/i,
+              `Camera Wall open ${open + 1} did not show the empty state after loading.`);
+          }
+          console.log(`CAMERA WALL 20-OPEN COUNTS ${JSON.stringify(cameraWallCounts)}`);
+          assert.equal(cameraWallCounts.settledEmptyState, 20, 'Camera Wall empty-state did not render on all 20 opens.');
+          assert.equal(cameraWallCounts.settledAddButton, 20, 'Add your first camera was not present on all 20 opens.');
+          assert.equal(cameraWallCounts.settledSetupCard, 0, 'A complete Camera Wall setup card appeared on the wall.');
+          const ssrHeadContext = await browser.newContext({
+            viewport: { width: 1360, height: 900 },
+            serviceWorkers: 'block',
+          });
+          try {
+            const ssrHeadPage = await ssrHeadContext.newPage();
+            await ssrHeadPage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+            await ssrHeadPage.locator('#lf').waitFor({ state: 'visible' });
+            await ssrHeadPage.getByLabel('Username').fill('setup.head');
+            await ssrHeadPage.getByLabel('Password').fill(headPassword);
+            await ssrHeadPage.getByRole('button', { name: 'Log in', exact: true }).click();
+            await ssrHeadPage.locator('#side a[href="#/wall"]').waitFor({ state: 'visible' });
+            await ssrHeadPage.locator('#side a[href="#/wall"]').click();
+            await ssrHeadPage.waitForFunction(() => window.location.hash === '#/wall');
+            await ssrHeadPage.locator('#add-camera').waitFor({ state: 'visible' });
+            assert.equal(await ssrHeadPage.locator('#setup-camera-wall').count(), 0,
+              'A non-owner sees the owner-only Camera Wall setup card.');
+            assert.match(await ssrHeadPage.locator('#view > [data-route-generation]').innerText(),
+              /No cameras registered yet/i, 'SSR department head does not see the same empty state.');
+          } finally {
+            await ssrHeadContext.close();
+          }
+          console.log('PASS non-owner SSR department head sees empty wall without owner setup controls');
+
           await adminPage.locator('#add-camera').click();
           await adminPage.locator('#add').waitFor({ state: 'visible' });
           await adminPage.locator('#add').click();
@@ -736,19 +898,13 @@ async function main() {
     }
     assert.equal(await adminPage.evaluate(() => performance.getEntriesByType('navigation').length), navigationCount,
       'Creating departments unexpectedly reloaded the page.');
-    captureModuleErrors = false;
     await adminPage.locator('#side a[href="#/admin"]').click();
     await adminPage.waitForFunction(() => window.location.hash === '#/admin');
     await adminPage.locator('#industry-template-card').waitFor({ state: 'visible' });
     await adminPage.locator('[data-template-preview="workshop-fleet"]').click();
     await adminPage.locator('.modal').waitFor({ state: 'visible' });
     await adminPage.getByRole('button', { name: 'Apply template', exact: true }).click();
-    await adminPage.waitForTimeout(2000);
-    if (await adminPage.locator('.modal').count()) {
-      const modalText = await adminPage.locator('.modal').innerText();
-      const toastText = await adminPage.locator('.toast').allInnerTexts();
-      throw new Error(`Industry template apply did not complete: modal=${JSON.stringify(modalText)} toast=${JSON.stringify(toastText)}`);
-    }
+    await adminPage.locator('.modal').waitFor({ state: 'detached' });
     const departmentCountAfterFirstApply = await adminPage.locator('#deptsel option').count();
     await adminPage.locator('[data-template-preview="workshop-fleet"]').click();
     await adminPage.locator('.modal').waitFor({ state: 'visible' });
