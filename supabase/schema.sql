@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS departments (
   name TEXT NOT NULL,
   name_ur TEXT,
   icon TEXT,
-  active SMALLINT NOT NULL DEFAULT 1
+  active SMALLINT NOT NULL DEFAULT 1,
+  modules TEXT
 );
 
 CREATE TABLE IF NOT EXISTS trades (

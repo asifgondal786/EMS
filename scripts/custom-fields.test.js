@@ -14,7 +14,7 @@ function testFileBackedMigrationBackup() {
   const db = new Database(file);
   try {
     db.exec(`
-      CREATE TABLE departments (id INTEGER PRIMARY KEY);
+      CREATE TABLE departments (id INTEGER PRIMARY KEY, code TEXT);
       CREATE TABLE users (id INTEGER PRIMARY KEY, trade_id INTEGER, created_at TEXT);
       CREATE TABLE trades (id INTEGER PRIMARY KEY, department_id INTEGER, name TEXT);
       CREATE TABLE record_types (id INTEGER PRIMARY KEY, department_id INTEGER);
@@ -25,7 +25,7 @@ function testFileBackedMigrationBackup() {
         key TEXT, label TEXT, type TEXT, options TEXT, required INTEGER, sort INTEGER
       );
       CREATE TABLE records (id INTEGER PRIMARY KEY, record_type_id INTEGER, department_id INTEGER, data TEXT, created_at TEXT);
-      INSERT INTO departments VALUES (1);
+      INSERT INTO departments VALUES (1, 'SSR');
       INSERT INTO record_types VALUES (1, 1);
       INSERT INTO field_defs VALUES (1, 1, 'record', 1, 'legacy', 'Legacy', 'text', NULL, 0, 0);
       INSERT INTO records VALUES (1, 1, 1, '{"legacy":"preserved"}', '2026-01-01T00:00:00.000Z');
@@ -45,8 +45,10 @@ function testFileBackedMigrationBackup() {
     assert(db.pragma('table_info(field_defs)').some((column) => column.name === 'formula'));
     assert(db.pragma('table_info(chat_attachments)').some((column) => column.name === 'scan_status'));
     assert(db.pragma('table_info(chat_attachment_quotas)').some((column) => column.name === 'bytes_used'));
+    assert.deepEqual(JSON.parse(db.prepare('SELECT modules FROM departments WHERE id=1').get().modules),
+      { camera_wall: true, telephone_exchange: true });
     runMigrations(db, file);
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 11);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 12);
   } finally {
     db.close();
     fs.rmSync(directory, { recursive: true, force: true });

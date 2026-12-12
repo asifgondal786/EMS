@@ -4,6 +4,7 @@ const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept } = require('../auth');
 const { emitDept } = require('../realtime');
 const privateStorage = require('../private-document-storage');
+const { departmentHasModule } = require('../department-modules');
 
 const r = asyncRouter();
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
@@ -13,8 +14,10 @@ const FIELD_TYPES = new Set(['text', 'textarea', 'date', 'number', 'select']);
 const DOC_STATUSES = new Set(['draft', 'review', 'approved', 'returned', 'issued']);
 const DISPATCH_STATUSES = new Set(['registered', 'in_progress', 'replied', 'closed', 'filed']);
 
-const clericalDepartment = () =>
-  db.prepare("SELECT id FROM departments WHERE code='CLER' AND active=1 ORDER BY id LIMIT 1").get();
+async function clericalDepartment() {
+  const department = await db.prepare("SELECT id FROM departments WHERE code='CLER' AND active=1 ORDER BY id LIMIT 1").get();
+  return department && await departmentHasModule(department.id, 'clerical') ? department : null;
+}
 
 function isClericalManager(user, departmentId) {
   return user.role !== 'auditor' && canManageDept(user, departmentId);

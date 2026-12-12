@@ -2,6 +2,7 @@
 
 const { db, now, audit } = require('./db');
 const { emitDept } = require('./realtime');
+const { departmentHasModule } = require('./department-modules');
 
 class TraccarSyncError extends Error {
   constructor(code) {
@@ -74,7 +75,7 @@ async function syncTraccarVehicles({ departmentId, actorId = null, env = process
   const department = departmentId
     ? await db.prepare("SELECT id FROM departments WHERE id=? AND code='VEH' AND active=1").get(departmentId)
     : await db.prepare("SELECT id FROM departments WHERE code='VEH' AND active=1 ORDER BY id LIMIT 1").get();
-  if (!department) throw new TraccarSyncError('department_inactive');
+  if (!department || !await departmentHasModule(department.id, 'fleet_gps')) throw new TraccarSyncError('department_inactive');
   const config = readTraccarConfig(env);
 
   let responses;

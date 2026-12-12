@@ -8,6 +8,11 @@ const {
   readRefreshCookie, setRefreshCookie, clearRefreshCookie,
 } = require('../auth');
 const { isOnline, disconnectUser } = require('../realtime');
+const {
+  MODULE_KEYS,
+  moduleSupportsDepartment,
+  moduleSettingsForDepartment,
+} = require('../department-modules');
 
 const r = asyncRouter();
 const ROLES = ['owner', 'head', 'supervisor', 'staff', 'field', 'auditor', 'itadmin'];
@@ -88,7 +93,11 @@ r.get('/me', auth, async (req, res) => {
 
 r.get('/departments', auth, async (req, res) => {
   const rows = await db.prepare('SELECT * FROM departments WHERE active=1 ORDER BY id').all();
-  res.json(seesAllDepts(req.user) ? rows : rows.filter((d) => d.id === req.user.department_id));
+  const visible = seesAllDepts(req.user) ? rows : rows.filter((d) => d.id === req.user.department_id);
+  res.json(visible.map((department) => ({
+    ...department,
+    modules: moduleSettingsForDepartment(department),
+  })));
 });
 
 // Let the provisioned owner create the first real department without demo seeding.
@@ -116,11 +125,39 @@ r.post('/departments', auth, async (req, res) => {
       department = await db.prepare('SELECT * FROM departments WHERE id=?').get(created.lastInsertRowid);
       await audit(req.user.id, 'create', 'department', created.lastInsertRowid, { code, name });
     })();
-    return res.status(201).json(department);
+    return res.status(201).json({
+      ...department,
+      modules: moduleSettingsForDepartment(department),
+    });
   } catch (error) {
     const duplicate = error.code === '23505' || String(error.code || '').startsWith('SQLITE_CONSTRAINT');
     return res.status(duplicate ? 409 : 500).json({ error: duplicate ? 'A department with this code or name already exists' : 'Could not create department' });
   }
+});
+
+r.put('/departments/:id/modules', auth, async (req, res) => {
+  if (req.user.role !== 'owner') return res.status(403).json({ error: 'Only the owner can change department modules' });
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'A valid department id is required' });
+  const department = await db.prepare('SELECT id, code, active, modules FROM departments WHERE id=?').get(id);
+  if (!department || Number(department.active) !== 1) return res.status(404).json({ error: 'Active department not found' });
+  const incoming = req.body && req.body.modules;
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming) || !Object.keys(incoming).length) {
+    return res.status(400).json({ error: 'Provide at least one department module setting' });
+  }
+  for (const [key, enabled] of Object.entries(incoming)) {
+    if (!MODULE_KEYS.has(key)) return res.status(400).json({ error: `Unknown department module: ${key}` });
+    if (typeof enabled !== 'boolean') return res.status(400).json({ error: `Module "${key}" must be true or false` });
+    if (enabled && !moduleSupportsDepartment(department, key)) {
+      return res.status(400).json({ error: `Module "${key}" is not supported by this department` });
+    }
+  }
+  const modules = { ...moduleSettingsForDepartment(department), ...incoming };
+  await db.transaction(async () => {
+    await db.prepare('UPDATE departments SET modules=? WHERE id=?').run(JSON.stringify(modules), id);
+    await audit(req.user.id, 'update', 'department_modules', id, { modules });
+  })();
+  res.json({ ...department, modules });
 });
 
 // Everything the UI needs to build menus and forms for one department in a single call.

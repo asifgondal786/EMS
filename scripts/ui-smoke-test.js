@@ -258,6 +258,16 @@ async function main() {
       await checkScreen(label, issueStart);
     }
 
+    async function switchDepartment(name) {
+      const option = page.locator('#deptsel option').filter({ hasText: name }).first();
+      const id = await option.getAttribute('value');
+      const configResponse = page.waitForResponse((response) =>
+        new URL(response.url()).pathname === `/api/departments/${id}/config` && response.status() === 200);
+      await page.locator('#deptsel').selectOption(id);
+      await configResponse;
+      await page.locator('.title').filter({ hasText: name }).waitFor({ state: 'visible' });
+    }
+
     activeScreen = 'login';
     let issueStart = issuesFor(activeScreen).length;
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
@@ -313,6 +323,7 @@ async function main() {
       ['Setup', '#/admin'],
     ];
     for (const [label, href] of ownerRoutes) {
+      if (href === '#/supply') await switchDepartment('Supply, Store & Logistics');
       activeScreen = `owner ${label}`;
       const before = issuesFor(activeScreen).length;
       const link = page.getByRole('link', { name: label });
@@ -378,6 +389,7 @@ async function main() {
             'Advanced field mode did not reveal guidance/type-specific controls.');
         }
       }
+      if (href === '#/supply') await switchDepartment('Administration & Support Workforce');
     }
     console.log(`PASS owner navigation and clean rendering for ${ownerRoutes.length} main screens`);
 
@@ -609,6 +621,41 @@ async function main() {
     });
     assert.equal(adminAliasStatus, 409, 'The Admin department alias was not protected from duplicate creation.');
 
+    const qualityDepartmentId = await adminPage.locator('#deptsel').inputValue();
+    const cameraModuleToggle = adminPage.locator(`[data-module-toggle="camera_wall"][data-dept-id="${qualityDepartmentId}"]`);
+    assert.equal(await cameraModuleToggle.isVisible(), true, 'Owner cannot see the custom department Camera Wall toggle.');
+    const cameraModuleResponse = adminPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/departments/${qualityDepartmentId}/modules`
+      && response.request().method() === 'PUT');
+    await cameraModuleToggle.check();
+    assert.equal((await cameraModuleResponse).status(), 200, 'Owner could not enable Camera Wall for Quality Control.');
+    await adminPage.locator('#side a[href="#/wall"]').waitFor({ state: 'visible' });
+    await adminPage.locator('#side a[href="#/wall"]').click();
+    await adminPage.locator('#setup-camera-wall').waitFor({ state: 'visible' });
+    await adminPage.locator('#setup-camera-wall').click();
+    await adminPage.locator('#add-camera').waitFor({ state: 'visible' });
+    await adminPage.locator('#add-camera').click();
+    await adminPage.locator('#add').waitFor({ state: 'visible' });
+    await adminPage.locator('#add').click();
+    await adminPage.locator('#rf').waitFor({ state: 'visible' });
+    await adminPage.locator('#rf [name="cf_camera_name"]').fill('Quality Control Gate');
+    await adminPage.locator('#rf [name="cf_stream_type"]').selectOption('snapshot');
+    await adminPage.locator('#rf [name="cf_stream_url"]').fill('http://127.0.0.1:3280/camera-snapshot.jpg');
+    await adminPage.locator('#rf button[type="submit"]').click();
+    await adminPage.locator('.toast').last().waitFor({ state: 'visible' });
+    await adminPage.locator('[data-t="wall"]').click();
+    await adminPage.getByText('Quality Control Gate', { exact: true }).waitFor({ state: 'visible' });
+    await adminPage.locator('#side a[href="#/departments"]').click();
+    const disableCameraModule = adminPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/departments/${qualityDepartmentId}/modules`
+      && response.request().method() === 'PUT');
+    await adminPage.locator(`[data-module-toggle="camera_wall"][data-dept-id="${qualityDepartmentId}"]`).uncheck();
+    assert.equal((await disableCameraModule).status(), 200, 'Owner could not disable Camera Wall for Quality Control.');
+    await adminPage.locator('#side a[href="#/wall"]').waitFor({ state: 'detached' });
+    await adminPage.evaluate(() => { window.location.hash = '#/wall'; });
+    await adminPage.getByText('This module is turned off for the selected department.').waitFor({ state: 'visible' });
+    console.log('PASS owner enables Camera Wall for custom Quality Control, uses guided setup, adds a camera, then disables the module');
+
     const sharedContextPage = await context.newPage();
     const restoredOwnerRefresh = sharedContextPage.waitForResponse((response) =>
       new URL(response.url()).pathname === '/api/auth/refresh');
@@ -642,6 +689,19 @@ async function main() {
     assert.equal(await nonOwnerPage.locator('#side a[href="#/departments"]').count(), 0,
       'A non-owner sees the Departments page in the sidebar.');
     assert.equal(await nonOwnerPage.locator('#department-page-form').count(), 0, 'A non-owner sees Add department.');
+    await nonOwnerPage.evaluate(() => { window.location.hash = '#/departments'; });
+    await nonOwnerPage.getByText('Departments are managed by the owner.').waitFor({ state: 'visible' });
+    assert.equal(await nonOwnerPage.locator('[data-module-toggle]').count(), 0, 'A non-owner sees department module toggles.');
+    const nonOwnerModuleStatus = await nonOwnerPage.evaluate(async (id) => {
+      const token = sessionStorage.getItem('ecmsToken');
+      const response = await fetch(`/api/departments/${id}/modules`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ modules: { camera_wall: true } }),
+      });
+      return response.status;
+    }, qualityDepartmentId);
+    assert.equal(nonOwnerModuleStatus, 403, 'A non-owner module update request was not denied.');
     const nonOwnerCreateStatus = await nonOwnerPage.evaluate(async () => {
       const token = sessionStorage.getItem('ecmsToken');
       const response = await fetch('/api/departments', {

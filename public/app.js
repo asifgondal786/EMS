@@ -31,6 +31,13 @@ Object.assign(I18N.en, {
   typeSpecific: 'Type-specific', actions: 'Actions',
   departments: 'Departments', addDepartment: 'Add department', customDepartment: 'Custom department…',
   departmentName: 'Department name', departmentCode: 'Department code', customDepartmentConfirm: 'This cannot be undone from the setup screen.',
+  modules: 'Modules', moduleCameraWall: 'Camera Wall', moduleTelephone: 'Telephone exchange',
+  moduleFleet: 'Fleet & GPS', moduleSecurity: 'Security', moduleSupply: 'Supply & Indents',
+  moduleTechnical: 'Technical', moduleClerical: 'Documents & Dispatch', moduleAccounts: 'Accounts & Payroll',
+  moduleToggleHint: 'Module availability does not change role permissions.',
+  moduleChangeConfirm: '{action} {module} for this department?', enable: 'Enable', disable: 'Disable',
+  moduleEnabled: 'enabled', moduleDisabled: 'disabled',
+  moduleUnavailable: 'This module is turned off for the selected department.',
   setupCameraWall: 'Set up Camera Wall', cameraWallReady: 'Camera register is ready', noCameras: 'No cameras registered yet.',
   cameraWallLoading: 'Loading cameras…', cameraWallUpdateAvailable: 'New version available · Refresh',
   cameraHealthPending: 'Health checks loading…', cameraHealthReady: 'Health checks updated',
@@ -102,6 +109,13 @@ Object.assign(I18N.ur, {
   typeSpecific: 'قسم کے مطابق', actions: 'اعمال',
   departments: 'شعبے', addDepartment: 'شعبہ شامل کریں', customDepartment: 'اپنا شعبہ…',
   departmentName: 'شعبے کا نام', departmentCode: 'شعبے کا کوڈ', customDepartmentConfirm: 'اس ترتیب کے لیے حذف کا طریقہ ابھی دستیاب نہیں ہے۔',
+  modules: 'ماڈیولز', moduleCameraWall: 'کیمرہ وال', moduleTelephone: 'ٹیلیفون ایکسچینج',
+  moduleFleet: 'گاڑیاں و جی پی ایس', moduleSecurity: 'سیکیورٹی', moduleSupply: 'اسٹور و انڈینٹ',
+  moduleTechnical: 'ٹیکنیکل', moduleClerical: 'دستاویزات و ڈاک', moduleAccounts: 'اکاؤنٹس و تنخواہیں',
+  moduleToggleHint: 'ماڈیول کی دستیابی صارف کے کردار کی اجازت نہیں بدلتی۔',
+  moduleChangeConfirm: 'کیا اس شعبے کے لیے {module} {action} کریں؟', enable: 'فعال', disable: 'غیر فعال',
+  moduleEnabled: 'فعال کیا گیا', moduleDisabled: 'غیر فعال کیا گیا',
+  moduleUnavailable: 'منتخب شعبے کے لیے یہ ماڈیول بند ہے۔',
   setupCameraWall: 'کیمرہ وال ترتیب دیں', cameraWallReady: 'کیمرہ رجسٹر تیار ہے', noCameras: 'ابھی کوئی کیمرہ درج نہیں۔',
   cameraWallLoading: 'کیمرے لوڈ ہو رہے ہیں…', cameraWallUpdateAvailable: 'نیا ورژن دستیاب ہے · تازہ کریں',
   cameraHealthPending: 'صحت کی جانچ لوڈ ہو رہی ہے…', cameraHealthReady: 'صحت کی جانچ تازہ ہو گئی',
@@ -185,6 +199,16 @@ const DEPARTMENT_CHOICES = [
   { code: 'ADM', name: 'Administration & Support Workforce', name_ur: 'انتظامیہ و سپورٹ اسٹاف', icon: '🏢' },
   { code: 'TECH', name: 'Technical', name_ur: 'ٹیکنیکل', icon: '🔧' },
   { code: 'SSR', name: 'SSR (Camera & Telephone Exchange)', name_ur: 'کیمرہ و ٹیلیفون ایکسچینج', icon: '📹' },
+];
+const DEPARTMENT_MODULES = [
+  { key: 'camera_wall', label: 'moduleCameraWall', codes: null },
+  { key: 'telephone_exchange', label: 'moduleTelephone', codes: ['SSR'] },
+  { key: 'fleet_gps', label: 'moduleFleet', codes: ['VEH'] },
+  { key: 'security', label: 'moduleSecurity', codes: ['SEC'] },
+  { key: 'supply', label: 'moduleSupply', codes: ['SUP'] },
+  { key: 'technical', label: 'moduleTechnical', codes: ['TECH'] },
+  { key: 'clerical', label: 'moduleClerical', codes: ['CLER'] },
+  { key: 'accounts', label: 'moduleAccounts', codes: ['ACC'] },
 ];
 const departmentChoiceExists = (choice) => state.depts.some((existing) => {
   const existingName = String(existing.name || '').trim().toLocaleLowerCase();
@@ -922,26 +946,28 @@ async function refreshPanicBanner() {
 function navItems() {
   const items = [];
   const isField = state.user.role === 'field';
+  const d = dept();
+  const modules = d?.modules || {};
   if (state.user.role === 'owner') items.push(['#/departments', '🏢', t('departments')]);
   items.push(['#/my', '✅', t('my')]);
   if (!isField) items.push(['#/live', '📡', t('live')]);
   items.push(['#/tasks', '🗂️', t('tasks')]);
   items.push(['#/tickets', '🎫', t('tickets')]);
-  items.push(['#/supply', '📦', t('supply')]);
-  if (dept() && dept().code === 'CLER') items.push(['#/clerical', '📄', t('clerical')]);
-  if (dept() && dept().code === 'ACC') items.push(['#/accounts', '💰', t('accounts')]);
+  if (modules.supply) items.push(['#/supply', '📦', t('supply')]);
+  if (modules.clerical) items.push(['#/clerical', '📄', t('clerical')]);
+  if (modules.accounts) items.push(['#/accounts', '💰', t('accounts')]);
   items.push(['#/chat', '💬', t('chat')]);
   items.push(['#/attendance', '🕘', t('attendance')]);
   items.push(['#/roster', '📅', t('roster')]);
   items.push(['#/leave', '📝', t('leave')]);
   if (!isField) items.push(['#/eod', '🌙', t('eod')]);
-  const d = dept();
-  if (d && d.code === 'VEH') items.push(['#/fleet', '🚌', t('fleet')]);
-  if (d && d.code === 'SSR') items.push(['#/wall', '📹', t('wall')]);
-  if (d && d.code === 'SEC') items.push(['#/visitors', '🪪', t('visitors')]);
-  if (d && d.code === 'SEC') items.push(['#/patrol', '🛡️', t('patrol')]);
-  if (d && d.code === 'SEC') items.push(['#/secops', '🚨', t('secops')]);
-  const rts = (state.config && state.config.recordTypes) || [];
+  if (modules.fleet_gps) items.push(['#/fleet', '🚌', t('fleet')]);
+  if (modules.camera_wall) items.push(['#/wall', '📹', t('wall')]);
+  if (modules.security) items.push(['#/visitors', '🪪', t('visitors')]);
+  if (modules.security) items.push(['#/patrol', '🛡️', t('patrol')]);
+  if (modules.security) items.push(['#/secops', '🚨', t('secops')]);
+  const rts = ((state.config && state.config.recordTypes) || []).filter((recordType) =>
+    !(d?.code === 'SSR' && !modules.telephone_exchange && ['extension', 'call_log'].includes(recordType.code)));
   return { items, rts };
 }
 
@@ -987,7 +1013,7 @@ function openSearchModal(initial = '') {
   const items = [];
   if (state.user.role === 'owner') items.push({ label: t('departments'), detail: 'Owner setup', hash: '#/departments' });
   navItems().items.forEach(([hash, icon, label]) => items.push({ label, detail: 'Module', hash, icon }));
-  (state.config?.recordTypes || []).forEach((rt) => items.push({ label: rt.name, detail: 'Register', hash: `#/rec/${rt.id}`, icon: rt.icon || '📋' }));
+  navItems().rts.forEach((rt) => items.push({ label: rt.name, detail: 'Register', hash: `#/rec/${rt.id}`, icon: rt.icon || '📋' }));
   if (canConfig()) ['Departments','Employees','Registers','Fields','Rules','Camera setup'].forEach((section) =>
     items.push({ label: section, detail: 'Setup section', hash: '#/admin' }));
   modal(`🔍 ${t('search')}`, `<input id="global-search" placeholder="${esc(t('searchPlaceholder'))}" value="${esc(initial)}" autofocus><div id="global-search-results" class="global-search-results"></div>`, (body, close) => {
@@ -1077,7 +1103,19 @@ function route() {
   if (state.offlineMode && !h.startsWith('#/chat')) { location.hash = '#/chat'; return; }
   $$('#side a[data-h]').forEach((a) => a.classList.toggle('active', a.dataset.h === h || (h.startsWith('#/rec') && a.dataset.h === h)));
   const [, name, arg] = h.split('/');
-  const view = views[name] || views.live;
+  const recordType = name === 'rec'
+    ? (state.config?.recordTypes || []).find((item) => String(item.id) === String(arg))
+    : null;
+  const moduleForRoute = {
+    supply: 'supply', clerical: 'clerical', accounts: 'accounts',
+    fleet: 'fleet_gps', wall: 'camera_wall', visitors: 'security',
+    patrol: 'security', secops: 'security',
+  }[name] || (dept()?.code === 'SSR' && ['extension', 'call_log'].includes(recordType?.code)
+    ? 'telephone_exchange'
+    : null);
+  const view = moduleForRoute && !dept()?.modules?.[moduleForRoute]
+    ? (root) => { root.innerHTML = `<div class="card">${t('moduleUnavailable')}</div>`; }
+    : views[name] || views.live;
   const generation = routeGeneration.next();
   const root = document.createElement('div');
   root.dataset.routeGeneration = String(generation);
@@ -1120,7 +1158,11 @@ views.departments = async (root) => {
       </form>
     </div>
     <div class="card"><h3 style="margin-top:0">Current departments</h3>
-      ${rows ? `<div class="tablewrap"><table><tr><th></th><th>Name</th><th>Code</th><th>Status</th></tr>${rows}</table></div>` : '<p class="muted">No departments yet.</p><button class="btn sec sm" type="button" id="departments-first-action">Add the first department</button>'}
+      ${rows ? `<div class="tablewrap"><table><tr><th></th><th>Name</th><th>Code</th><th>Status</th><th>${t('modules')}</th></tr>${state.depts.map((item) => {
+        const available = DEPARTMENT_MODULES.filter((module) => !module.codes || module.codes.includes(item.code));
+        const toggles = available.map((module) => `<label class="small" style="display:inline-flex;align-items:center;gap:4px;margin:3px 8px 3px 0"><input type="checkbox" data-module-toggle="${esc(module.key)}" data-dept-id="${Number(item.id)}" ${item.modules?.[module.key] ? 'checked' : ''}>${t(module.label)}</label>`).join('');
+        return `<tr><td>${esc(item.icon || '🏢')}</td><td><b>${esc(item.name)}</b></td><td><code>${esc(item.code)}</code></td><td><span class="pill ${item.active === false ? 'blocked' : 'done'}">${item.active === false ? 'Inactive' : 'Active'}</span></td><td><div>${toggles}</div><span class="muted small">${t('moduleToggleHint')}</span></td></tr>`;
+      }).join('')}</table></div>` : '<p class="muted">No departments yet.</p><button class="btn sec sm" type="button" id="departments-first-action">Add the first department</button>'}
     </div>`;
   const choice = $('#department-choice', root);
   const customFields = $('#custom-department-fields', root);
@@ -1161,6 +1203,33 @@ views.departments = async (root) => {
     layout();
     route();
     toast('Department created');
+  });
+  $$('[data-module-toggle]', root).forEach((input) => {
+    input.onchange = guard(async () => {
+      const departmentId = Number(input.dataset.deptId);
+      const module = DEPARTMENT_MODULES.find((item) => item.key === input.dataset.moduleToggle);
+      if (!module) throw new Error('Unknown department module');
+      const enabled = input.checked;
+      const action = enabled ? t('enable') : t('disable');
+      if (!confirm(t('moduleChangeConfirm').replace('{action}', action).replace('{module}', t(module.label)))) {
+        input.checked = !enabled;
+        return;
+      }
+      try {
+        const result = await api('PUT', `/departments/${departmentId}/modules`, { modules: { [module.key]: enabled } });
+        state.depts = state.depts.map((item) => item.id === departmentId ? { ...item, modules: result.modules } : item);
+        await views.departments(root);
+        if (state.deptId === departmentId) {
+          await loadConfig();
+          layout();
+          route();
+        }
+        toast(`${t(module.label)} ${t(enabled ? 'moduleEnabled' : 'moduleDisabled')}`);
+      } catch (error) {
+        input.checked = !enabled;
+        throw error;
+      }
+    });
   });
 };
 
@@ -2390,15 +2459,15 @@ function cameraWallSetupComplete(recordTypes) {
 
 async function setupCameraWall() {
   if (state.user.role !== 'owner') throw new Error('Only the owner can set up Camera Wall');
-  const ssr = dept();
-  if (!ssr || ssr.code !== 'SSR') throw new Error('Select the SSR department first');
+  const department = dept();
+  if (!department?.modules?.camera_wall) throw new Error('Camera Wall is not enabled for this department');
   await loadConfig();
-  const existingTypes = await api('GET', `/record-types?dept=${ssr.id}`);
+  const existingTypes = await api('GET', `/record-types?dept=${department.id}`);
   state.config.recordTypes = existingTypes;
   let cameraType = existingTypes.find((rt) => rt.code === 'camera');
   if (!cameraType) {
     const created = await api('POST', '/record-types', {
-      department_id: ssr.id, code: 'camera', name: 'Camera', icon: '📹',
+      department_id: department.id, code: 'camera', name: 'Camera', icon: '📹',
       title_field_key: 'camera_name',
     });
     await loadConfig();
@@ -2414,7 +2483,7 @@ async function setupCameraWall() {
     { key: 'recording', label: 'Recording', type: 'checkbox', required: false },
     { key: 'last_checked', label: 'Last Checked', type: 'datetime', required: false },
   ];
-  const allFields = await api('GET', `/fields?dept=${ssr.id}&scope=record&record_type=${cameraType.id}&include_archived=1`);
+  const allFields = await api('GET', `/fields?dept=${department.id}&scope=record&record_type=${cameraType.id}&include_archived=1`);
   for (const field of desiredFields) {
     if (allFields.some((existing) => existing.key === field.key && !existing.archived)) continue;
     const archivedField = allFields.find((existing) => existing.key === field.key && existing.archived);
@@ -2424,25 +2493,35 @@ async function setupCameraWall() {
       continue;
     }
     const created = await api('POST', '/fields', {
-      department_id: ssr.id, scope: 'record', record_type_id: cameraType.id,
+      department_id: department.id, scope: 'record', record_type_id: cameraType.id,
       key: field.key, label: field.label, type: field.type, required: field.required,
       options: field.options, placeholder: field.placeholder, help_text: field.help_text,
     });
     allFields.push({ id: Number(created.id), key: field.key, archived: false });
   }
-  const refreshedTypes = await api('GET', `/record-types?dept=${ssr.id}`);
+  const refreshedTypes = await api('GET', `/record-types?dept=${department.id}`);
   state.config.recordTypes = refreshedTypes;
   toast('Camera Wall is ready');
 }
 
 views.wall = async (root) => {
+  if (!dept()?.modules?.camera_wall) {
+    root.innerHTML = `<div class="card">${t('moduleUnavailable')}</div>`;
+    return;
+  }
   const departmentId = state.deptId;
   root.innerHTML = `<div class="card" role="status">${t('cameraWallLoading')}</div>`;
   const freshTypes = await api('GET', `/record-types?dept=${departmentId}`);
   if (!root.isConnected || state.deptId !== departmentId) return;
   state.config = { ...state.config, recordTypes: freshTypes };
   const byCode = (code) => (state.config?.recordTypes || []).find((recordType) => recordType.code === code);
-  const tabs = [['wall', '📹 Camera Wall'], ['ami', '☎️ PBX Live Status'], ['extension', '☎️ Extensions'], ['call_log', '📞 Call Log'], ['cdr', '📊 CDR Import & Stats'], ['camera', '🗃 Camera Register'], ['ssr_issue', '🛠 Faults']];
+  const isSsr = dept()?.code === 'SSR';
+  const tabs = [['wall', '📹 Camera Wall']];
+  if (isSsr && dept()?.modules?.telephone_exchange) {
+    tabs.push(['ami', '☎️ PBX Live Status'], ['extension', '☎️ Extensions'], ['call_log', '📞 Call Log'], ['cdr', '📊 CDR Import & Stats']);
+  }
+  tabs.push(['camera', '🗃 Camera Register']);
+  if (isSsr) tabs.push(['ssr_issue', '🛠 Faults']);
   let tab = 'wall'; let cols = 3; let refresh = null; let drawGeneration = 0;
   root.innerHTML = `<div class="card" role="status">${t('cameraWallLoading')}</div>`;
   async function draw() {
@@ -2496,7 +2575,7 @@ views.wall = async (root) => {
     if (currentDraw !== drawGeneration || !root.isConnected || state.deptId !== departmentId) return;
     const cams = (camsRaw.rows || []).filter((c) => c.data.camera_name);
     const online = cams.filter((c) => c.data.status === 'Online').length;
-    box.innerHTML = `<div class="row" style="margin-bottom:10px"><span class="pill Online">${online} online</span><span class="pill Offline">${cams.length - online} not online</span>${state.user.role !== 'auditor' ? '<button class="btn sec sm" id="run-cam-health">🩺 Run health check</button>' : ''}<span class="grow"></span>
+    box.innerHTML = `    <div class="row" style="margin-bottom:10px"><span class="pill Online">${online} online</span><span class="pill Offline">${cams.length - online} not online</span>${isSsr && state.user.role !== 'auditor' ? '<button class="btn sec sm" id="run-cam-health">🩺 Run health check</button>' : ''}<span class="grow"></span>
       <label style="margin:0">Columns</label><select id="cols" class="inline">${[1, 2, 3, 4].map((n) => `<option ${n === cols ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="wall" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cams.map((c) => tile(c.data)).join('') || `<div class="card"><b>${t('noCameras')}</b><p class="muted small">Add camera name, stream details and status to see it here.</p><button class="btn sm" id="add-camera">${t('addFirstCamera')}</button></div>`}</div>
       <div class="muted small" style="margin-top:10px">Snapshot cameras refresh every 5 seconds. Browsers cannot play RTSP directly: run a gateway (for example go2rtc or MediaMTX) and register its HLS / MJPEG / snapshot URL instead.</div>
@@ -2644,7 +2723,7 @@ views.supply = async (root) => {
 
 // ===== Vehicular & GPS Fleet =====
 views.fleet = async (root) => {
-  if (dept()?.code !== 'VEH') { root.innerHTML = '<div class="card">Fleet & GPS is available in the Vehicular department.</div>'; return; }
+  if (!dept()?.modules?.fleet_gps) { root.innerHTML = `<div class="card">${t('moduleUnavailable')}</div>`; return; }
   const canManage = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);
   const canLog = state.user.role !== 'auditor' && (state.user.department_id === state.deptId || state.user.role === 'owner');
   let tab = 'map'; let selectedVehicleId = null;
@@ -3431,7 +3510,7 @@ views.admin = async (root) => {
       <div class="muted small" style="margin-bottom:12px">Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.</div>
       ${state.user.role === 'owner' ? `<div class="card" id="industry-template-card" style="margin-bottom:14px"><h3 style="margin-top:0">${t('templatePickerTitle')}</h3><div class="industry-template-list">${industryTemplates.map((template) => `<article class="industry-template" data-template="${esc(template.id)}"><b>${esc(template.name)}</b><p class="muted small">${esc(template.description)}</p><button class="btn sec sm" type="button" data-template-preview="${esc(template.id)}">${t('templatePreview')}</button></article>`).join('')}</div></div>` : ''}
       ${state.user.role === 'owner' ? `<div class="card setup-checklist" style="margin-bottom:14px"><h3 style="margin-top:0">${t('setupChecklist')}</h3>${checklistItems.map((item) => `<a href="${item.hash}" class="setup-checklist-item"><span class="pill ${item.done ? 'done' : 'idle'}">${item.done ? '✓' : '○'}</span><span class="grow">${esc(item.label)}</span><span>→</span></a>`).join('')}</div>` : ''}
-      ${state.user.role === 'owner' && d?.code === 'SSR' && !cameraWallSetupComplete(state.config.recordTypes) ? `<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin-top:0">${t('setupCameraWall')}</h3><p class="muted small">Create the Camera register and required fields for Camera Wall.</p></div><button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button></div></div>` : ''}
+      ${state.user.role === 'owner' && d?.modules?.camera_wall && !cameraWallSetupComplete(state.config.recordTypes) ? `<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin-top:0">${t('setupCameraWall')}</h3><p class="muted small">Create the Camera register and required fields for Camera Wall.</p></div><button class="btn" id="setup-camera-wall">${t('setupCameraWall')}</button></div></div>` : ''}
       ${canConfigure ? '<div class="row" style="margin-bottom:10px"><button class="btn sec sm" data-config-export>Export configuration</button><button class="btn sec sm" data-config-import>Import configuration</button><button class="btn sec sm" data-config-history>History / restore</button></div>' : ''}
       <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 Trades / tradesman types</h3>
         <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} ${canConfigure ? `<button class="btn sec sm" data-et="${x.id}">Edit</button><button class="btn sec sm" data-mt="${x.id}">Merge</button>` : ''} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || '<span class="muted">none</span>'}</div>

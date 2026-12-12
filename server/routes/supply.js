@@ -2,11 +2,15 @@ const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { emitDept } = require('../realtime');
+const { departmentHasModule } = require('../department-modules');
 
 const r = asyncRouter();
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
 const conflict = (error) => error.code === '23505' || String(error.code || '').startsWith('SQLITE_CONSTRAINT');
-const activeSupDept = () => db.prepare("SELECT id, name FROM departments WHERE code='SUP' AND active=1 ORDER BY id LIMIT 1").get();
+async function activeSupDept() {
+  const department = await db.prepare("SELECT id, name FROM departments WHERE code='SUP' AND active=1 ORDER BY id LIMIT 1").get();
+  return department && await departmentHasModule(department.id, 'supply') ? department : null;
+}
 
 r.get('/supply/items', auth, async (req, res) => {
   const sup = await activeSupDept();

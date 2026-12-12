@@ -286,6 +286,16 @@ const migrations = [
       `);
     },
   },
+  {
+    name: '012-department-module-flags',
+    up(db) {
+      addColumn(db, 'departments', 'modules', 'TEXT');
+      db.prepare('UPDATE departments SET modules=? WHERE code=? AND modules IS NULL')
+        .run(JSON.stringify({ camera_wall: true, telephone_exchange: true }), 'SSR');
+      db.prepare('UPDATE departments SET modules=? WHERE code=? AND modules IS NULL')
+        .run(JSON.stringify({ fleet_gps: true }), 'VEH');
+    },
+  },
 ];
 
 function run(db, file) {
