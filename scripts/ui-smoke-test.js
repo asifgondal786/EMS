@@ -736,6 +736,28 @@ async function main() {
     }
     assert.equal(await adminPage.evaluate(() => performance.getEntriesByType('navigation').length), navigationCount,
       'Creating departments unexpectedly reloaded the page.');
+    captureModuleErrors = false;
+    await adminPage.locator('#side a[href="#/admin"]').click();
+    await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+    await adminPage.locator('#industry-template-card').waitFor({ state: 'visible' });
+    await adminPage.locator('[data-template-preview="workshop-fleet"]').click();
+    await adminPage.locator('.modal').waitFor({ state: 'visible' });
+    await adminPage.getByRole('button', { name: 'Apply template', exact: true }).click();
+    await adminPage.waitForTimeout(2000);
+    if (await adminPage.locator('.modal').count()) {
+      const modalText = await adminPage.locator('.modal').innerText();
+      const toastText = await adminPage.locator('.toast').allInnerTexts();
+      throw new Error(`Industry template apply did not complete: modal=${JSON.stringify(modalText)} toast=${JSON.stringify(toastText)}`);
+    }
+    const departmentCountAfterFirstApply = await adminPage.locator('#deptsel option').count();
+    await adminPage.locator('[data-template-preview="workshop-fleet"]').click();
+    await adminPage.locator('.modal').waitFor({ state: 'visible' });
+    await adminPage.getByRole('button', { name: 'Apply template', exact: true }).click();
+    await adminPage.locator('.modal').waitFor({ state: 'detached' });
+    const departmentCountAfterSecondApply = await adminPage.locator('#deptsel option').count();
+    assert.equal(departmentCountAfterSecondApply, departmentCountAfterFirstApply,
+      'Applying the same industry template twice changed the department list.');
+    console.log('PASS industry template preview and repeated idempotent apply');
     assert.equal(moduleIssues.length, 0, `New-module pages had browser errors: ${moduleIssues.join('; ')}`);
     for (const result of moduleResults) {
       if (result.errorCard) {

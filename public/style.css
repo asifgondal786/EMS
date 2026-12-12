@@ -165,6 +165,9 @@ body[dir="rtl"] .tl li { padding: 4px 14px 10px 0; }
 .setup-checklist { display: grid; gap: 6px; }
 .setup-checklist-item { display: flex; align-items: center; gap: 8px; color: var(--text); text-decoration: none; padding: 6px 4px; border-radius: 8px; }
 .setup-checklist-item:hover { background: #f7fafe; }
+.industry-template-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.industry-template { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #fff; }
+.industry-template p { min-height: 38px; }
 .form-grid .full { grid-column: 1 / -1; }
 .check { display: flex; gap: 8px; align-items: center; margin-top: 8px; } .check input { width: auto; }
 
