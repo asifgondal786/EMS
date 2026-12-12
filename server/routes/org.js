@@ -99,8 +99,8 @@ r.post('/departments', auth, async (req, res) => {
   const name = String(body.name || '').trim();
   const nameUr = String(body.name_ur || '').trim();
   const icon = String(body.icon || '').trim();
-  if (!/^[A-Z0-9_-]{2,12}$/.test(code) || !name || name.length > 120 || nameUr.length > 120 || icon.length > 16) {
-    return res.status(400).json({ error: 'Enter a department code (2–12 letters/numbers), name, and optional Urdu name or icon' });
+  if (!/^[A-Z0-9]{2,8}$/.test(code) || name.length < 2 || name.length > 60 || nameUr.length > 120 || icon.length > 16) {
+    return res.status(400).json({ error: 'Use a department name of 2–60 characters and a code of 2–8 letters/numbers' });
   }
   try {
     const duplicate = await db.prepare(`SELECT id FROM departments
