@@ -33,6 +33,8 @@ Object.assign(I18N.en, {
   departmentName: 'Department name', departmentCode: 'Department code', customDepartmentConfirm: 'This cannot be undone from the setup screen.',
   setupCameraWall: 'Set up Camera Wall', cameraWallReady: 'Camera register is ready', noCameras: 'No cameras registered yet.',
   cameraWallLoading: 'Loading cameras…', cameraWallUpdateAvailable: 'New version available · Refresh',
+  cameraHealthPending: 'Health checks loading…', cameraHealthReady: 'Health checks updated',
+  cameraHealthUnavailable: 'Health checks unavailable',
   addFirstCamera: 'Add your first camera', noRegisters: 'No registers yet.', createFirstRegister: 'Create your first register',
   noEmployees: 'No employees in this department yet.', addFirstEmployee: 'Add your first employee',
   clerical: 'Documents & Dispatch', documents: 'Documents', templates: 'Templates', dispatch: 'Diary / Dispatch',
@@ -102,6 +104,8 @@ Object.assign(I18N.ur, {
   departmentName: 'شعبے کا نام', departmentCode: 'شعبے کا کوڈ', customDepartmentConfirm: 'اس ترتیب کے لیے حذف کا طریقہ ابھی دستیاب نہیں ہے۔',
   setupCameraWall: 'کیمرہ وال ترتیب دیں', cameraWallReady: 'کیمرہ رجسٹر تیار ہے', noCameras: 'ابھی کوئی کیمرہ درج نہیں۔',
   cameraWallLoading: 'کیمرے لوڈ ہو رہے ہیں…', cameraWallUpdateAvailable: 'نیا ورژن دستیاب ہے · تازہ کریں',
+  cameraHealthPending: 'صحت کی جانچ لوڈ ہو رہی ہے…', cameraHealthReady: 'صحت کی جانچ تازہ ہو گئی',
+  cameraHealthUnavailable: 'صحت کی جانچ دستیاب نہیں',
   addFirstCamera: 'پہلا کیمرہ شامل کریں', noRegisters: 'ابھی کوئی رجسٹر نہیں۔', createFirstRegister: 'پہلا رجسٹر بنائیں',
   noEmployees: 'اس شعبے میں ابھی کوئی ملازم نہیں۔', addFirstEmployee: 'پہلا ملازم شامل کریں',
   clerical: 'دستاویزات و ڈاک', documents: 'دستاویزات', templates: 'نمونے', dispatch: 'ڈائری / ڈاک',
@@ -2488,7 +2492,7 @@ views.wall = async (root) => {
       return;
     }
     box.innerHTML = `<div class="card" role="status">${t('cameraWallLoading')}</div>`;
-    const [camsRaw, health] = await Promise.all([api('GET', `/records?record_type=${cameraType.id}&page_size=100`), api('GET', '/ssr/cameras/health').catch(() => ({ rows: [] }))]);
+    const camsRaw = await api('GET', `/records?record_type=${cameraType.id}&page_size=100`);
     if (currentDraw !== drawGeneration || !root.isConnected || state.deptId !== departmentId) return;
     const cams = (camsRaw.rows || []).filter((c) => c.data.camera_name);
     const online = cams.filter((c) => c.data.status === 'Online').length;
@@ -2496,8 +2500,25 @@ views.wall = async (root) => {
       <label style="margin:0">Columns</label><select id="cols" class="inline">${[1, 2, 3, 4].map((n) => `<option ${n === cols ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="wall" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cams.map((c) => tile(c.data)).join('') || `<div class="card"><b>${t('noCameras')}</b><p class="muted small">Add camera name, stream details and status to see it here.</p><button class="btn sm" id="add-camera">${t('addFirstCamera')}</button></div>`}</div>
       <div class="muted small" style="margin-top:10px">Snapshot cameras refresh every 5 seconds. Browsers cannot play RTSP directly: run a gateway (for example go2rtc or MediaMTX) and register its HLS / MJPEG / snapshot URL instead.</div>
-      ${(health.rows || []).length ? `<h3>Recent health checks</h3><div class="tablewrap"><table><tr><th>Camera</th><th>Status</th><th>HTTP / Latency</th><th>Note</th><th>Checked</th></tr>${health.rows.slice(0, 15).map((h) => `<tr><td>${esc(h.camera_name)}</td><td><span class="pill ${h.status === 'online' ? 'Online' : 'Offline'}">${esc(h.status)}</span></td><td class="small">${h.http_status || '-'} / ${h.latency_ms ?? '-'}ms</td><td class="small muted">${esc(h.error_note || '')}${h.fault_task_id ? ` (Task #${h.fault_task_id})` : ''}</td><td class="small muted">${dt(h.checked_at)}</td></tr>`).join('')}</table></div>` : ''}`;
+      ${dept()?.code === 'SSR' ? `<div class="row" style="margin-top:10px"><span id="camera-health-status" class="pill idle">${t('cameraHealthPending')}</span></div><div id="camera-health"></div>` : ''}`;
     $('#cols', box).onchange = (e) => { cols = Number(e.target.value); draw(); };
+    if (dept()?.code === 'SSR') {
+      const renderHealth = (rows) => rows.length
+        ? `<h3>Recent health checks</h3><div class="tablewrap"><table><tr><th>Camera</th><th>Status</th><th>HTTP / Latency</th><th>Note</th><th>Checked</th></tr>${rows.slice(0, 15).map((h) => `<tr><td>${esc(h.camera_name)}</td><td><span class="pill ${h.status === 'online' ? 'Online' : 'Offline'}">${esc(h.status)}</span></td><td class="small">${h.http_status || '-'} / ${h.latency_ms ?? '-'}ms</td><td class="small muted">${esc(h.error_note || '')}${h.fault_task_id ? ` (Task #${h.fault_task_id})` : ''}</td><td class="small muted">${dt(h.checked_at)}</td></tr>`).join('')}</table></div>`
+        : '';
+      api('GET', '/ssr/cameras/health').then((health) => {
+        if (currentDraw !== drawGeneration || !root.isConnected || state.deptId !== departmentId) return;
+        const status = $('#camera-health-status', box);
+        status.className = 'pill Online';
+        status.textContent = t('cameraHealthReady');
+        $('#camera-health', box).innerHTML = renderHealth(health.rows || []);
+      }).catch((error) => {
+        if (currentDraw !== drawGeneration || !root.isConnected || state.deptId !== departmentId) return;
+        const status = $('#camera-health-status', box);
+        status.className = 'pill Offline';
+        status.textContent = `${t('cameraHealthUnavailable')}: ${error.message || ''}`;
+      });
+    }
     $('#add-camera', box)?.addEventListener('click', () => {
       if (!cameraType) return;
       tab = 'camera';
