@@ -2,6 +2,8 @@
 
 EMS Phase D adds live fault-ticket feedback for Technical and active camera/exchange workflows for SSR:
 
+**Status:** Core application features and local fake-backed tests are implemented. HLS uses the browser's native video support; hls.js cross-browser fallback, PTZ/preset links, and historical snapshot browsing are not implemented. Scheduled SSR checks require a persistent worker host. Live AMI status requires a configured reachable PBX; neither operator integration has been verified against production infrastructure.
+
 1. **Cross-Department Fault Tickets (`#/tickets`):**
    - Any non-auditor employee can submit a fault ticket (title, location, optional QR asset tag, priority) in 20 seconds.
    - Priority sets an automatic SLA deadline (`urgent` 1h, `high` 4h, `normal` 8h, `low` 24h) and creates a linked task in Technical.
