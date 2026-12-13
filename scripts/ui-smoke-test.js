@@ -1243,6 +1243,47 @@ async function main() {
     }
     assert.equal(await adminPage.evaluate(() => performance.getEntriesByType('navigation').length), navigationCount,
       'Creating departments unexpectedly reloaded the page.');
+    const ssrDepartmentId = await adminPage.locator('#deptsel option').filter({ hasText: 'SSR (Camera & Telephone Exchange)' }).getAttribute('value');
+    assert(ssrDepartmentId, 'The SSR department fixture is missing for Urdu field-label checks.');
+    const ssrConfigResponse = adminPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/departments/${ssrDepartmentId}/config`);
+    await adminPage.locator('#deptsel').selectOption(ssrDepartmentId);
+    await ssrConfigResponse;
+    await adminPage.locator('#side a[href="#/admin"]').click();
+    await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+    await adminPage.locator('#langbtn').click();
+    const addFieldUrduInput = adminPage.locator('.addfield [name="label_ur"]').first();
+    assert.equal(await addFieldUrduInput.getAttribute('dir'), 'rtl', 'Add field Urdu label is not right-to-left.');
+    assert.equal(await addFieldUrduInput.getAttribute('placeholder'), 'مثلاً کیمرے کا نام',
+      'Add field Urdu label is missing its example placeholder.');
+    const cameraNameField = adminPage.locator('[data-field-key="camera_name"]');
+    await cameraNameField.waitFor({ state: 'visible' });
+    await cameraNameField.click();
+    const cameraNameRibbon = adminPage.locator('.field-ribbon').filter({ has: adminPage.locator('[name="ribbon-label-ur"]') });
+    await cameraNameRibbon.locator('[name="ribbon-label-ur"]').fill('کیمرے کا نام');
+    await adminPage.locator('#field-live-preview label').getByText('کیمرے کا نام', { exact: false }).waitFor({ state: 'visible' });
+    const saveCameraUrduLabel = adminPage.waitForResponse((response) =>
+      new URL(response.url()).pathname.match(/\/api\/fields\/\d+$/)
+      && response.request().method() === 'PUT');
+    await cameraNameRibbon.locator('[data-ribbon-save]').click();
+    assert.equal((await saveCameraUrduLabel).status(), 200, 'Field ribbon did not save its Urdu label.');
+    await adminPage.locator('[data-field-key="camera_name"]').getByText('کیمرے کا نام', { exact: true }).waitFor({ state: 'visible' });
+    const cameraRegisterLink = adminPage.locator('#side a[href^="#/rec/"]').filter({ hasText: 'Camera' }).first();
+    await cameraRegisterLink.waitFor({ state: 'visible' });
+    const cameraRegisterHref = await cameraRegisterLink.getAttribute('href');
+    await cameraRegisterLink.click();
+    await adminPage.waitForFunction((href) => window.location.hash === href, cameraRegisterHref);
+    await adminPage.locator('#view th').getByText('کیمرے کا نام', { exact: true }).waitFor({ state: 'visible' });
+    await adminPage.locator('#add').click();
+    await adminPage.locator('#rf [data-custom-field="camera_name"] label').getByText('کیمرے کا نام', { exact: false }).waitFor({ state: 'visible' });
+    await adminPage.locator('.modal-bg .x').click();
+    await adminPage.locator('#langbtn').click();
+    await adminPage.locator('#view th').getByText('Camera Name', { exact: true }).waitFor({ state: 'visible' });
+    await adminPage.locator('#add').click();
+    await adminPage.locator('#rf [data-custom-field="camera_name"] label').getByText('Camera Name', { exact: false }).waitFor({ state: 'visible' });
+    await adminPage.locator('.modal-bg .x').click();
+    console.log('PASS Urdu field labels in Add field, ribbon preview, record forms and tables with English fallback');
+
     await adminPage.locator('#side a[href="#/departments"]').click();
     const supplyDepartmentId = await adminPage.locator('#deptsel option').filter({ hasText: 'Supply, Store & Logistics' }).getAttribute('value');
     assert(supplyDepartmentId, 'The revived Supply department is missing before lifecycle tests.');

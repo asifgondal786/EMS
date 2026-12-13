@@ -70,6 +70,7 @@ async function getDepartmentExpiryRows(departmentId, viewer, clock = () => new D
         field_id: field.id,
         field_key: field.key,
         field_label: field.label,
+        field_label_ur: field.label_ur,
         expiry_date: expiryDate || null,
         days_until: daysUntil,
         status: expiryStatus(expiryDate, daysUntil),
@@ -87,6 +88,7 @@ async function getDepartmentExpiryBadges(departmentId, viewer, clock = () => new
     .map((row) => ({
       employee_id: row.employee_id,
       field_label: row.field_label,
+      field_label_ur: row.field_label_ur,
       status: row.status === 'expired' ? 'expired' : 'expiring_soon',
     }));
 }
