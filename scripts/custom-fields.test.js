@@ -48,7 +48,7 @@ function testFileBackedMigrationBackup() {
     assert.deepEqual(JSON.parse(db.prepare('SELECT modules FROM departments WHERE id=1').get().modules),
       { camera_wall: true, telephone_exchange: true });
     runMigrations(db, file);
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 12);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 13);
   } finally {
     db.close();
     fs.rmSync(directory, { recursive: true, force: true });

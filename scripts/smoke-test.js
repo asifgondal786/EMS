@@ -1,4 +1,6 @@
 // End-to-end smoke test: boots the server on a random port with an in-memory DB and exercises the main flows.
+process.env.ECMS_SKIP_ENV_FILE = '1';
+process.env.NODE_ENV = 'test';
 require('../server/config');
 const fs = require('fs');
 const os = require('os');
@@ -125,6 +127,7 @@ const ok = (name) => console.log('  PASS', name);
       INSERT INTO users VALUES (1,1,'2026-01-01T00:00:00.000Z');
       INSERT INTO trades VALUES (1,1,'Operator',1);
       INSERT INTO record_types VALUES (1,1,1);
+      INSERT INTO messages VALUES (1,1,1,'2026-01-01T00:00:00.000Z');
       INSERT INTO field_defs VALUES (1,1,'record',1,'camera_name','Camera name','text',NULL,1,0);
       INSERT INTO records VALUES (1,1,1,'{"camera_name":"Gate camera"}',1,'2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');
     `);
@@ -136,7 +139,8 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(legacy.prepare('SELECT type FROM field_defs WHERE id=1').get().type, 'multiselect');
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM employee_trades WHERE user_id=1 AND trade_id=1').get().n, 1);
     assert.equal(legacy.prepare("SELECT COUNT(*) AS n FROM records_fts WHERE records_fts MATCH 'camera'").get().n, 1);
-    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 12);
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 13);
+    assert.equal(legacy.prepare('SELECT voice_storage_key FROM messages WHERE id=1').get().voice_storage_key, null);
     assert.deepEqual(JSON.parse(legacy.prepare('SELECT modules FROM departments WHERE id=1').get().modules),
       { camera_wall: true, telephone_exchange: true });
     legacy.close();
@@ -812,27 +816,78 @@ const ok = (name) => console.log('  PASS', name);
     ok('voice note upload, private department-scoped playback and idempotent replay');
     await require('./chat-attachments.test').run({ base, tokens, api, db, proofId, voiceId });
     ok('chat attachment signatures, scanner fail-closed, quota, private authorization and legacy media isolation');
-    const originalVercel = process.env.VERCEL;
+    const originalMediaEnv = {
+      VERCEL: process.env.VERCEL,
+      ECMS_TEST_VOICE_STORAGE: process.env.ECMS_TEST_VOICE_STORAGE,
+      ECMS_TEST_VOICE_HEALTH_FAIL: process.env.ECMS_TEST_VOICE_HEALTH_FAIL,
+    };
+    const voiceStorage = require('../server/voice-note-storage');
     delete process.env.VERCEL;
+    process.env.ECMS_TEST_VOICE_STORAGE = '';
+    delete process.env.ECMS_TEST_VOICE_HEALTH_FAIL;
+    voiceStorage.resetHealthCache();
     const localMediaCapability = await api('GET', '/api/chat/attachments/capability', null, 'tech.head');
     assert.equal(localMediaCapability.data.voiceNotesEnabled, true, 'writable non-Vercel media storage enables voice notes');
     assert.equal(localMediaCapability.data.voiceNotesReason, null);
     process.env.VERCEL = '1';
+    process.env.ECMS_TEST_VOICE_STORAGE = 'memory';
+    voiceStorage.resetHealthCache();
     try {
-      const vercelCapability = await api('GET', '/api/chat/attachments/capability', null, 'tech.head');
-      assert.equal(vercelCapability.status, 200);
-      assert.equal(vercelCapability.data.voiceNotesEnabled, false);
-      assert.equal(vercelCapability.data.voiceNotesReason, 'storage_not_durable');
-      assert.equal(vercelCapability.data.attachmentsEnabled, false);
-      assert.equal(vercelCapability.data.reason, 'storage_not_durable');
-      const unavailableVoice = await api('POST', `/api/channels/${board.id}/voice-notes`, {
+      const remoteCapability = await api('GET', '/api/chat/attachments/capability', null, 'tech.head');
+      assert.equal(remoteCapability.status, 200);
+      assert.equal(remoteCapability.data.voiceNotesEnabled, true);
+      assert.equal(remoteCapability.data.attachmentsEnabled, false);
+      assert.equal(remoteCapability.data.reason, 'storage_not_durable');
+      const remoteVoice = await api('POST', `/api/channels/${board.id}/voice-notes`, {
         mime: 'audio/webm', dataUrl: voiceData, client_id: crypto.randomUUID(),
+      }, 'tech.elec');
+      assert.equal(remoteVoice.status, 201, remoteVoice.data.error);
+      const remoteVoiceId = remoteVoice.data.body.slice('voice-note:'.length);
+      assert.equal(Object.prototype.hasOwnProperty.call(remoteVoice.data, 'voice_storage_key'), false);
+      const remoteStorageKey = (await db.prepare('SELECT voice_storage_key FROM messages WHERE body=?')
+        .get(remoteVoice.data.body)).voice_storage_key;
+      assert.match(remoteStorageKey, /^supabase\//);
+      const remotePlayback = await fetch(base + `/api/channels/${board.id}/voice-notes/${remoteVoiceId}`, {
+        headers: { Authorization: `Bearer ${tokens['tech.elec']}` },
+      });
+      assert.equal(remotePlayback.status, 200);
+      assert.equal(Buffer.from(await remotePlayback.arrayBuffer()).toString('base64'), 'GkXfo4Q=');
+      assert.equal((await api('GET', `/api/channels/${board.id}/voice-notes/${remoteVoiceId}`, null, 'ssr.op1')).status, 403);
+      assert.equal((await api('POST', `/api/channels/${board.id}/voice-notes`, {
+        mime: 'audio/webm', dataUrl: voiceData,
+      }, 'auditor')).status, 403);
+      const remoteMessages = await api('GET', `/api/channels/${board.id}/messages`, null, 'tech.elec');
+      assert(remoteMessages.data.every((message) => !Object.prototype.hasOwnProperty.call(message, 'voice_storage_key')));
+
+      const deleteKey = `supabase/${crypto.randomUUID()}.webm`;
+      await voiceStorage.put(deleteKey, Buffer.from('fake voice object'));
+      assert.equal((await voiceStorage.get(deleteKey)).toString(), 'fake voice object');
+      await voiceStorage.remove(deleteKey);
+      await assert.rejects(() => voiceStorage.get(deleteKey), { status: 404 });
+
+      process.env.ECMS_TEST_VOICE_HEALTH_FAIL = '1';
+      voiceStorage.resetHealthCache();
+      const failedHealth = await api('GET', '/api/chat/attachments/capability', null, 'tech.head');
+      assert.equal(failedHealth.data.voiceNotesEnabled, false);
+      assert.equal(failedHealth.data.voiceNotesReason, 'storage_unavailable');
+      const failedClientId = crypto.randomUUID();
+      const unavailableVoice = await api('POST', `/api/channels/${board.id}/voice-notes`, {
+        mime: 'audio/webm', dataUrl: voiceData, client_id: failedClientId,
       }, 'tech.elec');
       assert.equal(unavailableVoice.status, 503);
       assert.equal(unavailableVoice.data.code, 'voice_notes_unavailable');
+      assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM messages WHERE client_id=?').get(failedClientId)).count, 0);
       assert.equal((await api('POST', `/api/channels/${board.id}/voice-notes`, {
         mime: 'audio/webm', dataUrl: voiceData,
       }, 'ssr.op1')).status, 403, 'unavailable storage does not bypass channel authorization');
+
+      process.env.ECMS_TEST_VOICE_STORAGE = '';
+      delete process.env.ECMS_TEST_VOICE_HEALTH_FAIL;
+      voiceStorage.resetHealthCache();
+      const unconfigured = await api('GET', '/api/chat/attachments/capability', null, 'tech.head');
+      assert.equal(unconfigured.data.voiceNotesEnabled, false);
+      assert.equal(unconfigured.data.voiceNotesReason, 'storage_not_durable');
+      assert.equal(unconfigured.data.voiceNotesDetail, 'storage_not_configured');
       const unavailableForm = new FormData();
       unavailableForm.append('file', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxioAAAAASUVORK5CYII=', 'base64')], {
         type: 'image/png',
@@ -845,11 +900,15 @@ const ok = (name) => console.log('  PASS', name);
       const unavailableAttachment = await unavailableAttachmentResponse.json();
       assert.equal(unavailableAttachmentResponse.status, 503);
       assert.equal(unavailableAttachment.code, 'storage_not_durable');
+      assert.equal(unavailableAttachment.error, 'Chat attachments are not available yet.');
     } finally {
-      if (originalVercel === undefined) delete process.env.VERCEL;
-      else process.env.VERCEL = originalVercel;
+      for (const [key, value] of Object.entries(originalMediaEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      voiceStorage.resetHealthCache();
     }
-    ok('Vercel media capability fails closed with explicit storage reasons and preserves authorization');
+    ok('voice storage remains private through fake Supabase CRUD, health failures, Vercel config checks and preserved authorization');
     const chatBody = 'Offline queue replay smoke check';
     const chatKey = 'offline-chat-replay-smoke-001';
     const firstMessage = await api('POST', '/api/channels/' + board.id + '/messages', { kind: 'discussion', body: chatBody }, 'tech.elec', { 'Idempotency-Key': chatKey });

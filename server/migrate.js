@@ -296,6 +296,12 @@ const migrations = [
         .run(JSON.stringify({ fleet_gps: true }), 'VEH');
     },
   },
+  {
+    name: '013-voice-note-storage-key',
+    up(db) {
+      addColumn(db, 'messages', 'voice_storage_key', 'TEXT');
+    },
+  },
 ];
 
 function run(db, file) {
