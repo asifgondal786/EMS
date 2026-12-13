@@ -2,6 +2,8 @@
 
 EMS Phase E implements end-to-end store inventory control and fleet/GPS operations:
 
+**Status:** Application features and loopback fake-backed Traccar tests are implemented. The in-app vehicle position/geofence/trail view is SVG-based with OpenStreetMap links, not a Leaflet map. Live Traccar configuration and scheduled synchronization require operator credentials and a persistent worker host; no live service has been verified.
+
 1. **Supply & Store (`#/supply`):**
    - **Item Master & Reorder Alerts:** Store items with codes, units, rack locations, minimum stock levels, and automatic low-stock alerts (`current_qty <= min_qty`).
    - **Indent → Approval → Issue:** Any department raises store indents; Supply supervisors approve or reject; Supply staff issue stock atomically (blocking issues if stock is insufficient) and write to the immutable `supply_ledger`.

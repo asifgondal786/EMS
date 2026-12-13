@@ -169,12 +169,13 @@ For persistent camera-health and Traccar worker setup, see the [VPS worker runbo
 Vercel is a public showcase only and must use a separate staging Supabase project with demo data, never the production database.
 - Do not rely on the hourly rules or six-hour expiry timers in serverless functions; they are not a durable scheduler.
 - Socket.IO is initialized only by the standalone server, not by the Vercel Express export.
-- Task proof and voice-note files use local disk and are not durable across serverless instances.
+- Task-proof files still use local disk and are not durable across serverless instances. Voice notes use the private `ecms-chat-voice` Supabase Storage bucket when `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and the voice-note migration are configured; otherwise they remain unavailable on Vercel.
+- Chat image/PDF attachments remain unavailable until a durable attachment backend and the internal scanner service are ready.
 - Login rate limiting uses in-memory per-process storage, not a shared store across function instances.
 
 ## Vercel
 
-The root `index.js` exports the Express app for Vercel. Use a separate staging Supabase project with demo data for this showcase; never point it at production. Import this repository with the project root set to the repository root; Vercel serves files under `public/` and sends dynamic requests to Express. Configure server-only `JWT_SECRET` (unique, at least 32 characters), `DB_BACKEND=postgres`, and either `DATABASE_URL` or the `SUPABASE_URI_HOST`, `SUPABASE_URI_PORT`, `SUPABASE_URI_DATABASE`, `SUPABASE_URI_USER`, and `SUPABASE_DATABASE_PW` fields. The bundled Supabase CA certificate is used for TLS verification. Do not set `DB_BACKEND=sqlite` on Vercel.
+The root `index.js` exports the Express app for Vercel. Use a separate staging Supabase project with demo data for this showcase; never point it at production. Import this repository with the project root set to the repository root; Vercel serves files under `public/` and sends dynamic requests to Express. Configure server-only `JWT_SECRET` (unique, at least 32 characters), `DB_BACKEND=postgres`, and either `DATABASE_URL` or the `SUPABASE_URI_HOST`, `SUPABASE_URI_PORT`, `SUPABASE_URI_DATABASE`, `SUPABASE_URI_USER`, and `SUPABASE_DATABASE_PW` fields. The bundled Supabase CA certificate is used for TLS verification. Private Clerical PDFs and durable voice notes also require server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; voice notes additionally require `20261213160000_voice_note_storage.sql` to be applied first. Do not set `DB_BACKEND=sqlite` on Vercel.
 
 ## What is implemented
 
@@ -206,9 +207,20 @@ The root `index.js` exports the Express app for Vercel. Use a separate staging S
 | Security: shift handover (acknowledged), incidents (auto-task), panic broadcast, vehicle/material gate log, keys & equipment register | Done |
 | Urdu / English toggle, RTL layout, installable PWA | Standalone manifest, original 192/512 and maskable icons, Apple touch icon, favicon, optional browser install prompt, cached offline app shell (prompt availability is browser-dependent) |
 
-## What is NOT implemented yet (see the roadmap PDF and PROMPT.md)
+## Pending / Blocked
 
-Biometric attendance hardware integration; Word-like / Excel-like editors (OnlyOffice / Univer integration), WhatsApp / SMS notifications, multi-tenant SaaS, automated UI tests. Secure file/photo uploads for custom fields are not enabled. Phase F1 intentionally uses browser-generated PDFs rather than rich document editing; Vercel deployments need server-only `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before enabling private PDF storage. SSR camera polling and scheduled Traccar sync are optional separate workers and do not run on Vercel; Asterisk/FreePBX live status needs server-side AMI environment configuration and a reachable PBX. Traccar settings use server-only `TRACCAR_URL` and optional `TRACCAR_TOKEN`; set `TRACCAR_SYNC_WORKER_ENABLED=1` only in the separate worker environment to enable polling (default off).
+The current roadmap and deployment status are summarized in [docs/PROMPT.md](./docs/PROMPT.md); configuration names are listed in [docs/environment-variables.md](./docs/environment-variables.md).
+
+**VPS-dependent / blocked:**
+- Chat image/PDF attachments: the application code is fail-closed; durable storage and a reachable internal malware scanner are required before enabling publication.
+- ClamAV-compatible asynchronous scan worker and quarantine lifecycle.
+- Persistent SSR camera-health and Traccar workers. Their code and local fake-backed tests are complete; the processes must run on a persistent host, not Vercel.
+
+**Planned without a VPS:** custom-field file/photo storage and download; see the ROADMAP-1 work sequence. Uploaded custom-field files are not scanned today and must be treated as internal-use-only until a scanner decision is made.
+
+**Awaiting design/product decisions (ROADMAP-1 Phases 3–8):** offline PIN vault and device enrollment; OnlyOffice/Collabora and spreadsheet editor choice; real biometric device/vendor protocol; WhatsApp/SMS provider, consent and notification events; employee scoring policy and AI provider/data policy; and multi-tenant isolation, organization roles and white-label approach.
+
+**Other known future work:** actual biometric hardware integration, richer document editing, WhatsApp/SMS delivery, performance scoring and AI summaries, and multi-tenant SaaS. PostgreSQL support is already implemented; the old SQLite-to-PostgreSQL roadmap wording is historical.
 
 ## Structure
 

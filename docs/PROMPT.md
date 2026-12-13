@@ -40,14 +40,27 @@ per-route permission tests; backups script for `data/ecms.db`; `.env` support; D
 voice notes in chat (MediaRecorder); supervisor "update on behalf of worker".
 **Phase C - Workforce & Security:** attendance (QR/GPS/supervisor entry), shifts, leave with approval chain, roster by post; Security module:
 visitor entry/exit with host approval and gate pass; ordered patrol checkpoints with QR scan sequence and missed-checkpoint alerts; shift handover (must be acknowledged), incident -> auto task, panic broadcast.
-**Phase D - Technical + SSR:** ticket SLA timers and escalation; requester live status and rating; preventive-maintenance schedules (auto-create tasks);
-SSR: camera health check (ping/HTTP status of stream URL every N minutes, auto-mark Offline, raise fault), HLS playback with hls.js, PTZ/preset links, snapshot history;
-telephone exchange: extension directory search, call-log import (CSV from PBX / CDR), optional integration with Asterisk/FreePBX AMI or CDR database for live call status, call statistics per extension/day.
-**Phase E - Supply & Vehicular:** item master, indent -> approval -> issue, GRN, stock ledger with running balance, reorder alerts, stock-take;
-vehicles: Traccar integration (device positions -> live Leaflet/OpenStreetMap map, trail replay, geofence alerts), trips, fuel, maintenance by km, document expiry alerts.
-**Phase F - Clerical & Accounts:** F1 provides a template library with placeholders, versioned draft -> review -> approve -> issue documents with locked PDFs, and a diary/dispatch register. F2 provides the Accounts chart, balanced double-entry documents, monthly periods, maker-checker approval, immutable posting and reversals, trial balance, and monthly salary payroll with roster-based absences and manual adjustments. Remaining work: OnlyOffice/Collabora editing and richer document/spreadsheet integration.
+**Phase D - Technical + SSR (core workflows implemented):** ticket SLA timers and escalation; requester live status and rating; preventive-maintenance schedules (auto-create tasks);
+SSR: Camera Wall snapshots/MJPEG and browser-native HLS, manual health checks and optional scheduled checks, offline fault tasks, extension directory, CDR import and AMI status. HLS.js-based cross-browser playback, PTZ/preset links, and historical snapshot browsing are not implemented.
+Scheduled SSR health checks still need a persistent worker host; AMI live status needs operator configuration and a reachable PBX. See [Phase D guide](./phase-d-tech-ssr.md) and [worker runbook](./vps-workers-runbook.md).
+**Phase E - Supply & Vehicular (code complete):** item master, indent -> approval -> issue, GRN, stock ledger with running balance, reorder alerts, stock-take;
+vehicles: Traccar integration (device positions -> in-app SVG position/geofence/trail view with OpenStreetMap links, trail replay, geofence alerts), trips, fuel, maintenance by km, document expiry alerts. The current view does not use Leaflet.
+The Traccar integration and worker are implemented and tested with a fake loopback service; real configuration and persistent hosting remain operator tasks. See [Phase E guide](./phase-e-supply-vehicular.md).
+**Phase F - Clerical & Accounts (core complete):** F1 provides a template library with placeholders, versioned draft -> review -> approve -> issue documents with locked PDFs, and a diary/dispatch register. F2 provides the Accounts chart, balanced double-entry documents, monthly periods, maker-checker approval, immutable posting and reversals, trial balance, and monthly salary payroll with roster-based absences and manual adjustments. Remaining work: OnlyOffice/Collabora editing and richer document/spreadsheet integration.
 **Phase G - Intelligence & scale:** performance score from task data (timeliness, rework) visible to the employee; AI daily summary (LLM API) in Urdu/English;
-WhatsApp Business / SMS notices; migrate SQLite -> PostgreSQL (keep SQL portable, add migrations with a tool such as node-pg-migrate/knex); multi-tenant organizations; feature flags per organization; white-label.
+WhatsApp Business / SMS notices; multi-tenant organizations; feature flags per organization; white-label. SQLite and PostgreSQL backends and migration tests already exist; the old SQLite-to-PostgreSQL migration item is complete and should not be treated as unimplemented.
+
+## Current roadmap status (2026-12-13)
+
+- Phases A–C: implemented.
+- Phase D: application code and local tests complete; persistent worker hosting and live AMI configuration remain operator tasks.
+- Phase E: application code and local tests complete; live Traccar configuration and persistent worker hosting remain operator tasks.
+- Phase F: core Clerical and Accounts workflows complete; richer document/spreadsheet editor integration remains.
+- Phase G: scoring, AI summaries, external notifications, multi-tenant organizations and white-label remain planned.
+- Chat voice-note storage, department module flags/lifecycle, and Urdu custom-field labels are merged. Chat image/PDF publication and its asynchronous scanner remain blocked on durable storage and a VPS scanner.
+- Custom-field file/photo uploads, offline PIN implementation, biometric adapter, and the Phase G design decisions are tracked separately in the Pending / Blocked roadmap.
+
+For operator configuration, production rollout status, and environment-variable names, see [README.md](../README.md), [environment variables](./environment-variables.md), and the [VPS worker runbook](./vps-workers-runbook.md).
 
 ## 6. Non-functional requirements
 Security: bcrypt, JWT in header, server-side authorization on every route, audit log for mutations, no secrets in repo, `JWT_SECRET` required in production.

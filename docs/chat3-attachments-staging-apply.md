@@ -4,7 +4,7 @@
 
 - **STAGING:** Asif reports the migration was applied on 2026-12-10. This status was not independently checked against the remote database.
 - **PRODUCTION:** Migration is still pending.
-- This agent did not connect to either remote database.
+- This agent did not connect to either remote database. The application remains fail-closed for chat attachments until durable storage and an internal scanner are available; the migration alone does not enable safe file publication.
 
 ## Migration
 
