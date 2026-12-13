@@ -49,6 +49,7 @@ app.use((req, res, next) => {
 app.use('/api', require('./routes/chat-attachments'));
 app.use('/api/tasks/:id/proof', express.json({ limit: '3mb' }), require('./routes/task-proof'));
 app.use('/api/channels/:id/voice-notes', express.json({ limit: '3mb' }), require('./routes/voice-notes'));
+app.use('/api/field-files', express.json({ limit: '4.2mb' }));
 app.use('/api/clerical/documents/:id/pdf', express.json({ limit: '4.2mb' }));
 app.use(express.json({ limit: '256kb' }));
 app.use('/api/auth/login', rateLimit({

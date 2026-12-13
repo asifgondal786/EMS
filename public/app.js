@@ -123,6 +123,17 @@ Object.assign(I18N.en, {
   removeAttachment: 'Remove attachment',
   attachmentView: 'View image',
   attachmentScanFailed: 'Upload was rejected or quarantined. Remove it before continuing.',
+  fieldFileChoose: 'Choose file',
+  fieldFileView: 'View file',
+  fieldFileRemove: 'Remove file',
+  fieldFileStored: 'Stored file',
+  fieldFileUploadFailed: 'Could not upload this file.',
+  fieldFileDownloadFailed: 'Could not open this file.',
+  fieldFileUploading: 'Uploading file…',
+  fieldFileSizeError: 'Files must be smaller than 3 MB.',
+  fieldFileNotScanned: 'Files are not scanned for malware. Upload only files you trust.',
+  fieldFileStorageNotDurable: 'Private file storage is not available on this deployment.',
+  fieldFileStorageUnavailable: 'Private file storage is currently unavailable.',
 });
 Object.assign(I18N.ur, {
   templatePickerTitle: 'آپ کون سا کام سنبھالتے ہیں؟',
@@ -227,6 +238,17 @@ Object.assign(I18N.ur, {
   removeAttachment: 'منسلکہ ہٹائیں',
   attachmentView: 'تصویر دیکھیں',
   attachmentScanFailed: 'اپ لوڈ مسترد یا قرنطینہ ہوا۔ جاری رکھنے سے پہلے اسے ہٹائیں۔',
+  fieldFileChoose: 'فائل منتخب کریں',
+  fieldFileView: 'فائل دیکھیں',
+  fieldFileRemove: 'فائل ہٹائیں',
+  fieldFileStored: 'محفوظ فائل',
+  fieldFileUploadFailed: 'یہ فائل اپ لوڈ نہیں ہو سکی۔',
+  fieldFileDownloadFailed: 'یہ فائل نہیں کھل سکی۔',
+  fieldFileUploading: 'فائل اپ لوڈ ہو رہی ہے…',
+  fieldFileSizeError: 'فائل 3 ایم بی سے چھوٹی ہونی چاہیے۔',
+  fieldFileNotScanned: 'فائلوں کا میل ویئر اسکین نہیں ہوتا۔ صرف قابلِ اعتماد فائلیں اپ لوڈ کریں۔',
+  fieldFileStorageNotDurable: 'اس تعیناتی میں نجی فائل اسٹوریج دستیاب نہیں۔',
+  fieldFileStorageUnavailable: 'نجی فائل اسٹوریج فی الحال دستیاب نہیں۔',
 });
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 const fieldLabel = (field) => state.lang === 'ur' && field?.label_ur ? field.label_ur : (field?.label || '');
@@ -603,7 +625,13 @@ function fieldInput(f, value) {
     case 'url': input = `<input id="${esc(id)}" type="url" name="${esc(name)}" value="${esc(v)}"${ph || ' placeholder="https://..."'}>`; break;
     case 'calculated': input = `<input id="${esc(id)}" type="text" name="${esc(name)}" value="${esc(v)}" readonly>`; break;
     case 'section': return `<div class="full"><h3>${esc(displayLabel)}</h3></div>`;
-    case 'file': case 'photo': input = `<input id="${esc(id)}" type="text" value="${esc(v)}" data-always-disabled="1" disabled placeholder="Secure upload is not available yet">`; break;
+    case 'file': case 'photo': input = `<input type="hidden" name="${esc(name)}" value="${esc(v)}">
+      <div class="row"><input id="${esc(id)}" type="file" data-field-file-picker="${esc(f.key)}" data-always-disabled="1" disabled
+        accept="${f.type === 'photo' ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,application/pdf'}">
+        <button class="btn sec sm" type="button" data-custom-file-open="${esc(v)}" ${v ? '' : 'hidden'}>${t('fieldFileView')}</button>
+        <button class="btn sec sm" type="button" data-custom-file-remove="${esc(name)}">${t('fieldFileRemove')}</button></div>
+      <div class="small muted" data-field-file-status>${v ? t('fieldFileStored') : ''}</div>
+      <div class="small muted">${t('fieldFileNotScanned')}</div>`; break;
     default: input = `<input id="${esc(id)}" type="text" name="${esc(name)}" value="${esc(v)}"${ph}>`;
   }
   return `<div class="${f.type === 'textarea' ? 'full' : ''}" data-custom-field="${esc(f.key)}" ${condition}><label for="${esc(id)}">${esc(displayLabel)}${req}</label>${input}${hint}</div>`;
@@ -619,6 +647,70 @@ function readFields(root, defs) {
     else out[f.key] = el.value;
   }
   return out;
+}
+async function setupFieldFileControls(form, defs, context) {
+  const fields = defs.filter((field) => ['file', 'photo'].includes(field.type));
+  if (!fields.length) return;
+  const statusText = (reason) => reason === 'storage_not_durable'
+    ? t('fieldFileStorageNotDurable') : t('fieldFileStorageUnavailable');
+  let capability;
+  try { capability = await api('GET', '/field-files/capability'); }
+  catch (error) {
+    console.warn('Could not check private custom field file capability.', error.message);
+    capability = { available: false, reason: 'storage_unavailable' };
+  }
+  for (const field of fields) {
+    const picker = $(`[data-field-file-picker="${CSS.escape(field.key)}"]`, form);
+    if (!picker) continue;
+    const wrapper = picker.closest('[data-custom-field]');
+    const hidden = $(`[name="cf_${CSS.escape(field.key)}"]`, wrapper);
+    const status = $('[data-field-file-status]', wrapper);
+    const open = $('[data-custom-file-open]', wrapper);
+    const remove = $('[data-custom-file-remove]', wrapper);
+    if (!capability.available) {
+      picker.disabled = true;
+      if (status) status.textContent = statusText(capability.reason);
+    } else {
+      delete picker.dataset.alwaysDisabled;
+      picker.disabled = Boolean(wrapper.hidden);
+      if (status) status.textContent = t('fieldFileNotScanned');
+    }
+    picker.addEventListener('change', guard(async () => {
+      const file = picker.files && picker.files[0];
+      if (!file) return;
+      if (file.size >= 3 * 1024 * 1024) throw new Error(t('fieldFileSizeError'));
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error(t('fieldFileUploadFailed')));
+        reader.readAsDataURL(file);
+      });
+      picker.disabled = true;
+      if (status) status.textContent = t('fieldFileUploading');
+      try {
+        const result = await api('POST', '/field-files', {
+          data_url: dataUrl,
+          name: file.name,
+          scope: context.scope,
+          department_id: context.departmentId,
+          field_id: field.id,
+          record_type_id: context.recordTypeId || null,
+          entity_id: context.entityId || null,
+        });
+        hidden.value = result.file_id;
+        if (open) { open.dataset.customFileOpen = result.file_id; open.hidden = false; }
+        if (status) status.textContent = `${result.name} · ${t('fieldFileNotScanned')}`;
+      } finally {
+        picker.value = '';
+        picker.disabled = !capability.available || Boolean(wrapper.hidden);
+      }
+    }));
+    remove?.addEventListener('click', () => {
+      hidden.value = '';
+      if (open) { open.dataset.customFileOpen = ''; open.hidden = true; }
+      if (status) status.textContent = capability.available ? t('fieldFileNotScanned') : statusText(capability.reason);
+    });
+  }
 }
 function syncConditionalFields(form, defs) {
   const values = readFields(form, defs);
@@ -637,6 +729,9 @@ function syncConditionalFields(form, defs) {
 }
 const showValue = (f, v) => {
   if (v === undefined || v === null || v === '') return '';
+  if (f.type === 'file' || f.type === 'photo') {
+    return `<button class="btn sec sm" type="button" data-custom-file-open="${esc(v)}">${t('fieldFileView')}</button>`;
+  }
   if (f.type === 'checkbox') return v ? 'Yes' : 'No';
   if (f.type === 'datetime') return dt(v);
   if (f.type === 'url') return `<a href="${esc(v)}" target="_blank" rel="noopener">link</a>`;
@@ -647,6 +742,30 @@ const showValue = (f, v) => {
   }
   return esc(v);
 };
+document.addEventListener('click', guard(async (event) => {
+  const button = event.target.closest('[data-custom-file-open]');
+  const fileId = button && button.dataset.customFileOpen;
+  if (!fileId) return;
+  event.preventDefault();
+  const response = await fetch(`/api/field-files/${encodeURIComponent(fileId)}`, {
+    headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+  });
+  if (!response.ok) throw new Error(t('fieldFileDownloadFailed'));
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  if (blob.type.startsWith('image/')) {
+    modal(t('fieldFileView'), `<img src="${objectUrl}" alt="${esc(t('fieldFileView'))}" style="max-width:100%;max-height:70vh;border-radius:10px">`,
+      (content) => $('img', content).addEventListener('load', () => URL.revokeObjectURL(objectUrl), { once: true }));
+    return;
+  }
+  const encodedName = response.headers.get('Content-Disposition')?.match(/filename\\*=UTF-8''([^;]+)/i)?.[1];
+  const filename = encodedName ? decodeURIComponent(encodedName) : 'field-file';
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+}));
 
 // ---------------------------------------------------------------- auth + boot
 function updatePendingLogoutStatus(message) {
@@ -1886,7 +2005,9 @@ function newTaskModal(reload, selfOnly) {
     ${cfg.taskFields.length ? `<div class="full"><h3>${esc(dept().name)} fields</h3></div>` : ''}
     ${cfg.taskFields.map((f) => fieldInput(f)).join('')}
     </div><div class="row end" style="margin-top:14px"><button class="btn" type="submit">Create task</button></div></form>`, (body, close) => {
-    $('#ntf', body).onsubmit = guard(async (e) => {
+    const form = $('#ntf', body);
+    setupFieldFileControls(form, cfg.taskFields, { scope: 'task', departmentId: state.deptId });
+    form.onsubmit = guard(async (e) => {
       e.preventDefault(); const fd = new FormData(e.target);
       await api('POST', '/tasks', { department_id: state.deptId, title: fd.get('title'), description: fd.get('description'), assignee_id: Number(fd.get('assignee_id')),
         trade_id: fd.get('trade_id') ? Number(fd.get('trade_id')) : null, priority: fd.get('priority'), due_at: toIso(fd.get('due_at')), est_minutes: fd.get('est_minutes') ? Number(fd.get('est_minutes')) : null,
@@ -2574,6 +2695,9 @@ function renderRegister(root, rt, opts = {}) {
       const syncFields = () => syncConditionalFields(form, rt.fields);
       form.addEventListener('input', syncFields); form.addEventListener('change', syncFields);
       syncFields();
+      setupFieldFileControls(form, rt.fields, {
+        scope: 'record', departmentId: rt.department_id, recordTypeId: rt.id, entityId: rec && rec.id,
+      });
       form.onsubmit = guard(async (e) => {
         e.preventDefault(); const data = readFields(e.target, rt.fields);
         if (rec) await api('PUT', `/records/${rec.id}`, { data }); else await api('POST', '/records', { record_type_id: rt.id, data });
@@ -4214,7 +4338,9 @@ views.admin = async (root, panel) => {
         if (!employee) return;
         const response = await api('GET', `/users/${employee.id}/custom`);
         modal(`Employee fields - ${esc(employee.full_name)}`, `<form id="employeeCustom"><div class="form-grid">${employeeFields.map((field) => fieldInput(field, response.data.data[field.key])).join('')}</div><div class="row end" style="margin-top:14px"><button class="btn">Save</button></div></form>`, (body, close) => {
-          $('#employeeCustom', body).onsubmit = guard(async (submitEvent) => { submitEvent.preventDefault(); await api('PUT', `/users/${employee.id}/custom`, { data: readFields(submitEvent.currentTarget, employeeFields) }); close(); toast('Employee fields saved'); });
+          const form = $('#employeeCustom', body);
+          setupFieldFileControls(form, employeeFields, { scope: 'employee', departmentId: employee.department_id, entityId: employee.id });
+          form.onsubmit = guard(async (submitEvent) => { submitEvent.preventDefault(); await api('PUT', `/users/${employee.id}/custom`, { data: readFields(submitEvent.currentTarget, employeeFields) }); close(); toast('Employee fields saved'); });
         });
         return;
       }

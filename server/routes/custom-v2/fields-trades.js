@@ -1,4 +1,5 @@
 const { asyncRouter, db, now, audit, dialect, auth, canAccessDept, canManageDept, canConfigureDept, loadDefs, validate, slugKey, fieldCanView, fieldCanEdit, validateFormulaDefinitions, optionList, conditionsMatch, writeSchemaSnapshot, restoreSnapshot, emitDept, createTask, PRESETS, FIELD_TYPES, ROLES, httpErr, objectValue, arrayValue, normalizeOptions, normalizeRoles, normalizeField, exportField, normalizeConfiguration, fieldParams, insertFieldDefinition, rawData, visibleData, searchText, recordTitle, recordStatus, canConfigure, getField, getRecordType, assertFieldWritable, assertUniqueValues, assertLookups, syncRecordLinks, convertValue, valuesForField, typeChangePreview, writeConvertedValues, parseRecordPayload, updateFts, recordChanges, parseJsonObject, registerPermissions, canWriteRegister, publicRecord, searchTokens, recordOrder, writeRecordV2, RULE_TRIGGERS, RULE_OPERATORS, validateRuleCondition, normalizeRule, ruleActor, ruleTitle, runRule, runRecordRules, runDateRule, runDueRules } = require('./shared');
+const { attachFieldFiles } = require('../../custom-field-file-records');
 const r = asyncRouter();
 
 r.get('/fields', auth, async (req, res) => {
@@ -159,8 +160,14 @@ r.put('/users/:id/custom', auth, async (req, res) => {
   if (!result.ok) return res.status(400).json({ error: result.errors.join('; ') });
   await assertLookups(defs, result.data, target.department_id);
   await assertUniqueValues(defs, result.data, target.department_id, null, target.id);
-  await db.prepare('UPDATE users SET custom=? WHERE id=?').run(JSON.stringify(result.data), target.id);
-  await audit(req.user.id, 'update', 'employee_custom', target.id, { changed: recordChanges(previous, result.data) });
+  await db.transaction(async () => {
+    await db.prepare('UPDATE users SET custom=? WHERE id=?').run(JSON.stringify(result.data), target.id);
+    await attachFieldFiles({
+      scope: 'employee', departmentId: target.department_id, entityId: target.id,
+      data: result.data, definitions: defs, userId: req.user.id,
+    });
+    await audit(req.user.id, 'update', 'employee_custom', target.id, { changed: recordChanges(previous, result.data) });
+  })();
   res.json({ data: visibleData(req.user, defs, result.data) });
 });
 

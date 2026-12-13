@@ -4,6 +4,7 @@ const { db, now, audit } = require('../db');
 const { idempotent } = require('../idempotency');
 const { auth, isManager, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { loadDefs, validate, fieldCanView, fieldCanEdit } = require('../custom');
+const { attachFieldFiles } = require('../custom-field-file-records');
 const { emitDept, emitTaskUpdate, isOnline } = require('../realtime');
 const { todayLocal, dayRange } = require('../time');
 
@@ -83,14 +84,22 @@ async function createTask(user, b, extra = {}) {
   if (!v.ok) throw httpErr(400, v.errors.join('; '));
   const priority = PRIORITIES.includes(b.priority) ? b.priority : 'normal';
   const t = now();
-  const info = await db.prepare(`INSERT INTO tasks (title,description,department_id,assigner_id,assignee_id,trade_id,priority,due_at,est_minutes,custom,source_message_id,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(title, description || null, deptId, user.id, assignee, b.trade_id || null, priority, b.due_at || null, b.est_minutes || null,
-      JSON.stringify(v.data), extra.source_message_id || null, t, t);
-  await addEvent(info.lastInsertRowid, user.id, 'created', null, 'not_started', 0, null);
-  await audit(user.id, 'create', 'task', info.lastInsertRowid, { assignee });
+  let taskId;
+  await db.transaction(async () => {
+    const info = await db.prepare(`INSERT INTO tasks (title,description,department_id,assigner_id,assignee_id,trade_id,priority,due_at,est_minutes,custom,source_message_id,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(title, description || null, deptId, user.id, assignee, b.trade_id || null, priority, b.due_at || null, b.est_minutes || null,
+        JSON.stringify(v.data), extra.source_message_id || null, t, t);
+    taskId = info.lastInsertRowid;
+    await attachFieldFiles({
+      scope: 'task', departmentId: deptId, entityId: taskId, data: v.data,
+      definitions: await loadDefs({ deptId, scope: 'task' }), userId: user.id,
+    });
+    await addEvent(taskId, user.id, 'created', null, 'not_started', 0, null);
+    await audit(user.id, 'create', 'task', taskId, { assignee });
+  })();
   emitDept(deptId, 'notify', { user_id: assignee, text: `New task: ${title}` });
-  return await push(deptId, info.lastInsertRowid, user);
+  return await push(deptId, taskId, user);
 }
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
 
@@ -202,11 +211,17 @@ r.put('/tasks/:id', auth, async (req, res) => {
     const target = await db.prepare('SELECT role FROM users WHERE id=?').get(assignee);
     if (target && target.role === 'auditor') return res.status(400).json({ error: 'Auditors cannot be assigned tasks' });
   }
-  await db.prepare('UPDATE tasks SET title=?, description=?, assignee_id=?, trade_id=?, priority=?, due_at=?, est_minutes=?, custom=?, updated_at=? WHERE id=?')
-    .run(title, description || null, assignee, b.trade_id ?? t.trade_id,
-      PRIORITIES.includes(b.priority) ? b.priority : t.priority, b.due_at ?? t.due_at, b.est_minutes ?? t.est_minutes, JSON.stringify(v.data), now(), t.id);
-  if (assignee !== t.assignee_id) await addEvent(t.id, req.user.id, 'reassigned', t.status, t.status, t.progress, `Reassigned to user ${assignee}`);
-  await audit(req.user.id, 'update', 'task', t.id);
+  await db.transaction(async () => {
+    await db.prepare('UPDATE tasks SET title=?, description=?, assignee_id=?, trade_id=?, priority=?, due_at=?, est_minutes=?, custom=?, updated_at=? WHERE id=?')
+      .run(title, description || null, assignee, b.trade_id ?? t.trade_id,
+        PRIORITIES.includes(b.priority) ? b.priority : t.priority, b.due_at ?? t.due_at, b.est_minutes ?? t.est_minutes, JSON.stringify(v.data), now(), t.id);
+    await attachFieldFiles({
+      scope: 'task', departmentId: t.department_id, entityId: t.id, data: v.data,
+      definitions: await loadDefs({ deptId: t.department_id, scope: 'task' }), userId: req.user.id,
+    });
+    if (assignee !== t.assignee_id) await addEvent(t.id, req.user.id, 'reassigned', t.status, t.status, t.progress, `Reassigned to user ${assignee}`);
+    await audit(req.user.id, 'update', 'task', t.id);
+  })();
   res.json(await push(t.department_id, t.id, req.user));
 });
 

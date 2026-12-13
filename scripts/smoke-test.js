@@ -14,7 +14,9 @@ for (const key of Object.keys(process.env)) {
 process.env.SSR_CAMERA_HEALTH_WORKER_ENABLED = '';
 process.env.TRACCAR_SYNC_WORKER_ENABLED = '';
 const privateDocumentDir = fs.mkdtempSync(path.join(os.tmpdir(), `ems-private-documents-smoke-${process.pid}-`));
+const privateFieldFileDir = fs.mkdtempSync(path.join(os.tmpdir(), `ems-field-files-smoke-${process.pid}-`));
 process.env.PRIVATE_DOCUMENT_DIR = privateDocumentDir;
+process.env.PRIVATE_FIELD_FILE_DIR = privateFieldFileDir;
 console.log('  Smoke-test safety: SUPABASE_* variables cleared; private documents isolated in a temp directory.');
 const usePostgres = process.env.DB_BACKEND === 'pg';
 if (usePostgres) {
@@ -140,7 +142,8 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(legacy.prepare('SELECT type FROM field_defs WHERE id=1').get().type, 'multiselect');
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM employee_trades WHERE user_id=1 AND trade_id=1').get().n, 1);
     assert.equal(legacy.prepare("SELECT COUNT(*) AS n FROM records_fts WHERE records_fts MATCH 'camera'").get().n, 1);
-    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 13);
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 14);
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM sqlite_master WHERE type=? AND name=?').get('table', 'custom_field_files').n, 1);
     assert.equal(legacy.prepare('SELECT voice_storage_key FROM messages WHERE id=1').get().voice_storage_key, null);
     assert.deepEqual(JSON.parse(legacy.prepare('SELECT modules FROM departments WHERE id=1').get().modules),
       { camera_wall: true, telephone_exchange: true });
@@ -557,10 +560,12 @@ const ok = (name) => console.log('  PASS', name);
     // realtime
     const events = [];
     const messageEvents = [];
+    const recordEvents = [];
     const sock = io(base, { auth: { token: tokens['tech.sup'] }, transports: ['websocket'] });
     await new Promise((res, rej) => { sock.on('connect', res); sock.on('connect_error', rej); });
     sock.on('task:update', (t) => events.push(t));
     sock.on('message:new', (message) => messageEvents.push(message));
+    sock.on('record:change', (event) => recordEvents.push(event));
 
     // custom field on tasks (head adds), then a task uses it
     let r = await api('POST', '/api/fields', { department_id: tech.id, scope: 'task', label: 'Job Card No', type: 'text', required: true }, 'tech.head');
@@ -1099,7 +1104,239 @@ const ok = (name) => console.log('  PASS', name);
     r = await api('POST', '/api/record-types', { department_id: tech.id, name: 'Smoke Tradesman Job Card', icon: '🧰' }, 'tech.head'); assert.equal(r.status, 201); const rtId = r.data.id;
     for (const f of [['Tradesman Name', 'text', true], ['Trade', 'select', false, 'Welder,Painter,Mason'], ['Hours', 'number']])
       assert.equal((await api('POST', '/api/fields', { department_id: tech.id, scope: 'record', record_type_id: rtId, label: f[0], type: f[1], required: !!f[2], options: f[3] }, 'tech.head')).status, 201);
+    const photoField = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'record', record_type_id: rtId, key: 'photo_attachment',
+      label: 'Photo attachment', type: 'photo',
+    }, 'tech.head');
+    const fileField = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'record', record_type_id: rtId, key: 'supporting_file',
+      label: 'Supporting file', type: 'file',
+    }, 'tech.head');
+    const taskPhotoField = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'task', key: 'task_photo', label: 'Task photo', type: 'photo',
+    }, 'tech.head');
+    const employeeFileField = await api('POST', '/api/fields', {
+      department_id: tech.id, scope: 'employee', key: 'employee_document', label: 'Employee document', type: 'file',
+    }, 'tech.head');
+    assert.equal(photoField.status, 201);
+    assert.equal(fileField.status, 201);
+    assert.equal(taskPhotoField.status, 201);
+    assert.equal(employeeFileField.status, 201);
     r = await api('POST', '/api/records', { record_type_id: rtId, data: { tradesman_name: 'Ali', trade: 'Welder', hours: '6.5' } }, 'tech.sup'); assert.equal(r.status, 201); assert.equal(r.data.data.hours, 6.5); ok('department-defined record type + fields + record');
+    const photoDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l3sAAAAASUVORK5CYII=';
+    const fileCapability = await api('GET', '/api/field-files/capability', null, 'tech.sup');
+    assert.deepEqual(fileCapability.data, { available: true, reason: null });
+    const localUpload = await api('POST', '/api/field-files', {
+      data_url: photoDataUrl, name: '../gate-photo.png', scope: 'record', department_id: tech.id,
+      record_type_id: rtId, field_id: photoField.data.id,
+    }, 'tech.sup');
+    assert.equal(localUpload.status, 201, localUpload.data.error);
+    assert.equal(localUpload.data.scanned, false);
+    assert.equal(Object.hasOwn(localUpload.data, 'storage_key'), false);
+    const localFile = await db.prepare('SELECT * FROM custom_field_files WHERE id=?').get(localUpload.data.file_id);
+    assert(localFile.storage_key.startsWith('local/'));
+    assert.equal(localFile.original_name, '_gate-photo.png');
+    assert.equal((await api('GET', `/api/field-files/${localUpload.data.file_id}`, null, 'tech.sup')).status, 404);
+    const fileRecordEventPromise = new Promise((resolve) => {
+      const listener = (event) => {
+        if (event.record_type_id !== rtId) return;
+        sock.off('record:change', listener);
+        resolve(event);
+      };
+      sock.on('record:change', listener);
+    });
+    const savedFileRecord = await api('POST', '/api/records', {
+      record_type_id: rtId, data: { tradesman_name: 'File owner', photo_attachment: localUpload.data.file_id },
+    }, 'tech.sup');
+    const fileRecordEvent = await fileRecordEventPromise;
+    assert.equal(savedFileRecord.status, 201, savedFileRecord.data.error);
+    assert.equal(savedFileRecord.data.data.photo_attachment, localUpload.data.file_id);
+    assert.equal(JSON.stringify(savedFileRecord.data).includes(localFile.storage_key), false);
+    const listWithFile = await api('GET', `/api/records?record_type=${rtId}`, null, 'tech.sup');
+    assert.equal(JSON.stringify(listWithFile.data).includes(localFile.storage_key), false);
+    const detailWithFile = await api('GET', `/api/records/${savedFileRecord.data.id}`, null, 'tech.sup');
+    assert.equal(JSON.stringify(detailWithFile.data).includes(localFile.storage_key), false);
+    const searchWithFile = await api('GET', `/api/records?record_type=${rtId}&q=File%20owner`, null, 'tech.sup');
+    assert.equal(JSON.stringify(searchWithFile.data).includes(localFile.storage_key), false);
+    const exportWithFile = await fetch(`${base}/api/records/export?record_type=${rtId}`, {
+      headers: { Authorization: `Bearer ${tokens['tech.sup']}` },
+    });
+    assert.equal(exportWithFile.status, 200);
+    assert.equal((await exportWithFile.text()).includes(localFile.storage_key), false);
+    const fileDownload = await fetch(`${base}/api/field-files/${localUpload.data.file_id}`, {
+      headers: { Authorization: `Bearer ${tokens['tech.sup']}` },
+    });
+    assert.equal(fileDownload.status, 200);
+    assert.equal(fileDownload.headers.get('content-type'), 'image/png');
+    assert.equal(fileDownload.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(fileDownload.headers.get('content-disposition'), /^inline;/);
+    assert.equal((await api('GET', `/api/field-files/${localUpload.data.file_id}`, null, 'ssr.op1')).status, 403);
+    assert.equal((await api('POST', '/api/field-files', {
+      data_url: photoDataUrl, name: 'auditor.png', scope: 'record', department_id: tech.id,
+      record_type_id: rtId, field_id: photoField.data.id,
+    }, 'auditor')).status, 403);
+    assert.equal(fileRecordEvent.id, savedFileRecord.data.id);
+    assert.equal(JSON.stringify(recordEvents).includes(localFile.storage_key), false);
+
+    const invalidSignature = await api('POST', '/api/field-files', {
+      data_url: 'data:image/png;base64,SGVsbG8=', name: 'spoof.png', scope: 'record', department_id: tech.id,
+      record_type_id: rtId, field_id: photoField.data.id,
+    }, 'tech.sup');
+    assert.equal(invalidSignature.status, 415);
+    const pdfForPhoto = await api('POST', '/api/field-files', {
+      data_url: 'data:application/pdf;base64,JVBERi0xLjQ=', name: 'not-photo.pdf', scope: 'record', department_id: tech.id,
+      record_type_id: rtId, field_id: photoField.data.id,
+    }, 'tech.sup');
+    assert.equal(pdfForPhoto.status, 415);
+    const pdfUpload = await api('POST', '/api/field-files', {
+      data_url: 'data:application/pdf;base64,JVBERi0xLjQK', name: 'safety-note.pdf', scope: 'record',
+      department_id: tech.id, record_type_id: rtId, field_id: fileField.data.id,
+    }, 'tech.sup');
+    assert.equal(pdfUpload.status, 201, pdfUpload.data.error);
+    const pdfRecord = await api('POST', '/api/records', {
+      record_type_id: rtId, data: { tradesman_name: 'PDF file', supporting_file: pdfUpload.data.file_id },
+    }, 'tech.sup');
+    assert.equal(pdfRecord.status, 201, pdfRecord.data.error);
+    const pdfDownload = await fetch(`${base}/api/field-files/${pdfUpload.data.file_id}`, {
+      headers: { Authorization: `Bearer ${tokens['tech.sup']}` },
+    });
+    assert.equal(pdfDownload.status, 200);
+    assert.equal(pdfDownload.headers.get('content-type'), 'application/pdf');
+    assert.match(pdfDownload.headers.get('content-disposition'), /^attachment;/);
+    const tooLarge = Buffer.alloc(3 * 1024 * 1024);
+    Buffer.from('%PDF-1.4').copy(tooLarge);
+    const oversizedUpload = await api('POST', '/api/field-files', {
+      data_url: `data:application/pdf;base64,${tooLarge.toString('base64')}`, name: 'large.pdf',
+      scope: 'record', department_id: tech.id, record_type_id: rtId, field_id: fileField.data.id,
+    }, 'tech.sup');
+    assert.equal(oversizedUpload.status, 413);
+
+    const vercelBefore = process.env.VERCEL;
+    const testStorage = require('../server/private-field-file-storage');
+    try {
+      process.env.VERCEL = '1';
+      delete process.env.ECMS_TEST_FIELD_FILE_STORAGE;
+      testStorage.resetHealthCache();
+      const noDurableStorage = await api('GET', '/api/field-files/capability', null, 'tech.sup');
+      assert.deepEqual(noDurableStorage.data, { available: false, reason: 'storage_not_durable' });
+      const unavailableUpload = await api('POST', '/api/field-files', {
+        data_url: photoDataUrl, name: 'unavailable.png', scope: 'record', department_id: tech.id,
+        record_type_id: rtId, field_id: photoField.data.id,
+      }, 'tech.sup');
+      assert.equal(unavailableUpload.status, 503);
+      assert.equal(unavailableUpload.data.code, 'custom_field_files_unavailable');
+
+      process.env.ECMS_TEST_FIELD_FILE_STORAGE = 'memory';
+      const fakeObjects = new Map();
+      const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
+      testStorage.injectBackendForTests({
+        async put(key, bytes, mime) {
+          assert(allowedTypes.has(mime), 'Fake bucket accepts only exact normalized MIME values.');
+          fakeObjects.set(key, Buffer.from(bytes));
+        },
+        async get(key) {
+          const bytes = fakeObjects.get(key);
+          if (!bytes) throw Object.assign(new Error('missing'), { status: 404 });
+          return Buffer.from(bytes);
+        },
+        async delete(key) { fakeObjects.delete(key); },
+        async health() { return { available: true, reason: null }; },
+      });
+      const fakeCapability = await api('GET', '/api/field-files/capability', null, 'tech.sup');
+      assert.deepEqual(fakeCapability.data, { available: true, reason: null });
+      const fakeUpload = await api('POST', '/api/field-files', {
+        data_url: photoDataUrl, name: 'fake.png', scope: 'record', department_id: tech.id,
+        record_type_id: rtId, field_id: photoField.data.id,
+      }, 'tech.sup');
+      assert.equal(fakeUpload.status, 201, fakeUpload.data.error);
+      const fakeFile = await db.prepare('SELECT * FROM custom_field_files WHERE id=?').get(fakeUpload.data.file_id);
+      assert(fakeFile.storage_key.startsWith('supabase/'));
+      assert.equal(JSON.stringify(fakeUpload.data).includes(fakeFile.storage_key), false);
+      const fakeRecord = await api('POST', '/api/records', {
+        record_type_id: rtId, data: { tradesman_name: 'Fake storage', photo_attachment: fakeUpload.data.file_id },
+      }, 'tech.sup');
+      assert.equal(fakeRecord.status, 201, fakeRecord.data.error);
+      const fakeDownload = await fetch(`${base}/api/field-files/${fakeUpload.data.file_id}`, {
+        headers: { Authorization: `Bearer ${tokens['tech.sup']}` },
+      });
+      assert.equal(fakeDownload.status, 200);
+
+      testStorage.injectBackendForTests({
+        async put() { throw new Error('must not upload when health fails'); },
+        async get() { throw new Error('must not read when health fails'); },
+        async delete() {},
+        async health() { return { available: false, reason: 'storage_unavailable' }; },
+      });
+      const failedHealth = await api('GET', '/api/field-files/capability', null, 'tech.sup');
+      assert.deepEqual(failedHealth.data, { available: false, reason: 'storage_unavailable' });
+      const failedHealthUpload = await api('POST', '/api/field-files', {
+        data_url: photoDataUrl, name: 'unavailable.png', scope: 'record', department_id: tech.id,
+        record_type_id: rtId, field_id: photoField.data.id,
+      }, 'tech.sup');
+      assert.equal(failedHealthUpload.status, 503);
+      assert.equal(failedHealthUpload.data.code, 'custom_field_files_unavailable');
+      testStorage.injectBackendForTests(null);
+    } finally {
+      if (vercelBefore === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = vercelBefore;
+      delete process.env.ECMS_TEST_FIELD_FILE_STORAGE;
+      testStorage.resetHealthCache();
+    }
+
+    const replacementUpload = await api('POST', '/api/field-files', {
+      data_url: photoDataUrl, name: 'replacement.png', scope: 'record', department_id: tech.id,
+      record_type_id: rtId, entity_id: savedFileRecord.data.id, field_id: photoField.data.id,
+    }, 'tech.sup');
+    assert.equal(replacementUpload.status, 201, replacementUpload.data.error);
+    assert.equal((await api('PUT', `/api/records/${savedFileRecord.data.id}`, {
+      data: { photo_attachment: replacementUpload.data.file_id },
+    }, 'tech.sup')).status, 200);
+    assert.equal((await api('GET', `/api/field-files/${localUpload.data.file_id}`, null, 'tech.sup')).status, 404);
+    assert.equal(fs.existsSync(path.join(privateFieldFileDir, localFile.storage_key.slice('local/'.length))), true);
+    assert.equal((await api('PUT', `/api/records/${savedFileRecord.data.id}`, {
+      data: { photo_attachment: '' },
+    }, 'tech.sup')).status, 200);
+    assert.equal((await api('GET', `/api/field-files/${replacementUpload.data.file_id}`, null, 'tech.sup')).status, 404);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM custom_field_files WHERE id IN (?,?)')
+      .get(localUpload.data.file_id, replacementUpload.data.file_id)).count, 2);
+
+    const taskPhotoUpload = await api('POST', '/api/field-files', {
+      data_url: photoDataUrl, name: 'task.png', scope: 'task', department_id: tech.id,
+      field_id: taskPhotoField.data.id,
+    }, 'tech.sup');
+    assert.equal(taskPhotoUpload.status, 201, taskPhotoUpload.data.error);
+    const taskFileEventPromise = new Promise((resolve) => {
+      const listener = (task) => {
+        if (task.custom?.task_photo !== taskPhotoUpload.data.file_id) return;
+        sock.off('task:update', listener);
+        resolve(task);
+      };
+      sock.on('task:update', listener);
+    });
+    const taskWithFile = await api('POST', '/api/tasks', {
+      department_id: tech.id, title: 'Private task file', assignee_id: elec.id,
+      custom: { job_card_no: 'FILE-1', location: 'Block A', task_photo: taskPhotoUpload.data.file_id },
+    }, 'tech.sup');
+    const taskFileEvent = await taskFileEventPromise;
+    assert.equal(taskWithFile.status, 201, taskWithFile.data.error);
+    assert.equal(taskFileEvent.id, taskWithFile.data.id);
+    assert.equal(JSON.stringify(taskWithFile.data).includes('storage_key'), false);
+    assert.equal((await api('GET', `/api/field-files/${taskPhotoUpload.data.file_id}`, null, 'tech.elec')).status, 200);
+    assert.equal((await api('GET', `/api/field-files/${taskPhotoUpload.data.file_id}`, null, 'tech.plumb')).status, 404);
+
+    const employeeFileUpload = await api('POST', '/api/field-files', {
+      data_url: photoDataUrl, name: 'employee.pdf', scope: 'employee', department_id: tech.id,
+      field_id: employeeFileField.data.id, entity_id: elec.id,
+    }, 'tech.head');
+    assert.equal(employeeFileUpload.status, 201, employeeFileUpload.data.error);
+    const employeeFieldsSaved = await api('PUT', `/api/users/${elec.id}/custom`, {
+      data: { employee_document: employeeFileUpload.data.file_id },
+    }, 'tech.head');
+    assert.equal(employeeFieldsSaved.status, 200, employeeFieldsSaved.data.error);
+    assert.equal(JSON.stringify(employeeFieldsSaved.data).includes('storage_key'), false);
+    assert.equal((await api('GET', `/api/field-files/${employeeFileUpload.data.file_id}`, null, 'tech.elec')).status, 200);
+    assert.equal((await api('GET', `/api/field-files/${employeeFileUpload.data.file_id}`, null, 'ssr.op1')).status, 403);
+    ok('private field-file uploads enforce signatures, size, permissions, storage capability, replace/remove retention, and key privacy');
     r = await api('POST', '/api/trades', { department_id: tech.id, name: 'Welder' }, 'tech.head'); assert.equal(r.status, 201); ok('department adds its own trade');
 
     // end of day
@@ -1879,5 +2116,5 @@ const ok = (name) => console.log('  PASS', name);
     console.log('\nALL TESTS PASSED');
     sock.close();
   } catch (e) { console.error('\nFAILED:', e.stack || e.message); process.exitCode = 1; }
-  server.close(); await fs.promises.rm(proofDir, { recursive: true, force: true }); await fs.promises.rm(privateDocumentDir, { recursive: true, force: true }); setTimeout(() => process.exit(process.exitCode || 0), 100);
+  server.close(); await fs.promises.rm(proofDir, { recursive: true, force: true }); await fs.promises.rm(privateDocumentDir, { recursive: true, force: true }); await fs.promises.rm(privateFieldFileDir, { recursive: true, force: true }); setTimeout(() => process.exit(process.exitCode || 0), 100);
 })();
