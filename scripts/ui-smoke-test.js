@@ -21,6 +21,7 @@ const dbFile = path.resolve(process.env.ECMS_UI_TEST_DB_FILE
 const workDir = path.dirname(dbFile);
 const privateMediaDir = path.join(workDir, `ecms-ui-smoke-media-${process.pid}`);
 const privateDocumentDir = path.join(workDir, `ecms-ui-smoke-documents-${process.pid}`);
+const privateFieldFileDir = path.join(workDir, `ecms-ui-smoke-field-files-${process.pid}`);
 const envGuard = path.join(__dirname, 'ui-test-preload.js');
 const redactions = [];
 
@@ -79,7 +80,9 @@ function serverEnvironment(databasePath = dbFile, serverPort = port) {
     PORT: serverPort,
     PRIVATE_MEDIA_DIR: privateMediaDir,
     PRIVATE_DOCUMENT_DIR: privateDocumentDir,
+    PRIVATE_FIELD_FILE_DIR: privateFieldFileDir,
     ECMS_TEST_VOICE_STORAGE: process.env.ECMS_TEST_VOICE_STORAGE === 'memory' ? 'memory' : '',
+    ECMS_TEST_FIELD_FILE_STORAGE: process.env.ECMS_TEST_FIELD_FILE_STORAGE === 'memory' ? 'memory' : '',
   };
   if (process.env.ECMS_TEST_VERCEL === '1') {
     env.VERCEL = '1';
@@ -166,6 +169,7 @@ async function cleanTestFiles() {
     `${dbFile}-shm`,
     privateMediaDir,
     privateDocumentDir,
+    privateFieldFileDir,
   ]) {
     await fs.promises.rm(file, { recursive: true, force: true });
   }
@@ -516,6 +520,67 @@ async function main() {
       }
       if (href === '#/supply') await switchDepartment('Administration & Support Workforce');
     }
+    activeScreen = 'owner custom field files';
+    const fieldFileIssueStart = issuesFor(activeScreen).length;
+    const fileRegister = await page.evaluate(async () => {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${state.token}` };
+      const departmentsResponse = await fetch('/api/departments', { headers: { Authorization: `Bearer ${state.token}` } });
+      const departments = await departmentsResponse.json();
+      const department = departments[0];
+      if (!department) throw new Error('No department available for file fixture.');
+      const typeResponse = await fetch('/api/record-types', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ department_id: department.id, name: 'UI File Register', code: 'ui_file_register' }),
+      });
+      const type = await typeResponse.json();
+      if (!typeResponse.ok) throw new Error(`Register fixture HTTP ${typeResponse.status}: ${type.error || 'failed'}`);
+      const fieldResponse = await fetch('/api/fields', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          department_id: department.id, scope: 'record', record_type_id: type.id,
+          key: 'ui_photo', label: 'UI photo', type: 'photo',
+        }),
+      });
+      const field = await fieldResponse.json();
+      if (!fieldResponse.ok) throw new Error(`Field fixture HTTP ${fieldResponse.status}: ${field.error || 'failed'}`);
+      return { id: type.id };
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#side').waitFor({ state: 'visible' });
+    await page.evaluate((id) => { window.location.hash = `#/rec/${id}`; }, fileRegister.id);
+    await waitForView(`#/rec/${fileRegister.id}`);
+    assert.equal(await page.locator('#add').count(), 1,
+      `The file register did not render Add: ${await page.locator('#view').innerText()}`);
+    await page.locator('#add').click();
+    const filePicker = page.locator('[data-field-file-picker="ui_photo"]');
+    await filePicker.waitFor({ state: 'visible' });
+    const fieldFileCapability = await page.evaluate(async () => {
+      const response = await fetch('/api/field-files/capability', {
+        headers: { Authorization: `Bearer ${state.token}` },
+      });
+      return response.json();
+    });
+    assert.equal(await filePicker.isDisabled(), !fieldFileCapability.available,
+      'Custom field file control did not match the private storage capability.');
+    if (!fieldFileCapability.available) {
+      await page.getByText('Private file storage is not available on this deployment.').waitFor({ state: 'visible' });
+      await page.getByRole('button', { name: 'Close' }).click();
+    } else {
+      await filePicker.setInputFiles({
+        name: 'ui-gate.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l3sAAAAASUVORK5CYII=', 'base64'),
+      });
+      await page.getByText(/ui-gate\.png/).waitFor({ state: 'visible' });
+      await page.locator('#rf button[type="submit"]').click();
+      await page.getByRole('button', { name: 'View file' }).waitFor({ state: 'visible' });
+      await page.getByRole('button', { name: 'View file' }).click();
+      await page.locator('.modal img').waitFor({ state: 'visible' });
+      await page.getByRole('button', { name: 'Close' }).click();
+    }
+    await checkScreen('owner custom field files', fieldFileIssueStart);
     console.log(`PASS owner navigation and clean rendering for ${ownerRoutes.length} main screens`);
 
     const headPage = await browser.newPage({ viewport: { width: 1360, height: 900 } });

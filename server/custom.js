@@ -95,8 +95,11 @@ function validateField(definition, raw, previous, options) {
 
   if (definition.type === 'section') return undefined;
   if (definition.type === 'file' || definition.type === 'photo') {
-    if (raw === previous) return previous;
-    fail('needs a secure upload route, which is not enabled yet');
+    const fileId = String(raw);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(fileId)) {
+      fail('must be uploaded through the secure file input');
+    }
+    return fileId;
   }
   if (definition.type === 'calculated') return undefined;
 

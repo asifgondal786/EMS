@@ -9,7 +9,8 @@ This file documents configuration **names only**. Never put secret values in doc
 | `PORT`, `NODE_ENV`, `VERCEL`, `TRUST_PROXY`, `ALLOWED_ORIGINS` | Server runtime, platform detection, proxy trust, and Socket.IO origin allowlist. |
 | `JWT_SECRET`, `ALLOW_DEMO_SEED` | Session signing and explicit demo-seed opt-in. Production requires a strong non-placeholder `JWT_SECRET`; demo seeding must remain off for production data. |
 | `DB_BACKEND`, `DB_FILE`, `DATABASE_URL`, `SUPABASE_URI_HOST`, `SUPABASE_URI_PORT`, `SUPABASE_URI_DATABASE`, `SUPABASE_URI_USER`, `SUPABASE_DATABASE_PW`, `PG_POOL_MAX`, `PGSSL_CA_FILE` | SQLite/PostgreSQL selection, connection, pool sizing, and TLS CA configuration. |
-| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Server-side Supabase Storage access for private Clerical PDFs and durable voice notes. Never expose the service-role key to the client. |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Server-side Supabase Storage access for private Clerical PDFs, durable voice notes, and private custom-field files. Never expose the service-role key to the client. |
+| `PRIVATE_FIELD_FILE_DIR` | Optional local root for private custom-field uploads on persistent hosts. Local-disk storage is deliberately unavailable on Vercel. |
 | `EMS_OWNER_USERNAME`, `EMS_OWNER_NAME`, `EMS_OWNER_PASSWORD` | One-time first-owner provisioning inputs. Remove them from the runtime environment after provisioning. |
 | `TZ_OFFSET_MIN`, `IDLE_MINUTES` | Local workday offset and task idle-alert threshold. |
 | `PRIVATE_MEDIA_DIR`, `PRIVATE_DOCUMENT_DIR` | Local media/document directories. Local-disk media is not durable on Vercel. |
@@ -29,6 +30,6 @@ This file documents configuration **names only**. Never put secret values in doc
 | `CI`, `ECMS_BROWSER_EXECUTABLE_PATH`, `ECMS_HEADED`, `ECMS_UI_TEST_DB_FILE` | Browser-test mode, Chromium location, headed label audit, and disposable UI-test database. |
 | `ECMS_PG_BIN_DIR`, `ECMS_PG_SMOKE_LOCAL` | Local throwaway PostgreSQL binary location and loopback-only PostgreSQL smoke-test storage. |
 | `ECMS_SUPABASE_GUARD_FILE` | Test safety marker used by the Supabase network guard. |
-| `ECMS_TEST_OWNER_PASSWORD`, `ECMS_TEST_VERCEL`, `ECMS_TEST_VOICE_HEALTH_FAIL`, `ECMS_TEST_VOICE_STORAGE` | Isolated test-fixture controls; do not set as production application configuration. |
+| `ECMS_TEST_OWNER_PASSWORD`, `ECMS_TEST_VERCEL`, `ECMS_TEST_VOICE_HEALTH_FAIL`, `ECMS_TEST_VOICE_STORAGE`, `ECMS_TEST_FIELD_FILE_STORAGE` | Isolated test-fixture controls, including the in-memory custom-field storage backend; do not set as production application configuration. |
 
 The `PATH`, `TEMP`, `TMP`, `HOME`, `PROGRAMFILES`, and `LOCALAPPDATA` names referenced by scripts are operating-system environment variables, not EMS application settings.

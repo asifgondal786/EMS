@@ -5,6 +5,7 @@ const {
   loadDefs, validate, slugKey, fieldCanView, fieldCanEdit, validateFormulaDefinitions, optionList, conditionsMatch,
 } = require('../../custom');
 const { writeSchemaSnapshot, restoreSnapshot } = require('../../config-history');
+const { attachFieldFiles } = require('../../custom-field-file-records');
 const { emitDept, emitUser } = require('../../realtime');
 const { createTask } = require('../tasks');
 const PRESETS = require('../../presets/registers.json');
@@ -504,6 +505,9 @@ async function writeRecordV2(req, res, rt, existing = null, options = {}) {
     }
     await db.prepare(`INSERT INTO record_events (record_id,user_id,type,changes,created_at) VALUES (?,?,?,?,?)`)
       .run(id, req.user.id, existing ? 'updated' : 'created', JSON.stringify(changes), timestamp);
+    await attachFieldFiles({
+      scope: 'record', departmentId: rt.department_id, entityId: id, data, definitions, userId: req.user.id,
+    });
     await syncRecordLinks(id, definitions, data);
     await updateFts(id, title, text);
     await audit(req.user.id, existing ? 'update' : 'create', 'record', id, { type: rt.code, changed: changes });

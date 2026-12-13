@@ -216,7 +216,7 @@ The current roadmap and deployment status are summarized in [docs/PROMPT.md](./d
 - ClamAV-compatible asynchronous scan worker and quarantine lifecycle.
 - Persistent SSR camera-health and Traccar workers. Their code and local fake-backed tests are complete; the processes must run on a persistent host, not Vercel.
 
-**Planned without a VPS:** custom-field file/photo storage and download; see the ROADMAP-1 work sequence. Uploaded custom-field files are not scanned today and must be treated as internal-use-only until a scanner decision is made.
+**Implemented without a VPS:** custom-field file/photo storage and download use the private `ecms-field-files` Supabase Storage bucket when configured. The PostgreSQL migration must be applied through the approved deployment process first; this work has not changed production. Files are not malware-scanned and must be treated as internal-use-only until a scanner and quarantine workflow are approved. See [Custom Fields](./docs/CUSTOM-FIELDS.md).
 
 **Awaiting design/product decisions (ROADMAP-1 Phases 3–8):** offline PIN vault and device enrollment; OnlyOffice/Collabora and spreadsheet editor choice; real biometric device/vendor protocol; WhatsApp/SMS provider, consent and notification events; employee scoring policy and AI provider/data policy; and multi-tenant isolation, organization roles and white-label approach.
 

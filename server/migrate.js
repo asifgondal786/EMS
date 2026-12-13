@@ -302,6 +302,31 @@ const migrations = [
       addColumn(db, 'messages', 'voice_storage_key', 'TEXT');
     },
   },
+  {
+    name: '014-custom-field-files',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS custom_field_files (
+          id TEXT PRIMARY KEY,
+          department_id INTEGER NOT NULL REFERENCES departments(id),
+          field_id INTEGER NOT NULL REFERENCES field_defs(id),
+          scope TEXT NOT NULL CHECK (scope IN ('task','record','employee')),
+          entity_id INTEGER,
+          storage_key TEXT NOT NULL UNIQUE,
+          original_name TEXT NOT NULL,
+          mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg','image/png','image/webp','application/pdf')),
+          byte_size INTEGER NOT NULL CHECK (byte_size > 0 AND byte_size < 3145728),
+          sha256 TEXT NOT NULL,
+          created_by INTEGER NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_custom_field_files_entity
+          ON custom_field_files(scope,department_id,entity_id,field_id);
+        CREATE INDEX IF NOT EXISTS idx_custom_field_files_creator
+          ON custom_field_files(created_by,created_at);
+      `);
+    },
+  },
 ];
 
 function run(db, file) {
