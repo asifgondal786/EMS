@@ -320,7 +320,7 @@ const ok = (name) => console.log('  PASS', name);
       view_roles: ['head', 'supervisor'],
     }, 'tech.head');
     const visibleSoonBadgeField = await api('POST', '/api/fields', {
-      department_id: tech.id, scope: 'employee', label: 'Visible soon badge', type: 'date',
+      department_id: tech.id, scope: 'employee', label: 'Visible soon badge', label_ur: 'جلد ختم ہونے والا', type: 'date',
       view_roles: ['head', 'supervisor'],
     }, 'tech.head');
     const headOnlyBadgeField = await api('POST', '/api/fields', {
@@ -340,7 +340,8 @@ const ok = (name) => console.log('  PASS', name);
     assert(headBadges.data.badges.some((badge) => badge.employee_id === expiryEmployee.id
       && badge.field_label === 'Visible expired badge' && badge.status === 'expired'));
     assert(headBadges.data.badges.some((badge) => badge.employee_id === expiryEmployee.id
-      && badge.field_label === 'Visible soon badge' && badge.status === 'expiring_soon'));
+      && badge.field_label === 'Visible soon badge' && badge.field_label_ur === 'جلد ختم ہونے والا'
+      && badge.status === 'expiring_soon'));
     assert(headBadges.data.badges.some((badge) => badge.employee_id === expiryEmployee.id
       && badge.field_label === 'Head-only badge'));
     const supervisorBadges = await api('GET', `/api/employee-expiry/badges?dept=${tech.id}`, null, 'tech.sup');
@@ -571,6 +572,23 @@ const ok = (name) => console.log('  PASS', name);
     }, 'tech.head');
     assert.equal(r.status, 200);
     assert.equal(r.data.key, 'job_card_no', 'Field ribbon changed the immutable field key.');
+    r = await api('PUT', `/api/fields/${ribbonFieldId}`, {
+      label: 'Job Card No', label_ur: 'جاب کارڈ نمبر', required: true,
+      placeholder: 'e.g. JC-100', help_text: 'Enter the printed card number', type: 'text',
+    }, 'tech.head');
+    assert.equal(r.status, 200);
+    const urduFieldList = await api('GET', `/api/fields?dept=${tech.id}&scope=task`, null, 'tech.head');
+    assert.equal(urduFieldList.data.find((field) => field.id === ribbonFieldId).label_ur, 'جاب کارڈ نمبر');
+    assert.equal(urduFieldList.data.find((field) => field.id === ribbonFieldId).key, 'job_card_no');
+    assert.equal((await api('PUT', `/api/fields/${ribbonFieldId}`, {
+      label: 'Job Card No', label_ur: '', required: true,
+      placeholder: 'e.g. JC-100', help_text: 'Enter the printed card number', type: 'text',
+    }, 'tech.head')).status, 200);
+    const clearedUrduField = await api('GET', `/api/fields?dept=${tech.id}&scope=task`, null, 'tech.head');
+    assert.equal(clearedUrduField.data.find((field) => field.id === ribbonFieldId).label_ur, null);
+    assert.equal((await api('PUT', `/api/fields/${ribbonFieldId}`, {
+      label: 'Job Card No', label_ur: 'جاب کارڈ نمبر', required: true, type: 'text',
+    }, 'tech.elec')).status, 403);
     const usage = await api('GET', `/api/fields/${ribbonFieldId}/usage`, null, 'tech.head');
     assert.equal(usage.status, 200);
     assert.equal((await api('POST', '/api/fields/reorder', { ids: [ribbonFieldId] }, 'tech.head')).status, 200);
