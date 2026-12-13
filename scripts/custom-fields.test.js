@@ -20,6 +20,10 @@ function testFileBackedMigrationBackup() {
       CREATE TABLE record_types (id INTEGER PRIMARY KEY, department_id INTEGER);
       CREATE TABLE channels (id INTEGER PRIMARY KEY, department_id INTEGER);
       CREATE TABLE messages (id INTEGER PRIMARY KEY, channel_id INTEGER, user_id INTEGER, created_at TEXT);
+      CREATE TABLE auth_sessions (
+        id TEXT PRIMARY KEY, user_id INTEGER, refresh_hash TEXT, created_at TEXT,
+        last_used_at TEXT, expires_at TEXT, revoked_at TEXT
+      );
       CREATE TABLE field_defs (
         id INTEGER PRIMARY KEY, department_id INTEGER, scope TEXT, record_type_id INTEGER,
         key TEXT, label TEXT, type TEXT, options TEXT, required INTEGER, sort INTEGER
@@ -48,7 +52,7 @@ function testFileBackedMigrationBackup() {
     assert.deepEqual(JSON.parse(db.prepare('SELECT modules FROM departments WHERE id=1').get().modules),
       { camera_wall: true, telephone_exchange: true });
     runMigrations(db, file);
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 14);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 15);
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name='custom_field_files'").get().count, 1);
   } finally {
     db.close();

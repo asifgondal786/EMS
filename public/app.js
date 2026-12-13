@@ -61,6 +61,16 @@ Object.assign(I18N.en, {
   cameraWallLoading: 'Loading cameras…', cameraWallUpdateAvailable: 'New version available · Refresh',
   cameraHealthPending: 'Health checks loading…', cameraHealthReady: 'Health checks updated',
   cameraHealthUnavailable: 'Health checks unavailable',
+  offlinePinPolicy: 'Offline device PIN policy',
+  offlinePinPolicyDescription: 'This stores future policy only. Offline unlock is not active until device enrollment and vault support are complete.',
+  offlinePinPolicyEnabled: 'Allow eligible staff to enroll for offline PIN unlock',
+  offlinePinRetention: 'Maximum cache and outbox age (days)',
+  offlinePinRetentionHint: 'Choose 1–7 days. The default is 7.',
+  offlinePinAllowedRoles: 'Eligible roles: head, supervisor, staff, and field. Owner, IT admin, auditor, and broad-access roles are excluded.',
+  offlinePinSave: 'Save offline PIN policy',
+  offlinePinSaved: 'Offline PIN policy saved',
+  offlinePinConfirmEnable: 'Enable the offline PIN policy for future device enrollment?',
+  offlinePinConfirmDisable: 'Disable the offline PIN policy?',
   addFirstCamera: 'Add your first camera', noRegisters: 'No registers yet.', createFirstRegister: 'Create your first register',
   noEmployees: 'No employees in this department yet.', addFirstEmployee: 'Add your first employee',
   clerical: 'Documents & Dispatch', documents: 'Documents', templates: 'Templates', dispatch: 'Diary / Dispatch',
@@ -176,6 +186,16 @@ Object.assign(I18N.ur, {
   cameraWallLoading: 'کیمرے لوڈ ہو رہے ہیں…', cameraWallUpdateAvailable: 'نیا ورژن دستیاب ہے · تازہ کریں',
   cameraHealthPending: 'صحت کی جانچ لوڈ ہو رہی ہے…', cameraHealthReady: 'صحت کی جانچ تازہ ہو گئی',
   cameraHealthUnavailable: 'صحت کی جانچ دستیاب نہیں',
+  offlinePinPolicy: 'آف لائن ڈیوائس پن پالیسی',
+  offlinePinPolicyDescription: 'یہ صرف آئندہ کی پالیسی محفوظ کرتی ہے۔ ڈیوائس اندراج اور والٹ مکمل ہونے تک آف لائن اَن لاک فعال نہیں ہوگا۔',
+  offlinePinPolicyEnabled: 'اہل عملے کو آف لائن پن کے لیے ڈیوائس اندراج کی اجازت دیں',
+  offlinePinRetention: 'کیش اور آؤٹ باکس کی زیادہ سے زیادہ مدت (دن)',
+  offlinePinRetentionHint: '۱ تا ۷ دن منتخب کریں۔ پہلے سے مقرر مدت ۷ دن ہے۔',
+  offlinePinAllowedRoles: 'اہل کردار: ہیڈ، سپروائزر، اسٹاف اور فیلڈ۔ اونر، آئی ٹی ایڈمن، آڈیٹر اور وسیع رسائی والے کردار شامل نہیں۔',
+  offlinePinSave: 'آف لائن پن پالیسی محفوظ کریں',
+  offlinePinSaved: 'آف لائن پن پالیسی محفوظ ہو گئی',
+  offlinePinConfirmEnable: 'آئندہ ڈیوائس اندراج کے لیے آف لائن پن پالیسی فعال کریں؟',
+  offlinePinConfirmDisable: 'آف لائن پن پالیسی بند کریں؟',
   addFirstCamera: 'پہلا کیمرہ شامل کریں', noRegisters: 'ابھی کوئی رجسٹر نہیں۔', createFirstRegister: 'پہلا رجسٹر بنائیں',
   noEmployees: 'اس شعبے میں ابھی کوئی ملازم نہیں۔', addFirstEmployee: 'پہلا ملازم شامل کریں',
   clerical: 'دستاویزات و ڈاک', documents: 'دستاویزات', templates: 'نمونے', dispatch: 'ڈائری / ڈاک',
@@ -3805,13 +3825,14 @@ views.admin = async (root, panel) => {
     let industryTemplates = [];
     try { industryTemplates = await fetch('/templates/industry.json', { credentials: 'same-origin' }).then((response) => response.ok ? response.json() : []); }
     catch { industryTemplates = []; }
-    const [employeeFields, presets, rules, expiryData, employeeExpiryData, fleetStatus] = await Promise.all([
+    const [employeeFields, presets, rules, expiryData, employeeExpiryData, fleetStatus, offlinePolicy] = await Promise.all([
       api('GET', `/fields?dept=${state.deptId}&scope=employee`),
       api('GET', '/register-presets'),
       ['owner', 'head'].includes(state.user.role) ? api('GET', `/rules?dept=${state.deptId}`) : Promise.resolve([]),
       state.user.role === 'head' ? api('GET', `/employee-expiry?dept=${state.deptId}`) : Promise.resolve({ rows: [] }),
       api('GET', `/employee-expiry/badges?dept=${state.deptId}`),
       d?.modules?.fleet_gps ? api('GET', '/vehicles') : Promise.resolve(null),
+      state.user.role === 'owner' ? api('GET', '/auth/offline-policy') : Promise.resolve(null),
     ]);
     const expiryRows = expiryData.rows || [];
     const employeeExpiryBadges = employeeExpiryData.badges || [];
@@ -3876,6 +3897,15 @@ views.admin = async (root, panel) => {
     };
     root.innerHTML = `<h2>Setup: ${esc(d.name)}</h2>
       <div class="muted small" style="margin-bottom:12px">Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.</div>
+      ${state.user.role === 'owner' ? `<section class="card" id="offline-pin-policy-panel" style="margin-bottom:14px"><h3 style="margin-top:0">${t('offlinePinPolicy')}</h3>
+        <p class="muted small">${t('offlinePinPolicyDescription')}</p>
+        <form id="offline-pin-policy-form" class="form-grid">
+          <label class="check full"><input name="enabled" type="checkbox" ${offlinePolicy.enabled ? 'checked' : ''}> ${t('offlinePinPolicyEnabled')}</label>
+          <label>${t('offlinePinRetention')}<input name="max_age_days" type="number" min="1" max="7" step="1" value="${offlinePolicy.max_age_days}" required></label>
+          <div class="muted small">${t('offlinePinRetentionHint')}</div>
+          <div class="muted small full">${t('offlinePinAllowedRoles')}</div>
+          <button class="btn" type="submit">${t('offlinePinSave')}</button>
+        </form></section>` : ''}
       ${cameraWallEnabled ? `<section class="card" id="camera-setup-panel" style="margin-bottom:14px"><div class="row"><h3 class="grow" style="margin:0">${t('cameraSetup')}</h3><span class="pill ${cameraSetupReady ? 'done' : 'idle'}">${t(cameraSetupReady ? 'setupComplete' : 'setupIncomplete')}</span></div>
         <p class="small">${t('cameraRegisterStatus')}: ${cameraRegister ? esc(cameraRegister.name) : t('setupIncomplete')}</p>
         <div class="small muted">${t('requiredCameraFields')}</div><ul>${CAMERA_WALL_REQUIRED_FIELDS.map((key) => `<li>${cameraFields.has(key) ? '✓' : '○'} ${t(cameraFieldLabels[key])}</li>`).join('')}</ul>
@@ -4056,6 +4086,18 @@ views.admin = async (root, panel) => {
       showAllSections = !showAllSections;
       setSetupSections();
     });
+    $('#offline-pin-policy-form', root)?.addEventListener('submit', guard(async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const enabled = form.elements.enabled.checked;
+      if (!confirm(t(enabled ? 'offlinePinConfirmEnable' : 'offlinePinConfirmDisable'))) return;
+      await api('PUT', '/auth/offline-policy', {
+        enabled,
+        max_age_days: Number(form.elements.max_age_days.value),
+      });
+      toast(t('offlinePinSaved'));
+      await load();
+    }));
     const setFieldMode = (mode) => {
       fieldMode = mode;
       $$('[data-field-mode]', root).forEach((button) => button.classList.toggle('active', button.dataset.fieldMode === mode));

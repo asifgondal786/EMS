@@ -94,7 +94,7 @@ Names are proposals to validate against the schema during implementation:
 - Store the organization enable/role policy in an existing settings mechanism if one is suitable; otherwise add a small policy record.
 - Add an index for active devices by user and sessions by device. Add audit events for enroll, rename, revoke, and policy changes.
 
-The SQLite migration runner and a new additive Postgres migration/schema update must stay in parity. The Postgres table needs RLS and policies that limit user access to their own device rows; server routes must still enforce ownership and role checks. Exact constraints/policy wiring must be confirmed from the schemas before implementation.
+The SQLite migration runner and a new additive Postgres migration/schema update must stay in parity. These tables are server-only: enable PostgreSQL RLS and add no public Data API policies. EMS connects with its server database role and authenticates users through its own sessions; there is no Supabase Auth user identity for `auth.uid()` policies to bind to. Routes must enforce ownership and role checks. Adding Supabase Auth identity mapping would require a separate architecture decision.
 
 ## 6. Offline unlock and reconnect
 
@@ -180,6 +180,7 @@ The marker is best-effort local state: clearing all site data may also remove it
 | User switching | Do not inspect, sync, or delete the previous user's queue/cache when another account logs in. Keep each user's encrypted vault isolated. |
 | Offline logout | Persist `logout pending`; on next online boot process server logout/revocation before refresh or session restore. Require password login afterwards. |
 | Offline actions | Cached chat read and supported text/ack/read-cursor queue only; no new server data, voice playback, or admin work. |
+| PostgreSQL access | Keep offline PIN policy and device tables server-only with RLS enabled and no public Data API policies; EMS routes enforce authorization. |
 
 ## 12. Known weak points and release risks
 

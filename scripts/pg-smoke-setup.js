@@ -121,8 +121,11 @@ async function prepare() {
       for (const row of rows) {
         const values = columns.map((column) => row[column]);
         const placeholders = values.map((_, index) => `$${index + 1}`).join(',');
+        const conflict = table === 'offline_login_policy'
+          ? ' ON CONFLICT (id) DO UPDATE SET enabled=EXCLUDED.enabled,max_age_days=EXCLUDED.max_age_days,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at'
+          : '';
         await client.query(
-          `INSERT INTO ${quoteIdentifier(table)} (${columns.map(quoteIdentifier).join(',')}) VALUES (${placeholders})`,
+          `INSERT INTO ${quoteIdentifier(table)} (${columns.map(quoteIdentifier).join(',')}) VALUES (${placeholders})${conflict}`,
           values,
         );
       }
