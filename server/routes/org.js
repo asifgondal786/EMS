@@ -1,7 +1,7 @@
 // Login, departments, employees, trades.
 const asyncRouter = require('../async-router');
 const bcrypt = require('bcryptjs');
-const { db, now, audit } = require('../db');
+const { db, now, audit, dialect } = require('../db');
 const {
   auth, requireRole, seesAllDepts, canAccessDept, canManageDept, canConfigureDept, isManager,
   newSession, rotateRefreshToken, revokeRefreshToken, revokeUserSessions,
@@ -16,6 +16,23 @@ const {
 
 const r = asyncRouter();
 const ROLES = ['owner', 'head', 'supervisor', 'staff', 'field', 'auditor', 'itadmin'];
+const departmentConflictError = 'A department with this code or name already exists';
+
+async function findDepartmentConflict(code, name) {
+  return db.prepare(`SELECT id,code,name,active FROM departments
+    WHERE UPPER(TRIM(code))=? OR LOWER(TRIM(name))=LOWER(TRIM(?))
+      OR (?='ADM' AND LOWER(TRIM(name))='admin')
+    LIMIT 1`).get(code, name, code);
+}
+
+function departmentConflictResponse(department) {
+  if (Number(department.active) !== 0) return { error: departmentConflictError };
+  return {
+    error: departmentConflictError,
+    code: 'inactive_department_conflict',
+    department: { id: department.id, code: department.code, name: department.name },
+  };
+}
 
 r.post('/auth/login', async (req, res) => {
   const { username, password, pin } = req.body || {};
@@ -100,6 +117,15 @@ r.get('/departments', auth, async (req, res) => {
   })));
 });
 
+r.get('/departments/inactive', auth, async (req, res) => {
+  if (req.user.role !== 'owner') return res.status(403).json({ error: 'Only the owner can view inactive departments' });
+  const rows = await db.prepare('SELECT * FROM departments WHERE active=0 ORDER BY id').all();
+  res.json(rows.map((department) => ({
+    ...department,
+    modules: moduleSettingsForDepartment(department),
+  })));
+});
+
 // Let the provisioned owner create the first real department without demo seeding.
 r.post('/departments', auth, async (req, res) => {
   if (req.user.role !== 'owner') return res.status(403).json({ error: 'Only the owner can create a department' });
@@ -112,11 +138,8 @@ r.post('/departments', auth, async (req, res) => {
     return res.status(400).json({ error: 'Use a department name of 2–60 characters and a code of 2–8 letters/numbers' });
   }
   try {
-    const duplicate = await db.prepare(`SELECT id FROM departments
-      WHERE UPPER(TRIM(code))=? OR LOWER(TRIM(name))=LOWER(TRIM(?))
-        OR (?='ADM' AND LOWER(TRIM(name))='admin')
-      LIMIT 1`).get(code, name, code);
-    if (duplicate) return res.status(409).json({ error: 'A department with this code or name already exists' });
+    const duplicate = await findDepartmentConflict(code, name);
+    if (duplicate) return res.status(409).json(departmentConflictResponse(duplicate));
     let department;
     await db.transaction(async () => {
       const created = await db.prepare('INSERT INTO departments (code,name,name_ur,icon,active) VALUES (?,?,?,?,1)')
@@ -131,8 +154,76 @@ r.post('/departments', auth, async (req, res) => {
     });
   } catch (error) {
     const duplicate = error.code === '23505' || String(error.code || '').startsWith('SQLITE_CONSTRAINT');
-    return res.status(duplicate ? 409 : 500).json({ error: duplicate ? 'A department with this code or name already exists' : 'Could not create department' });
+    if (!duplicate) return res.status(500).json({ error: 'Could not create department' });
+    const conflict = await findDepartmentConflict(code, name);
+    return res.status(409).json(conflict ? departmentConflictResponse(conflict) : { error: departmentConflictError });
   }
+});
+
+r.put('/departments/:id/active', auth, async (req, res) => {
+  if (req.user.role !== 'owner') return res.status(403).json({ error: 'Only the owner can change department status' });
+  const id = Number(req.params.id);
+  const active = req.body && req.body.active;
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'A valid department id is required' });
+  if (typeof active !== 'boolean') return res.status(400).json({ error: 'active must be true or false' });
+
+  let outcome;
+  await db.transaction(async () => {
+    const lock = dialect === 'postgres' ? ' FOR UPDATE' : '';
+    const department = await db.prepare(`SELECT * FROM departments WHERE id=?${lock}`).get(id);
+    if (!department) {
+      outcome = { status: 404, body: { error: 'Department not found' } };
+      return;
+    }
+    if (Number(department.active) === Number(active)) {
+      outcome = { status: 200, department };
+      return;
+    }
+    if (!active) {
+      const confirmation = String(req.body.confirmation || '').trim().toLocaleLowerCase();
+      if (![department.code, department.name].some((value) => String(value || '').trim().toLocaleLowerCase() === confirmation)) {
+        outcome = {
+          status: 400,
+          body: { error: 'Type the department code or name to confirm deactivation', code: 'department_confirmation_mismatch' },
+        };
+        return;
+      }
+      if (String(department.code).trim().toUpperCase() === 'ADM'
+        || String(department.name).trim().toLocaleLowerCase() === 'admin') {
+        outcome = {
+          status: 409,
+          body: { error: 'The Admin department cannot be deactivated', code: 'admin_department_protected' },
+        };
+        return;
+      }
+      const openTasks = Number((await db.prepare(`SELECT COUNT(*) AS count FROM tasks
+        WHERE department_id=? AND status<>'done'`).get(id)).count);
+      const openFaultTickets = Number((await db.prepare(`SELECT COUNT(*) AS count FROM tech_tickets
+        WHERE department_id=? AND status<>'closed'`).get(id)).count);
+      const activeEmployees = Number((await db.prepare(`SELECT COUNT(*) AS count FROM users
+        WHERE department_id=? AND active=1`).get(id)).count);
+      const blockers = { open_tasks: openTasks, open_fault_tickets: openFaultTickets, active_employees: activeEmployees };
+      if (openTasks || openFaultTickets || activeEmployees) {
+        outcome = {
+          status: 409,
+          body: { error: 'Resolve department activity before deactivation', code: 'department_has_blockers', blockers },
+        };
+        return;
+      }
+    }
+    await db.prepare('UPDATE departments SET active=? WHERE id=?').run(active ? 1 : 0, id);
+    await audit(req.user.id, active ? 'reactivate' : 'deactivate', 'department', id, {
+      code: department.code,
+      name: department.name,
+    });
+    outcome = { status: 200, department: { ...department, active: active ? 1 : 0 } };
+  })();
+
+  if (outcome.body) return res.status(outcome.status).json(outcome.body);
+  return res.status(outcome.status).json({
+    ...outcome.department,
+    modules: moduleSettingsForDepartment(outcome.department),
+  });
 });
 
 r.put('/departments/:id/modules', auth, async (req, res) => {
@@ -225,6 +316,10 @@ r.post('/users', auth, async (req, res) => {
   const deptId = Number(b.department_id);
   if (!canConfigureDept(req.user, deptId) && !(req.user.role === 'supervisor' && req.user.department_id === deptId))
     return res.status(403).json({ error: 'Not allowed' });
+  if (Number.isSafeInteger(deptId) && deptId > 0
+    && !await db.prepare('SELECT id FROM departments WHERE id=? AND active=1').get(deptId)) {
+    return res.status(400).json({ error: 'Department is not active' });
+  }
   if (!username || !password || !fullName) return res.status(400).json({ error: 'username, password, full_name required' });
   if (username.length > 80 || fullName.length > 120 || password.length > 128 || phone.length > 40)
     return res.status(400).json({ error: 'A user field exceeds its maximum length' });

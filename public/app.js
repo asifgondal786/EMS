@@ -5,7 +5,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], deptId: null, config: null, socket: null, pollTimer: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null, offlineMode: false, pendingLogout: false };
+const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], inactiveDepts: [], deptId: null, config: null, socket: null, pollTimer: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null, offlineMode: false, pendingLogout: false };
 const routeGeneration = window.createRouteGeneration();
 let refreshInFlight = null;
 let sessionResumeInFlight = null;
@@ -32,6 +32,17 @@ Object.assign(I18N.en, {
   typeSpecific: 'Type-specific', actions: 'Actions',
   departments: 'Departments', addDepartment: 'Add department', customDepartment: 'Custom department…',
   departmentName: 'Department name', departmentCode: 'Department code', customDepartmentConfirm: 'This cannot be undone from the setup screen.',
+  inactiveDepartments: 'Inactive departments', deactivateDepartment: 'Deactivate', reviveDepartment: 'Revive',
+  deactivateDepartmentPrompt: 'Type {code} or {name} to deactivate this department.',
+  reviveDepartmentConfirm: 'This department is inactive. Revive {name} ({code})?',
+  inactiveDepartmentOffer: 'This department already exists but is inactive. Revive {name} ({code})?',
+  departmentRevived: 'Department revived', departmentDeactivated: 'Department deactivated',
+  departmentInactiveStatus: 'Inactive', noInactiveDepartments: 'No inactive departments.',
+  departmentBlockers: 'Cannot deactivate: {users} active employee(s), {tasks} open task(s), {tickets} open fault ticket(s).',
+  departmentAdminProtected: 'The Admin department cannot be deactivated.',
+  departmentConfirmationMismatch: 'Type the department code or name exactly to confirm.',
+  departmentExistingInactive: 'Inactive · revive to apply', departmentExistingSkip: 'Existing · skip',
+  departmentCreate: 'Create', departmentCurrentList: 'Current departments', noActiveDepartments: 'No active departments.',
   modules: 'Modules', moduleCameraWall: 'Camera Wall', moduleTelephone: 'Telephone exchange',
   moduleFleet: 'Fleet & GPS', moduleSecurity: 'Security', moduleSupply: 'Supply & Indents',
   moduleTechnical: 'Technical', moduleClerical: 'Documents & Dispatch', moduleAccounts: 'Accounts & Payroll',
@@ -124,6 +135,17 @@ Object.assign(I18N.ur, {
   typeSpecific: 'قسم کے مطابق', actions: 'اعمال',
   departments: 'شعبے', addDepartment: 'شعبہ شامل کریں', customDepartment: 'اپنا شعبہ…',
   departmentName: 'شعبے کا نام', departmentCode: 'شعبے کا کوڈ', customDepartmentConfirm: 'اس ترتیب کے لیے حذف کا طریقہ ابھی دستیاب نہیں ہے۔',
+  inactiveDepartments: 'غیر فعال شعبے', deactivateDepartment: 'غیر فعال کریں', reviveDepartment: 'بحال کریں',
+  deactivateDepartmentPrompt: 'اس شعبے کو غیر فعال کرنے کے لیے {code} یا {name} لکھیں۔',
+  reviveDepartmentConfirm: 'یہ شعبہ غیر فعال ہے۔ {name} ({code}) بحال کریں؟',
+  inactiveDepartmentOffer: 'یہ شعبہ پہلے سے موجود مگر غیر فعال ہے۔ {name} ({code}) بحال کریں؟',
+  departmentRevived: 'شعبہ بحال ہو گیا', departmentDeactivated: 'شعبہ غیر فعال ہو گیا',
+  departmentInactiveStatus: 'غیر فعال', noInactiveDepartments: 'کوئی غیر فعال شعبہ نہیں۔',
+  departmentBlockers: 'غیر فعال نہیں ہو سکتا: {users} فعال ملازم، {tasks} کھلے ٹاسک، {tickets} کھلے خرابی ٹکٹ۔',
+  departmentAdminProtected: 'ایڈمن شعبہ غیر فعال نہیں کیا جا سکتا۔',
+  departmentConfirmationMismatch: 'تصدیق کے لیے شعبے کا کوڈ یا نام بالکل درست لکھیں۔',
+  departmentExistingInactive: 'غیر فعال · بحال کر کے لگائیں', departmentExistingSkip: 'موجود · چھوڑیں',
+  departmentCreate: 'بنائیں', departmentCurrentList: 'موجودہ شعبے', noActiveDepartments: 'کوئی فعال شعبہ نہیں۔',
   modules: 'ماڈیولز', moduleCameraWall: 'کیمرہ وال', moduleTelephone: 'ٹیلیفون ایکسچینج',
   moduleFleet: 'گاڑیاں و جی پی ایس', moduleSecurity: 'سیکیورٹی', moduleSupply: 'اسٹور و انڈینٹ',
   moduleTechnical: 'ٹیکنیکل', moduleClerical: 'دستاویزات و ڈاک', moduleAccounts: 'اکاؤنٹس و تنخواہیں',
@@ -248,12 +270,24 @@ const DEPARTMENT_MODULES = [
   { key: 'clerical', label: 'moduleClerical', codes: ['CLER'] },
   { key: 'accounts', label: 'moduleAccounts', codes: ['ACC'] },
 ];
-const departmentChoiceExists = (choice) => state.depts.some((existing) => {
+const departmentMatchesChoice = (existing, choice) => {
   const existingName = String(existing.name || '').trim().toLocaleLowerCase();
-  return String(existing.code || '').trim().toUpperCase() === choice.code
-    || existingName === choice.name.trim().toLocaleLowerCase()
-    || (choice.code === 'ADM' && existingName === 'admin');
-});
+  return String(existing.code || '').trim().toUpperCase() === String(choice.code || '').trim().toUpperCase()
+    || existingName === String(choice.name || '').trim().toLocaleLowerCase()
+    || (String(choice.code || '').trim().toUpperCase() === 'ADM' && existingName === 'admin');
+};
+const findDepartmentChoice = (departments, choice) => departments.find((existing) => departmentMatchesChoice(existing, choice));
+const findInactiveDepartment = (choice) => findDepartmentChoice(state.inactiveDepts, choice);
+async function refreshDepartmentLists() {
+  state.depts = await api('GET', '/departments');
+  state.inactiveDepts = state.user?.role === 'owner' ? await api('GET', '/departments/inactive') : [];
+}
+async function reviveDepartment(department, promptKey = 'reviveDepartmentConfirm') {
+  if (!confirm(t(promptKey).replace('{name}', department.name).replace('{code}', department.code))) return null;
+  const revived = await api('PUT', `/departments/${department.id}/active`, { active: true });
+  await refreshDepartmentLists();
+  return state.depts.find((item) => Number(item.id) === Number(department.id)) || revived;
+}
 
 function dur(sec) {
   sec = Math.max(0, Math.round(sec));
@@ -311,9 +345,19 @@ async function api(method, url, body, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.user) { expireSession(); const error = new Error('Session expired'); error.status = 401; throw error; }
   if (!res.ok) {
-    const error = new Error(mediaUnavailableText(data.code, data.reason, data.detail) || data.error || 'Request failed');
+    let departmentMessage = '';
+    if (data.code === 'department_has_blockers') {
+      const blockers = data.blockers || {};
+      departmentMessage = t('departmentBlockers')
+        .replace('{users}', String(blockers.active_employees || 0))
+        .replace('{tasks}', String(blockers.open_tasks || 0))
+        .replace('{tickets}', String(blockers.open_fault_tickets || 0));
+    } else if (data.code === 'admin_department_protected') departmentMessage = t('departmentAdminProtected');
+    else if (data.code === 'department_confirmation_mismatch') departmentMessage = t('departmentConfirmationMismatch');
+    const error = new Error(mediaUnavailableText(data.code, data.reason, data.detail) || departmentMessage || data.error || 'Request failed');
     error.status = res.status;
     error.code = data.code;
+    error.department = data.department;
     if (res.status >= 500 && error.code !== VOICE_NOTES_UNAVAILABLE_CODE) {
       const queued = await enqueue(); if (queued) return queued;
     }
@@ -901,20 +945,50 @@ function emptyOrganizationScreen() {
        <form id="first-dept-form"><label>Department name *</label><input name="name" required minlength="2" maxlength="60" placeholder="e.g. Technical">
        <label>Short code * (2–8 letters/numbers)</label><input name="code" required maxlength="8" pattern="[A-Za-z0-9]{2,8}" placeholder="e.g. TECH">
        <label>Urdu name</label><input name="name_ur" maxlength="120"><label>Icon (optional)</label><input name="icon" maxlength="16" placeholder="🔧">
-       <button class="btn grow" style="margin-top:14px">Create department</button></form>`
+       <button class="btn grow" style="margin-top:14px">${t('addDepartment')}</button></form>
+       <section class="card" style="margin-top:14px"><h2>${t('inactiveDepartments')}</h2><div id="empty-inactive-departments">${t('noInactiveDepartments')}</div></section>`
     : '<p class="muted">No department has been set up yet. Ask your EMS owner to create the first department.</p>';
   $('#app').innerHTML = `<div class="login-wrap"><section class="login-card"><h1>Set up EMS</h1>${ownerForm}<button id="empty-logout" class="btn sec" style="margin-top:12px">${t('logout')}</button></section></div>`;
   $('#empty-logout').onclick = guard(logout);
+  if (state.user?.role === 'owner') {
+    api('GET', '/departments/inactive').then((departments) => {
+      state.inactiveDepts = departments;
+      const container = $('#empty-inactive-departments');
+      if (!container) return;
+      container.innerHTML = departments.length ? departments.map((department) =>
+        `<p><span class="pill blocked">${t('departmentInactiveStatus')}</span> <b>${esc(department.name)}</b> <code>${esc(department.code)}</code> <button class="btn sec sm" data-empty-department-revive="${Number(department.id)}">${t('reviveDepartment')}</button></p>`
+      ).join('') : t('noInactiveDepartments');
+      $$('[data-empty-department-revive]', container).forEach((button) => {
+        button.onclick = guard(async () => {
+          const department = state.inactiveDepts.find((item) => Number(item.id) === Number(button.dataset.emptyDepartmentRevive));
+          if (!department || !(await reviveDepartment(department))) return;
+          state.deptId = Number(state.depts[0]?.id || department.id);
+          await loadConfig();
+          connectSocket();
+          layout();
+          route();
+        });
+      });
+    }).catch((error) => toast(error.message, true));
+  }
   const form = $('#first-dept-form');
   if (form) form.onsubmit = guard(async (event) => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(form));
-    await api('POST', '/departments', values);
-    state.depts = await api('GET', '/departments');
-    state.deptId = state.depts[0]?.id || null;
+    let created;
+    let wasRevived = false;
+    try { created = await api('POST', '/departments', values); }
+    catch (error) {
+      if (error.code !== 'inactive_department_conflict' || !error.department) throw error;
+      created = await reviveDepartment(error.department, 'inactiveDepartmentOffer');
+      if (!created) return;
+      wasRevived = true;
+    }
+    await refreshDepartmentLists();
+    state.deptId = Number(created.id) || state.depts[0]?.id || null;
     if (!state.deptId) throw new Error('Department was created but is not available to this account');
     await loadConfig(); connectSocket(); layout(); route();
-    toast('Department created');
+    toast(wasRevived ? t('departmentRevived') : 'Department created');
   });
 }
 
@@ -1057,6 +1131,10 @@ function layout() {
 function openSearchModal(initial = '') {
   const items = [];
   if (state.user.role === 'owner') items.push({ label: t('departments'), detail: 'Owner setup', hash: '#/departments' });
+  if (allDepts()) state.depts.forEach((department) => items.push({
+    label: department.name, detail: t('department'), hash: '#/live', icon: department.icon || '🏢',
+    departmentId: Number(department.id),
+  }));
   navItems().items.forEach(([hash, icon, label]) => items.push({ label, detail: 'Module', hash, icon }));
   navItems().rts.forEach((rt) => items.push({ label: rt.name, detail: 'Register', hash: `#/rec/${rt.id}`, icon: rt.icon || '📋' }));
   if (canConfig()) ['Departments','Employees','Registers','Fields','Rules','Camera setup'].forEach((section) =>
@@ -1070,10 +1148,24 @@ function openSearchModal(initial = '') {
         || item.label.toLocaleLowerCase().includes(query)
         || item.detail.toLocaleLowerCase().includes(query)).slice(0, 20);
       results.innerHTML = matches.length ? matches.map((item, index) =>
-        `<button type="button" class="global-search-result" data-search-hash="${esc(item.hash)}"><span class="grow"><b>${esc(item.label)}</b><span class="muted small"> · ${esc(item.detail)}</span></span><span>${esc(item.icon || '→')}</span></button>`
+        `<button type="button" class="global-search-result" data-search-hash="${esc(item.hash)}" ${item.departmentId ? `data-search-department="${item.departmentId}"` : ''}><span class="grow"><b>${esc(item.label)}</b><span class="muted small"> · ${esc(item.detail)}</span></span><span>${esc(item.icon || '→')}</span></button>`
       ).join('') : '<div class="muted">No matching departments, modules or registers.</div>';
       $$('[data-search-hash]', results).forEach((button) => {
-        button.onclick = () => { close(); location.hash = button.dataset.searchHash; };
+        button.onclick = guard(async () => {
+          close();
+          if (button.dataset.searchDepartment) {
+            const departmentId = Number(button.dataset.searchDepartment);
+            if (departmentId !== state.deptId) {
+              state.deptId = departmentId;
+              await loadConfig();
+              layout();
+            }
+            if (location.hash === '#/live') route();
+            else location.hash = '#/live';
+            return;
+          }
+          location.hash = button.dataset.searchHash;
+        });
       });
     };
     input.oninput = draw;
@@ -1180,6 +1272,7 @@ views.departments = async (root) => {
     root.innerHTML = '<div class="card">Departments are managed by the owner.</div>';
     return;
   }
+  await refreshDepartmentLists();
   const standardCodes = new Set(DEPARTMENT_CHOICES.map((choice) => choice.code));
   const existingCodes = new Set(state.depts.map((item) => String(item.code || '').trim().toUpperCase()));
   const existingNames = new Set(state.depts.map((item) => String(item.name || '').trim().toLocaleLowerCase()));
@@ -1187,7 +1280,14 @@ views.departments = async (root) => {
     !existingCodes.has(choice.code)
     && !existingNames.has(choice.name.toLocaleLowerCase())
     && !(choice.code === 'ADM' && existingNames.has('admin')));
-  const rows = state.depts.map((item) => `<tr><td>${esc(item.icon || '🏢')}</td><td><b>${esc(item.name)}</b></td><td><code>${esc(item.code)}</code></td><td><span class="pill ${item.active === false ? 'blocked' : 'done'}">${item.active === false ? 'Inactive' : 'Active'}</span></td></tr>`).join('');
+  const activeRows = state.depts.map((item) => {
+    const available = DEPARTMENT_MODULES.filter((module) => !module.codes || module.codes.includes(item.code));
+    const toggles = available.map((module) => `<label class="small" style="display:inline-flex;align-items:center;gap:4px;margin:3px 8px 3px 0"><input type="checkbox" data-module-toggle="${esc(module.key)}" data-dept-id="${Number(item.id)}" ${item.modules?.[module.key] ? 'checked' : ''}>${t(module.label)}</label>`).join('');
+    return `<tr><td>${esc(item.icon || '🏢')}</td><td><b>${esc(item.name)}</b></td><td><code>${esc(item.code)}</code></td><td><span class="pill done">${t('active')}</span></td><td><div>${toggles}</div><span class="muted small">${t('moduleToggleHint')}</span></td><td><button class="btn amber sm" type="button" data-department-deactivate="${Number(item.id)}">${t('deactivateDepartment')}</button></td></tr>`;
+  }).join('');
+  const inactiveRows = state.inactiveDepts.map((item) =>
+    `<tr><td>${esc(item.icon || '🏢')}</td><td><b>${esc(item.name)}</b></td><td><code>${esc(item.code)}</code></td><td><span class="pill blocked">${t('departmentInactiveStatus')}</span></td><td><button class="btn sec sm" type="button" data-department-revive="${Number(item.id)}">${t('reviveDepartment')}</button></td></tr>`
+  ).join('');
   root.innerHTML = `<h2>${t('departments')}</h2>
     <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">${t('addDepartment')}</h3>
       <form id="department-page-form">
@@ -1203,12 +1303,11 @@ views.departments = async (root) => {
         <div class="row end"><button class="btn" type="submit">${t('addDepartment')}</button></div>
       </form>
     </div>
-    <div class="card"><h3 style="margin-top:0">Current departments</h3>
-      ${rows ? `<div class="tablewrap"><table><tr><th></th><th>Name</th><th>Code</th><th>Status</th><th>${t('modules')}</th></tr>${state.depts.map((item) => {
-        const available = DEPARTMENT_MODULES.filter((module) => !module.codes || module.codes.includes(item.code));
-        const toggles = available.map((module) => `<label class="small" style="display:inline-flex;align-items:center;gap:4px;margin:3px 8px 3px 0"><input type="checkbox" data-module-toggle="${esc(module.key)}" data-dept-id="${Number(item.id)}" ${item.modules?.[module.key] ? 'checked' : ''}>${t(module.label)}</label>`).join('');
-        return `<tr><td>${esc(item.icon || '🏢')}</td><td><b>${esc(item.name)}</b></td><td><code>${esc(item.code)}</code></td><td><span class="pill ${item.active === false ? 'blocked' : 'done'}">${item.active === false ? 'Inactive' : 'Active'}</span></td><td><div>${toggles}</div><span class="muted small">${t('moduleToggleHint')}</span></td></tr>`;
-      }).join('')}</table></div>` : '<p class="muted">No departments yet.</p><button class="btn sec sm" type="button" id="departments-first-action">Add the first department</button>'}
+    <div class="card"><h3 style="margin-top:0">${t('departmentCurrentList')}</h3>
+      ${activeRows ? `<div class="tablewrap"><table><tr><th></th><th>${t('department')}</th><th>${t('departmentCode')}</th><th>${t('status')}</th><th>${t('modules')}</th><th></th></tr>${activeRows}</table></div>` : `<p class="muted">${t('noActiveDepartments')}</p>`}
+    </div>
+    <div class="card" style="margin-top:14px"><h3 style="margin-top:0">${t('inactiveDepartments')}</h3>
+      ${inactiveRows ? `<div class="tablewrap"><table><tr><th></th><th>${t('department')}</th><th>${t('departmentCode')}</th><th>${t('status')}</th><th></th></tr>${inactiveRows}</table></div>` : `<p class="muted">${t('noInactiveDepartments')}</p>`}
     </div>`;
   const choice = $('#department-choice', root);
   const customFields = $('#custom-department-fields', root);
@@ -1242,13 +1341,57 @@ views.departments = async (root) => {
       if (!payload) throw new Error('Choose a department');
     }
     if (!confirm(`Create ${payload.name} (${payload.code})?`)) return;
-    const created = await api('POST', '/departments', payload);
-    state.depts = await api('GET', '/departments');
+    let created;
+    let wasRevived = false;
+    const inactive = findInactiveDepartment(payload);
+    if (inactive) {
+      created = await reviveDepartment(inactive, 'inactiveDepartmentOffer');
+      if (!created) return;
+      wasRevived = true;
+    } else {
+      try { created = await api('POST', '/departments', payload); }
+      catch (error) {
+        if (error.code !== 'inactive_department_conflict' || !error.department) throw error;
+        created = await reviveDepartment(error.department, 'inactiveDepartmentOffer');
+        if (!created) return;
+        wasRevived = true;
+      }
+    }
+    await refreshDepartmentLists();
     state.deptId = Number(created.id);
     await loadConfig();
     layout();
     route();
-    toast('Department created');
+    toast(wasRevived ? t('departmentRevived') : 'Department created');
+  });
+  $$('[data-department-deactivate]', root).forEach((button) => {
+    button.onclick = guard(async () => {
+      const departmentId = Number(button.dataset.departmentDeactivate);
+      const department = state.depts.find((item) => Number(item.id) === departmentId);
+      if (!department) return;
+      const confirmation = prompt(t('deactivateDepartmentPrompt')
+        .replace('{code}', department.code).replace('{name}', department.name));
+      if (confirmation === null) return;
+      await api('PUT', `/departments/${departmentId}/active`, { active: false, confirmation });
+      await refreshDepartmentLists();
+      toast(t('departmentDeactivated'));
+      if (Number(state.deptId) === departmentId) {
+        state.deptId = Number(state.depts[0]?.id) || null;
+        if (!state.deptId) { emptyOrganizationScreen(); return; }
+      }
+      await loadConfig();
+      layout();
+      route();
+    });
+  });
+  $$('[data-department-revive]', root).forEach((button) => {
+    button.onclick = guard(async () => {
+      const department = state.inactiveDepts.find((item) => Number(item.id) === Number(button.dataset.departmentRevive));
+      if (!department || !(await reviveDepartment(department))) return;
+      layout();
+      route();
+      toast(t('departmentRevived'));
+    });
   });
   $$('[data-module-toggle]', root).forEach((input) => {
     input.onchange = guard(async () => {
@@ -3676,13 +3819,19 @@ views.admin = async (root, panel) => {
       button.onclick = guard(async () => {
         const template = industryTemplates.find((item) => item.id === button.dataset.templatePreview);
         if (!template) return;
+        await refreshDepartmentLists();
         const previewDepartments = [];
         const previewRegisters = [];
         for (const department of template.departments) {
-          const existing = state.depts.find((item) => item.code === department.code);
-          previewDepartments.push({ code: department.code, name: department.name, existing: Boolean(existing) });
-          if (existing) {
-            const config = await api('GET', `/departments/${existing.id}/config`);
+          const existing = findDepartmentChoice(state.depts, department);
+          const inactive = existing ? null : findInactiveDepartment(department);
+          const current = existing || inactive;
+          previewDepartments.push({
+            code: department.code, name: department.name,
+            existing: Boolean(existing), inactive: Boolean(inactive),
+          });
+          if (current) {
+            const config = await api('GET', `/departments/${current.id}/config`);
             for (const register of template.registers.filter((item) => item.departmentCode === department.code)) {
               previewRegisters.push({
                 departmentCode: department.code,
@@ -3697,24 +3846,35 @@ views.admin = async (root, panel) => {
             }
           }
         }
-        modal(`${esc(template.name)} preview`, `<div class="card"><h3>Departments</h3>${previewDepartments.map((item) => `<p><b>${esc(item.code)} · ${esc(item.name)}</b><span class="pill ${item.existing ? 'done' : 'idle'}">${item.existing ? 'Existing · skip' : 'Create'}</span></p>`).join('')}</div><div class="card"><h3>Registers</h3>${previewRegisters.map((item) => `<p><b>${esc(item.departmentCode)} · ${esc(item.name)}</b> (${item.fields} fields) <span class="pill ${item.existing ? 'done' : 'idle'}">${item.existing ? 'Existing · skip' : 'Create'}</span></p>`).join('') || '<p class="muted">No registers in this template.</p>'}</div>`, (body, close) => {
+        modal(`${esc(template.name)} preview`, `<div class="card"><h3>Departments</h3>${previewDepartments.map((item) => `<p><b>${esc(item.code)} · ${esc(item.name)}</b><span class="pill ${item.inactive ? 'blocked' : item.existing ? 'done' : 'idle'}">${item.inactive ? t('departmentExistingInactive') : item.existing ? t('departmentExistingSkip') : t('departmentCreate')}</span></p>`).join('')}</div><div class="card"><h3>Registers</h3>${previewRegisters.map((item) => `<p><b>${esc(item.departmentCode)} · ${esc(item.name)}</b> (${item.fields} fields) <span class="pill ${item.existing ? 'done' : 'idle'}">${item.existing ? 'Existing · skip' : 'Create'}</span></p>`).join('') || '<p class="muted">No registers in this template.</p>'}</div>`, (body, close) => {
           const apply = document.createElement('div');
           apply.className = 'row end';
           apply.innerHTML = `<button class="btn" type="button">${t('templateApply')}</button>`;
           body.appendChild(apply);
           apply.querySelector('button').onclick = guard(async () => {
-            state.depts = await api('GET', '/departments');
+            await refreshDepartmentLists();
+            for (const department of template.departments) {
+              const inactive = findInactiveDepartment(department);
+              if (!inactive) continue;
+              const revived = await reviveDepartment(inactive, 'inactiveDepartmentOffer');
+              if (!revived) return;
+            }
             let selectedDepartmentId = state.deptId;
             for (const department of template.departments) {
-              let existing = state.depts.find((item) => item.code === department.code);
+              let existing = findDepartmentChoice(state.depts, department);
               if (!existing) {
                 try {
                   const created = await api('POST', '/departments', department);
                   state.depts = await api('GET', '/departments');
                   existing = state.depts.find((item) => Number(item.id) === Number(created.id));
                 } catch (error) {
-                  if (error.status !== 409) throw error;
-                  existing = null;
+                  if (error.code === 'inactive_department_conflict' && error.department) {
+                    existing = await reviveDepartment(error.department, 'inactiveDepartmentOffer');
+                    if (!existing) return;
+                  } else {
+                    if (error.status !== 409) throw error;
+                    existing = null;
+                  }
                 }
               }
               if (!existing) continue;

@@ -1106,6 +1106,119 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('POST', '/api/departments', { code: 'TOOLONG11', name: 'Long Code' }, 'owner')).status, 400);
     assert.equal((await api('POST', '/api/departments', { code: 'QC', name: 'Q' }, 'owner')).status, 400);
     ok('owner department creation rejects duplicate code/name and Admin aliases, including inactive rows; non-owner is forbidden');
+    const inactiveDepartments = await api('GET', '/api/departments/inactive', null, 'owner');
+    assert.equal(inactiveDepartments.status, 200);
+    assert(inactiveDepartments.data.some((department) => department.code === 'OLDTM'));
+    assert.equal((await api('GET', '/api/departments/inactive', null, 'tech.head')).status, 403);
+    assert.equal((await api('PUT', `/api/departments/${r.data.id}/active`, {
+      active: false, confirmation: 'OPS',
+    }, 'tech.head')).status, 403);
+    const protectedAdmin = await api('PUT', `/api/departments/${adminDept.id}/active`, {
+      active: false, confirmation: 'Admin',
+    }, 'owner');
+    assert.equal(protectedAdmin.status, 409);
+    assert.equal(protectedAdmin.data.code, 'admin_department_protected');
+
+    const lifecycleDepartment = await api('POST', '/api/departments', {
+      code: 'LIFE', name: 'Lifecycle Fixture',
+    }, 'owner');
+    assert.equal(lifecycleDepartment.status, 201);
+    const lifecycleId = Number(lifecycleDepartment.data.id);
+    const lifecycleChannelCount = Number((await db.prepare('SELECT COUNT(*) AS count FROM channels WHERE department_id=?').get(lifecycleId)).count);
+    const lifecycleModules = await api('PUT', `/api/departments/${lifecycleId}/modules`, {
+      modules: { camera_wall: true },
+    }, 'owner');
+    assert.equal(lifecycleModules.status, 200);
+    const lifecycleUser = await api('POST', '/api/users', {
+      department_id: lifecycleId, username: 'lifecycle.blocker',
+      full_name: 'Lifecycle Blocker', password: 'a-secure-test-password', role: 'staff',
+    }, 'owner');
+    assert.equal(lifecycleUser.status, 201);
+    const employeeBlock = await api('PUT', `/api/departments/${lifecycleId}/active`, {
+      active: false, confirmation: 'LIFE',
+    }, 'owner');
+    assert.equal(employeeBlock.status, 409);
+    assert.deepEqual(employeeBlock.data.blockers, {
+      open_tasks: 0, open_fault_tickets: 0, active_employees: 1,
+    });
+    const lifecycleUserId = Number(lifecycleUser.data.id);
+    await db.prepare('UPDATE users SET active=0 WHERE id=?').run(lifecycleUserId);
+    const lifecycleStamp = new Date().toISOString();
+    const lifecycleTask = await db.prepare(`INSERT INTO tasks
+      (title,department_id,status,custom,created_at,updated_at)
+      VALUES (?,?,'not_started','{}',?,?)`).run('Open lifecycle blocker', lifecycleId, lifecycleStamp, lifecycleStamp);
+    const taskBlock = await api('PUT', `/api/departments/${lifecycleId}/active`, {
+      active: false, confirmation: 'Lifecycle Fixture',
+    }, 'owner');
+    assert.equal(taskBlock.status, 409);
+    assert.deepEqual(taskBlock.data.blockers, {
+      open_tasks: 1, open_fault_tickets: 0, active_employees: 0,
+    });
+    await db.prepare("UPDATE tasks SET status='done',completed_at=? WHERE id=?").run(lifecycleStamp, lifecycleTask.lastInsertRowid);
+    const lifecycleOwnerId = Number((await db.prepare("SELECT id FROM users WHERE username='owner'").get()).id);
+    const lifecycleTicket = await db.prepare(`INSERT INTO tech_tickets
+      (department_id,requester_id,location,title,sla_due_at,created_at,updated_at)
+      VALUES (?,?, 'Lifecycle area','Lifecycle fault',?,?,?)`).run(
+      lifecycleId, lifecycleUserId, lifecycleStamp, lifecycleStamp, lifecycleStamp,
+    );
+    const ticketBlock = await api('PUT', `/api/departments/${lifecycleId}/active`, {
+      active: false, confirmation: 'LIFE',
+    }, 'owner');
+    assert.equal(ticketBlock.status, 409);
+    assert.deepEqual(ticketBlock.data.blockers, {
+      open_tasks: 0, open_fault_tickets: 1, active_employees: 0,
+    });
+    await db.prepare("UPDATE tech_tickets SET status='closed' WHERE id=?").run(lifecycleTicket.lastInsertRowid);
+    const lifecycleRegister = await db.prepare('INSERT INTO record_types (department_id,code,name) VALUES (?,?,?)')
+      .run(lifecycleId, 'history', 'Lifecycle history');
+    const lifecycleRecord = await db.prepare(`INSERT INTO records
+      (record_type_id,department_id,data,created_by,created_at,updated_at)
+      VALUES (?,?,?, ?,?,?)`).run(
+      lifecycleRegister.lastInsertRowid, lifecycleId, JSON.stringify({ label: 'retained' }),
+      lifecycleOwnerId, lifecycleStamp, lifecycleStamp,
+    );
+    const badConfirmation = await api('PUT', `/api/departments/${lifecycleId}/active`, {
+      active: false, confirmation: 'wrong',
+    }, 'owner');
+    assert.equal(badConfirmation.status, 400);
+    assert.equal(badConfirmation.data.code, 'department_confirmation_mismatch');
+    const deactivated = await api('PUT', `/api/departments/${lifecycleId}/active`, {
+      active: false, confirmation: 'Lifecycle Fixture',
+    }, 'owner');
+    assert.equal(deactivated.status, 200);
+    assert.equal(Number(deactivated.data.active), 0);
+    assert.equal((await api('GET', '/api/departments', null, 'owner')).data.some((department) => Number(department.id) === lifecycleId), false);
+    const inactiveLifecycle = (await api('GET', '/api/departments/inactive', null, 'owner')).data
+      .find((department) => Number(department.id) === lifecycleId);
+    assert(inactiveLifecycle);
+    assert.equal(inactiveLifecycle.modules.camera_wall, true);
+    const inactiveCodeConflict = await api('POST', '/api/departments', {
+      code: 'LIFE', name: 'Different name',
+    }, 'owner');
+    assert.equal(inactiveCodeConflict.status, 409);
+    assert.equal(inactiveCodeConflict.data.code, 'inactive_department_conflict');
+    assert.equal(Number(inactiveCodeConflict.data.department.id), lifecycleId);
+    const inactiveNameConflict = await api('POST', '/api/departments', {
+      code: 'DIFF', name: 'Lifecycle Fixture',
+    }, 'owner');
+    assert.equal(inactiveNameConflict.status, 409);
+    assert.equal(inactiveNameConflict.data.code, 'inactive_department_conflict');
+    assert.equal((await api('POST', '/api/users', {
+      department_id: lifecycleId, username: 'lifecycle.after-deactivate',
+      full_name: 'Blocked Lifecycle Employee', password: 'a-secure-test-password', role: 'staff',
+    }, 'owner')).status, 400);
+    const reactivated = await api('PUT', `/api/departments/${lifecycleId}/active`, { active: true }, 'owner');
+    assert.equal(reactivated.status, 200);
+    assert.equal(Number(reactivated.data.active), 1);
+    assert.equal(reactivated.data.modules.camera_wall, true);
+    assert.deepEqual((await db.prepare(`SELECT action FROM audit_log
+      WHERE entity='department' AND entity_id=? AND action IN ('deactivate','reactivate') ORDER BY id`).all(lifecycleId))
+      .map((entry) => entry.action), ['deactivate', 'reactivate']);
+    assert.equal(Number((await db.prepare('SELECT COUNT(*) AS count FROM channels WHERE department_id=?').get(lifecycleId)).count), lifecycleChannelCount);
+    assert.equal(Number((await db.prepare('SELECT COUNT(*) AS count FROM record_types WHERE id=? AND department_id=?').get(lifecycleRegister.lastInsertRowid, lifecycleId)).count), 1);
+    assert.equal(Number((await db.prepare('SELECT COUNT(*) AS count FROM records WHERE id=? AND department_id=?').get(lifecycleRecord.lastInsertRowid, lifecycleId)).count), 1);
+    assert.equal((await api('GET', '/api/departments/inactive', null, 'owner')).data.some((department) => Number(department.id) === lifecycleId), false);
+    ok('owner-only department deactivate/revive, all blockers, typed confirmation, inactive duplicate offer, audit-safe data and module retention');
     const security = depts.find((d) => d.code === 'SEC');
     const guards = (await api('GET', `/api/users?dept=${security.id}`, null, 'sec.head')).data;
     const host = guards.find((u) => u.username === 'sec.guard1');
