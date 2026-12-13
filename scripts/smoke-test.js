@@ -1,10 +1,11 @@
 // End-to-end smoke test: boots the server on a random port with an in-memory DB and exercises the main flows.
-process.env.ECMS_SKIP_ENV_FILE = '1';
+require('./ui-test-preload');
 process.env.NODE_ENV = 'test';
 require('../server/config');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('node:crypto');
 for (const key of Object.keys(process.env)) {
   if (key.startsWith('SUPABASE_')) process.env[key] = '';
   if (key.startsWith('ASTERISK_AMI_')) process.env[key] = '';
@@ -554,9 +555,11 @@ const ok = (name) => console.log('  PASS', name);
 
     // realtime
     const events = [];
+    const messageEvents = [];
     const sock = io(base, { auth: { token: tokens['tech.sup'] }, transports: ['websocket'] });
     await new Promise((res, rej) => { sock.on('connect', res); sock.on('connect_error', rej); });
     sock.on('task:update', (t) => events.push(t));
+    sock.on('message:new', (message) => messageEvents.push(message));
 
     // custom field on tasks (head adds), then a task uses it
     let r = await api('POST', '/api/fields', { department_id: tech.id, scope: 'task', label: 'Job Card No', type: 'text', required: true }, 'tech.head');
@@ -801,6 +804,13 @@ const ok = (name) => console.log('  PASS', name);
     const voiceData = 'data:audio/webm;base64,GkXfo4Q=';
     const voiceFirst = await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: voiceData }, 'tech.elec', { 'Idempotency-Key': voiceKey });
     const voiceReplay = await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: voiceData }, 'tech.elec', { 'Idempotency-Key': voiceKey });
+    const assertVoiceKeyHidden = (message, source) => assert.equal(
+      Object.prototype.hasOwnProperty.call(message, 'voice_storage_key'),
+      false,
+      `${source} exposed the internal voice storage key`,
+    );
+    assertVoiceKeyHidden(voiceFirst.data, 'voice-note send');
+    assertVoiceKeyHidden(voiceReplay.data, 'idempotent send replay');
     assert.equal(voiceFirst.status, 201); assert.equal(voiceReplay.data.id, voiceFirst.data.id);
     const voiceClientId = 'c0d98a92-97c3-4f69-83be-44c113d61b09';
     const voiceByClient = await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: voiceData, client_id: voiceClientId, client_created_at: '2020-01-01T00:00:00.000Z' }, 'tech.elec');
@@ -808,11 +818,37 @@ const ok = (name) => console.log('  PASS', name);
     const voiceByClientConflict = await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: 'data:audio/webm;base64,GkXfo5Q=', client_id: voiceClientId }, 'tech.elec');
     assert.equal(voiceByClient.status, 201); assert.equal(voiceByClientReplay.status, 200);
     assert.equal(voiceByClientReplay.data.id, voiceByClient.data.id); assert.equal(voiceByClientConflict.status, 409);
+    assertVoiceKeyHidden(voiceByClient.data, 'offline voice-note send');
+    assertVoiceKeyHidden(voiceByClientReplay.data, 'offline voice-note replay');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert(messageEvents.some((message) => message.id === voiceFirst.data.id), 'voice-note realtime event was not emitted');
+    for (const message of messageEvents) assertVoiceKeyHidden(message, 'realtime message event');
+    const voiceList = await api('GET', `/api/channels/${board.id}/messages`, null, 'tech.elec');
+    assertVoiceKeyHidden(voiceList.data.find((message) => message.id === voiceFirst.data.id), 'message list');
+    const voicePage = await api('GET', `/api/channels/${board.id}/messages?after=${Number(voiceFirst.data.id) - 1}`, null, 'tech.elec');
+    assertVoiceKeyHidden(voicePage.data.rows.find((message) => message.id === voiceFirst.data.id), 'message history page');
     const voiceId = voiceFirst.data.body.slice('voice-note:'.length);
     let voiceResponse = await fetch(base + `/api/channels/${board.id}/voice-notes/${voiceId}`, { headers: { Authorization: 'Bearer ' + tokens['tech.elec'] } });
     assert.equal(voiceResponse.status, 200); assert.match(voiceResponse.headers.get('content-type'), /audio\/webm/);
     assert.equal((await api('GET', `/api/channels/${board.id}/voice-notes/${voiceId}`, null, 'ssr.op1')).status, 403);
     assert.equal((await api('POST', `/api/channels/${board.id}/voice-notes`, { mime: 'audio/webm', dataUrl: 'data:audio/webm;base64,Zm9v' }, 'tech.elec')).status, 400);
+    const legacyVoiceId = crypto.randomUUID();
+    const legacyVoice = Buffer.from('GkXfo4Q=', 'base64');
+    await fs.promises.writeFile(path.join(proofDir, `voice-${legacyVoiceId}.webm`), legacyVoice);
+    const legacyVoiceMessage = await db.prepare(`INSERT INTO messages
+      (channel_id,user_id,kind,body,voice_storage_key,created_at)
+      VALUES (?,?, 'discussion', ?, NULL, ?)`).run(
+      board.id,
+      (await db.prepare("SELECT id FROM users WHERE username='tech.elec'").get()).id,
+      `voice-note:${legacyVoiceId}`,
+      new Date().toISOString(),
+    );
+    assert(legacyVoiceMessage.lastInsertRowid);
+    const legacyVoiceResponse = await fetch(base + `/api/channels/${board.id}/voice-notes/${legacyVoiceId}`, {
+      headers: { Authorization: `Bearer ${tokens['tech.elec']}` },
+    });
+    assert.equal(legacyVoiceResponse.status, 200);
+    assert.equal(Buffer.from(await legacyVoiceResponse.arrayBuffer()).toString('base64'), 'GkXfo4Q=');
     ok('voice note upload, private department-scoped playback and idempotent replay');
     await require('./chat-attachments.test').run({ base, tokens, api, db, proofId, voiceId });
     ok('chat attachment signatures, scanner fail-closed, quota, private authorization and legacy media isolation');
@@ -843,7 +879,7 @@ const ok = (name) => console.log('  PASS', name);
       }, 'tech.elec');
       assert.equal(remoteVoice.status, 201, remoteVoice.data.error);
       const remoteVoiceId = remoteVoice.data.body.slice('voice-note:'.length);
-      assert.equal(Object.prototype.hasOwnProperty.call(remoteVoice.data, 'voice_storage_key'), false);
+      assertVoiceKeyHidden(remoteVoice.data, 'remote voice-note response');
       const remoteStorageKey = (await db.prepare('SELECT voice_storage_key FROM messages WHERE body=?')
         .get(remoteVoice.data.body)).voice_storage_key;
       assert.match(remoteStorageKey, /^supabase\//);
@@ -864,6 +900,37 @@ const ok = (name) => console.log('  PASS', name);
       assert.equal((await voiceStorage.get(deleteKey)).toString(), 'fake voice object');
       await voiceStorage.remove(deleteKey);
       await assert.rejects(() => voiceStorage.get(deleteKey), { status: 404 });
+
+      const allowedMimeTypes = ['audio/webm', 'audio/mp4'];
+      const mimeValuesSeenByFakeBucket = [];
+      const strictFakeBucket = {
+        objects: new Map(),
+        async put(key, bytes, contentType) {
+          if (!allowedMimeTypes.includes(contentType)) {
+            throw Object.assign(new Error('Bucket rejects non-exact Content-Type values'), { status: 415 });
+          }
+          mimeValuesSeenByFakeBucket.push(contentType);
+          this.objects.set(key, Buffer.from(bytes));
+        },
+        async get(key) {
+          if (!this.objects.has(key)) throw Object.assign(new Error('Voice note not found'), { status: 404 });
+          return Buffer.from(this.objects.get(key));
+        },
+        async delete(key) { this.objects.delete(key); },
+        async health() { return { available: true, reason: null }; },
+      };
+      voiceStorage.injectBackendForTests(strictFakeBucket);
+      try {
+        await voiceStorage.put(`supabase/${crypto.randomUUID()}.webm`, legacyVoice, 'audio/webm;codecs=opus');
+        await voiceStorage.put(`supabase/${crypto.randomUUID()}.m4a`, legacyVoice, 'audio/mp4;codecs=mp4a.40.2');
+        assert.deepEqual(mimeValuesSeenByFakeBucket, ['audio/webm', 'audio/mp4']);
+        await assert.rejects(
+          () => voiceStorage.put(`supabase/${crypto.randomUUID()}.webm`, legacyVoice, 'audio/mp4'),
+          { status: 400 },
+        );
+      } finally {
+        voiceStorage.injectBackendForTests(null);
+      }
 
       process.env.ECMS_TEST_VOICE_HEALTH_FAIL = '1';
       voiceStorage.resetHealthCache();

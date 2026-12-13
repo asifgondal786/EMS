@@ -65,7 +65,6 @@ function serverEnvironment(databasePath = dbFile, serverPort = port) {
     TMP: process.env.TMP || os.tmpdir(),
     HOME: os.homedir(),
     NODE_ENV: 'test',
-    ECMS_SKIP_ENV_FILE: '1',
     DB_BACKEND: 'sqlite',
     DB_FILE: databasePath,
     DATABASE_URL: '',

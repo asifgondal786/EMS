@@ -4,7 +4,6 @@ const path = require('path');
 const envFile = path.resolve(__dirname, '..', '.env');
 
 function loadEnv(file = envFile, target = process.env) {
-  if (target.ECMS_SKIP_ENV_FILE === '1') return;
   let source;
   try { source = fs.readFileSync(file, 'utf8'); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }

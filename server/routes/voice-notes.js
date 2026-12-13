@@ -130,7 +130,7 @@ r.post('/', auth, requireMediaStorage, validateVoiceReplay, idempotent(async (re
     const voiceId = crypto.randomUUID();
     writingMedia = true;
     storageKey = voiceStorage.createKey(voiceId, type.ext);
-    await voiceStorage.put(storageKey, bytes);
+    await voiceStorage.put(storageKey, bytes, mime);
     writingMedia = false;
     const created = now();
     const info = clientId
@@ -149,6 +149,7 @@ r.post('/', auth, requireMediaStorage, validateVoiceReplay, idempotent(async (re
         throw err(409, 'client_id was already used for different voice-note content');
       }
       const message = await db.prepare('SELECT m.*, u.full_name AS user_name, u.role AS user_role FROM messages m JOIN users u ON u.id=m.user_id WHERE m.id=?').get(existing.id);
+      delete message.voice_storage_key;
       return res.status(200).json(message);
     }
     await audit(req.user.id, 'voice_note', 'message', info.lastInsertRowid, { channel_id: channel.id });

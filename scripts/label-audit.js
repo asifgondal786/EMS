@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-process.env.ECMS_SKIP_ENV_FILE = '1';
+require('./ui-test-preload');
 require('../server/config');
 for (const key of Object.keys(process.env)) {
   if (key.startsWith('SUPABASE_')) process.env[key] = '';

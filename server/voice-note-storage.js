@@ -6,6 +6,7 @@ const { root, inspectAvailability: inspectLocalAvailability } = require('./priva
 
 const BUCKET = 'ecms-chat-voice';
 const MAX_BYTES = 2 * 1024 * 1024;
+const ALLOWED_MIME_TYPES = Object.freeze(['audio/webm', 'audio/mp4']);
 const HEALTH_CACHE_MS = 60 * 1000;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const localKeyPattern = new RegExp(`^local/${UUID}\\.(?:webm|m4a)$`, 'i');
@@ -22,6 +23,15 @@ function storageError(status, message) {
 function checkedKey(key, pattern) {
   if (typeof key !== 'string' || !pattern.test(key)) throw storageError(400, 'Invalid voice note storage key');
   return key;
+}
+
+function normalizeContentType(key, contentType) {
+  const expected = key.endsWith('.m4a') ? 'audio/mp4' : 'audio/webm';
+  const normalized = String(contentType || expected).split(';', 1)[0].trim().toLowerCase();
+  if (!ALLOWED_MIME_TYPES.includes(normalized) || normalized !== expected) {
+    throw storageError(400, 'Voice note content type does not match its file type');
+  }
+  return normalized;
 }
 
 function localPath(key) {
@@ -74,7 +84,7 @@ const localBackend = {
 };
 
 const supabaseBackend = {
-  async put(key, bytes) {
+  async put(key, bytes, contentType) {
     checkedKey(key, remoteKeyPattern);
     const config = remoteConfig();
     if (!config) throw storageError(503, 'Private voice note storage is not configured');
@@ -82,7 +92,7 @@ const supabaseBackend = {
       method: 'POST',
       headers: {
         ...remoteHeaders(config.serviceKey),
-        'Content-Type': key.endsWith('.m4a') ? 'audio/mp4' : 'audio/webm',
+        'Content-Type': contentType,
         'Cache-Control': 'no-store',
         'x-upsert': 'false',
       },
@@ -139,7 +149,10 @@ const supabaseBackend = {
 };
 
 const memoryTestBackend = {
-  async put(key, bytes) {
+  async put(key, bytes, contentType) {
+    if (!ALLOWED_MIME_TYPES.includes(contentType)) {
+      throw storageError(415, 'Voice note content type is not allowed by the private bucket');
+    }
     testObjects.set(key, Buffer.from(bytes));
   },
   async get(key) {
@@ -192,13 +205,14 @@ function createKey(voiceId, extension) {
   return `${selected.name}/${voiceId}.${ext}`;
 }
 
-async function put(key, bytes) {
+async function put(key, bytes, contentType) {
   const selected = selectedBackend();
   checkedKey(key, selected.name === 'local' ? localKeyPattern : remoteKeyPattern);
   if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX_BYTES) {
     throw storageError(413, 'Voice note must be 2 MB or smaller');
   }
-  await selected.backend.put(key, bytes);
+  const normalizedContentType = normalizeContentType(key, contentType);
+  await selected.backend.put(key, bytes, normalizedContentType);
 }
 
 async function get(key) {
