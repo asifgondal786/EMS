@@ -686,7 +686,14 @@ async function main() {
     await adminPage.locator('#side a[href="#/departments"]').click();
     await adminPage.waitForFunction(() => window.location.hash === '#/departments');
     await adminPage.locator('#department-page-form').waitFor({ state: 'visible' });
-    adminPage.on('dialog', (dialog) => dialog.accept());
+    adminPage.on('dialog', async (dialog) => {
+      if (dialog.type() === 'prompt') {
+        const code = dialog.message().match(/Type (\S+) or/);
+        await dialog.accept(code ? code[1] : 'QC');
+      } else {
+        await dialog.accept();
+      }
+    });
     assert.deepEqual(await adminPage.locator('#deptsel option').allTextContents(), ['Admin'],
       'Admin-only fixture must start with exactly one active department.');
     const departmentSelect = adminPage.locator('#department-choice');
@@ -699,25 +706,32 @@ async function main() {
     redactions.push(headPassword);
     const adminFixtureDb = new Database(dbFile);
     let adminDepartmentId;
+    let inactiveSupplyId;
     try {
       adminDepartmentId = adminFixtureDb.prepare("SELECT id FROM departments WHERE name='Admin'").get().id;
-      adminFixtureDb.prepare("INSERT INTO departments (code,name,active) VALUES ('OLD_SUP','Supply, Store & Logistics',0)").run();
+      inactiveSupplyId = adminFixtureDb.prepare("INSERT INTO departments (code,name,active) VALUES ('OLD_SUP','Supply, Store & Logistics',0)").run().lastInsertRowid;
       adminFixtureDb.prepare(`INSERT INTO users (username,password_hash,full_name,role,department_id,created_at)
         VALUES (?,?,?,?,?,?)`).run('setup.head', bcrypt.hashSync(headPassword, 10), 'Setup Head', 'head', adminDepartmentId, new Date().toISOString());
       assert.equal(adminFixtureDb.prepare('SELECT role FROM users WHERE username=?').get('setup.head')?.role,
         'head', 'The non-owner UI fixture was not created in the disposable database.');
     } finally { adminFixtureDb.close(); }
 
+    await adminPage.reload({ waitUntil: 'domcontentloaded' });
+    await adminPage.locator('#side').waitFor({ state: 'visible' });
+    await adminPage.locator('#side a[href="#/departments"]').click();
+    await adminPage.locator('#department-page-form').waitFor({ state: 'visible' });
+    assert.equal(await adminPage.locator(`[data-department-revive="${inactiveSupplyId}"]`).count(), 1,
+      'Inactive departments are not shown separately on the Departments page.');
     await departmentSelect.selectOption('SUP');
+    const inactiveDepartmentReviveResponse = adminPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/departments/${inactiveSupplyId}/active`
+      && response.request().method() === 'PUT');
     await adminPage.locator('#department-page-form button[type="submit"]').click();
-    await adminPage.locator('.toast.err').last().waitFor({ state: 'visible' });
-    assert.match(await adminPage.locator('.toast.err').last().innerText(), /code or name already exists/i,
-      'An inactive department with the same name was not rejected clearly.');
-    assert.deepEqual(await adminPage.locator('#deptsel option').allTextContents(), ['Admin'],
-      'A duplicate inactive department was added to the active department selector.');
-    const cleanupDepartmentFixture = new Database(dbFile);
-    try { cleanupDepartmentFixture.prepare("DELETE FROM departments WHERE code='OLD_SUP' AND active=0").run(); }
-    finally { cleanupDepartmentFixture.close(); }
+    assert.equal((await inactiveDepartmentReviveResponse).status(), 200,
+      'Adding a standard department did not offer to revive the matching inactive one.');
+    await adminPage.locator('#deptsel option').filter({ hasText: 'Supply, Store & Logistics' }).waitFor({ state: 'attached' });
+    assert.equal(await adminPage.locator(`[data-department-revive="${inactiveSupplyId}"]`).count(), 0,
+      'A revived department still appears in the inactive list.');
 
     await departmentSelect.selectOption('CUSTOM');
     await adminPage.locator('#custom-department-name').fill('Quality Control');
@@ -792,7 +806,31 @@ async function main() {
     await adminPage.locator('#side a[href="#/wall"]').waitFor({ state: 'detached' });
     await adminPage.evaluate(() => { window.location.hash = '#/wall'; });
     await adminPage.getByText('This module is turned off for the selected department.').waitFor({ state: 'visible' });
-    console.log('PASS owner enables Camera Wall for custom Quality Control, uses guided setup, adds a camera, then disables the module');
+    await adminPage.locator('#side a[href="#/departments"]').click();
+    const deactivateQualityResponse = adminPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/departments/${qualityDepartmentId}/active`
+      && response.request().method() === 'PUT');
+    await adminPage.locator(`[data-department-deactivate="${qualityDepartmentId}"]`).click();
+    assert.equal((await deactivateQualityResponse).status(), 200,
+      'Owner could not deactivate an empty custom department after typed confirmation.');
+    await adminPage.locator('#deptsel option').filter({ hasText: 'Quality Control' }).waitFor({ state: 'detached' });
+    await adminPage.locator(`[data-department-revive="${qualityDepartmentId}"]`).waitFor({ state: 'attached' });
+    const reviveQualityResponse = adminPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/departments/${qualityDepartmentId}/active`
+      && response.request().method() === 'PUT');
+    await adminPage.locator(`[data-department-revive="${qualityDepartmentId}"]`).click();
+    assert.equal((await reviveQualityResponse).status(), 200, 'Owner could not revive the custom department.');
+    await adminPage.locator('#deptsel option').filter({ hasText: 'Quality Control' }).waitFor({ state: 'attached' });
+    assert.equal(await adminPage.locator(`[data-module-toggle="camera_wall"][data-dept-id="${qualityDepartmentId}"]`).isChecked(),
+      false, 'Reviving the department changed its disabled Camera Wall module flag.');
+    const qualityPreserved = new Database(dbFile);
+    try {
+      const cameraRegister = qualityPreserved.prepare("SELECT id FROM record_types WHERE department_id=? AND code='camera'").get(Number(qualityDepartmentId));
+      assert(cameraRegister, 'Reviving the department lost its Camera Wall register.');
+      assert.equal(qualityPreserved.prepare('SELECT COUNT(*) AS count FROM records WHERE record_type_id=?').get(cameraRegister.id).count,
+        1, 'Reviving the department lost its camera record.');
+    } finally { qualityPreserved.close(); }
+    console.log('PASS owner enables Camera Wall, sets it up, preserves its data/module flag across deactivate and revive');
 
     const sharedContextPage = await context.newPage();
     const restoredOwnerRefresh = sharedContextPage.waitForResponse((response) =>
@@ -830,6 +868,8 @@ async function main() {
     await nonOwnerPage.evaluate(() => { window.location.hash = '#/departments'; });
     await nonOwnerPage.getByText('Departments are managed by the owner.').waitFor({ state: 'visible' });
     assert.equal(await nonOwnerPage.locator('[data-module-toggle]').count(), 0, 'A non-owner sees department module toggles.');
+    assert.equal(await nonOwnerPage.locator('[data-department-deactivate], [data-department-revive]').count(), 0,
+      'A non-owner sees department lifecycle controls.');
     const nonOwnerModuleStatus = await nonOwnerPage.evaluate(async (id) => {
       const token = sessionStorage.getItem('ecmsToken');
       const response = await fetch(`/api/departments/${id}/modules`, {
@@ -840,6 +880,23 @@ async function main() {
       return response.status;
     }, qualityDepartmentId);
     assert.equal(nonOwnerModuleStatus, 403, 'A non-owner module update request was not denied.');
+    const nonOwnerDepartmentStatus = await nonOwnerPage.evaluate(async (id) => {
+      const token = sessionStorage.getItem('ecmsToken');
+      const response = await fetch(`/api/departments/${id}/active`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ active: false, confirmation: 'QC' }),
+      });
+      return response.status;
+    }, qualityDepartmentId);
+    assert.equal(nonOwnerDepartmentStatus, 403, 'A non-owner department lifecycle request was not denied.');
+    const nonOwnerInactiveList = await nonOwnerPage.evaluate(async () => {
+      const token = sessionStorage.getItem('ecmsToken');
+      return (await fetch('/api/departments/inactive', {
+        headers: { Authorization: `Bearer ${token}` },
+      })).status;
+    });
+    assert.equal(nonOwnerInactiveList, 403, 'A non-owner can read the inactive department list.');
     const nonOwnerCreateStatus = await nonOwnerPage.evaluate(async () => {
       const token = sessionStorage.getItem('ecmsToken');
       const response = await fetch('/api/departments', {
@@ -1186,13 +1243,40 @@ async function main() {
     }
     assert.equal(await adminPage.evaluate(() => performance.getEntriesByType('navigation').length), navigationCount,
       'Creating departments unexpectedly reloaded the page.');
+    await adminPage.locator('#side a[href="#/departments"]').click();
+    const supplyDepartmentId = await adminPage.locator('#deptsel option').filter({ hasText: 'Supply, Store & Logistics' }).getAttribute('value');
+    assert(supplyDepartmentId, 'The revived Supply department is missing before lifecycle tests.');
+    await adminPage.locator('#deptsel').selectOption(supplyDepartmentId);
+    await adminPage.waitForFunction(() => window.location.hash === '#/live');
+    await adminPage.locator('#side a[href="#/departments"]').click();
+    const deactivateSupplyResponse = adminPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/departments/${supplyDepartmentId}/active`
+      && response.request().method() === 'PUT');
+    await adminPage.locator(`[data-department-deactivate="${supplyDepartmentId}"]`).click();
+    assert.equal((await deactivateSupplyResponse).status(), 200,
+      'Owner could not deactivate an unused department by typing its code.');
+    await adminPage.locator('#deptsel option').filter({ hasText: 'Supply, Store & Logistics' }).waitFor({ state: 'detached' });
+    await adminPage.locator(`[data-department-revive="${supplyDepartmentId}"]`).waitFor({ state: 'attached' });
+    assert.equal(await adminPage.locator('#side a[href="#/supply"]').count(), 0,
+      'The selected active department sidebar still exposed the inactive Supply module.');
+    await adminPage.keyboard.press('Control+k');
+    await adminPage.locator('#global-search').fill('Supply, Store & Logistics');
+    assert.equal(await adminPage.locator('[data-search-department]').count(), 0,
+      'Ctrl+K search included an inactive department.');
+    await adminPage.locator('.modal .x').click();
     await adminPage.locator('#side a[href="#/admin"]').click();
     await adminPage.waitForFunction(() => window.location.hash === '#/admin');
     await adminPage.locator('#toggle-setup-sections').click();
     await adminPage.locator('#industry-template-card').waitFor({ state: 'visible' });
     await adminPage.locator('[data-template-preview="workshop-fleet"]').click();
     await adminPage.locator('.modal').waitFor({ state: 'visible' });
+    await adminPage.locator('.modal').getByText('Inactive · revive to apply', { exact: true }).waitFor({ state: 'visible' });
+    const reviveSupplyForTemplate = adminPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/departments/${supplyDepartmentId}/active`
+      && response.request().method() === 'PUT');
     await adminPage.getByRole('button', { name: 'Apply template', exact: true }).click();
+    assert.equal((await reviveSupplyForTemplate).status(), 200,
+      'Applying an industry template did not offer to revive its matching inactive department.');
     await adminPage.locator('.modal').waitFor({ state: 'detached' });
     const departmentCountAfterFirstApply = await adminPage.locator('#deptsel option').count();
     await adminPage.locator('#toggle-setup-sections').click();
