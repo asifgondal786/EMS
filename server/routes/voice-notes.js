@@ -7,6 +7,7 @@ const { idempotent } = require('../idempotency');
 const { auth, canAccessDept } = require('../auth');
 const { emitDept, emitOrg } = require('../realtime');
 const mediaStorage = require('../private-media-storage');
+const voiceStorage = require('../voice-note-storage');
 
 const r = express.Router({ mergeParams: true });
 const root = mediaStorage.root;
@@ -31,12 +32,15 @@ async function requireMediaStorage(req, res, next) {
     const channel = await getChannel(req, res, true);
     if (!channel) return;
     req.voiceChannel = channel;
-    const storageStatus = await mediaStorage.inspectAvailability();
+    const storageStatus = await voiceStorage.inspectAvailability();
     if (!storageStatus.available) {
       return res.status(503).json({
-        error: 'Voice notes need server storage that this deployment does not have yet.',
+        error: storageStatus.detail === 'storage_not_configured' || storageStatus.detail === 'bucket_not_configured'
+          ? 'Private voice note storage is not configured.'
+          : 'Voice note storage is unavailable.',
         code: STORAGE_UNAVAILABLE,
         reason: storageStatus.reason,
+        detail: storageStatus.detail || null,
       });
     }
     return next();
@@ -78,6 +82,7 @@ async function findVoiceFile(voiceId) {
 async function sameVoiceContent(message, bytes) {
   const match = /^voice-note:([0-9a-f-]{36})$/i.exec(message.body || '');
   if (!match) return false;
+  if (message.voice_storage_key) return (await voiceStorage.get(message.voice_storage_key)).equals(bytes);
   const file = await findVoiceFile(match[1]);
   if (!file) throw err(500, 'Existing voice note file is unavailable');
   return (await fs.promises.readFile(file)).equals(bytes);
@@ -98,14 +103,16 @@ async function validateVoiceReplay(req, res, next) {
       return res.status(409).json({ error: 'client_id was already used for different voice-note content' });
     }
     if (req.get('Idempotency-Key')) return next();
-    return res.status(200).json(await db.prepare('SELECT m.*, u.full_name AS user_name, u.role AS user_role FROM messages m JOIN users u ON u.id=m.user_id WHERE m.id=?').get(existing.id));
+    const message = await db.prepare('SELECT m.*, u.full_name AS user_name, u.role AS user_role FROM messages m JOIN users u ON u.id=m.user_id WHERE m.id=?').get(existing.id);
+    delete message.voice_storage_key;
+    return res.status(200).json(message);
   } catch (error) {
     return res.status(error.status || 500).json({ error: error.status ? error.message : 'Could not validate voice note replay' });
   }
 }
 
 r.post('/', auth, requireMediaStorage, validateVoiceReplay, idempotent(async (req, res) => {
-  let file;
+  let storageKey;
   let writingMedia = false;
   try {
     const channel = req.voiceChannel || await getChannel(req, res, true); if (!channel) return;
@@ -122,40 +129,50 @@ r.post('/', auth, requireMediaStorage, validateVoiceReplay, idempotent(async (re
     }
     const voiceId = crypto.randomUUID();
     writingMedia = true;
-    await fs.promises.mkdir(root, { recursive: true });
-    file = path.join(root, `voice-${voiceId}.${type.ext}`);
-    await fs.promises.writeFile(file, bytes, { flag: 'wx', mode: 0o640 });
+    storageKey = voiceStorage.createKey(voiceId, type.ext);
+    await voiceStorage.put(storageKey, bytes, mime);
     writingMedia = false;
     const created = now();
     const info = clientId
       ? await db.prepare(`INSERT INTO messages
-          (channel_id,user_id,kind,body,created_at,client_id,client_created_at)
-          VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
-        .run(channel.id, req.user.id, 'discussion', `voice-note:${voiceId}`, created, clientId, clientCreatedAt)
-      : await db.prepare('INSERT INTO messages (channel_id,user_id,kind,body,created_at) VALUES (?,?,?,?,?)')
-        .run(channel.id, req.user.id, 'discussion', `voice-note:${voiceId}`, created);
+          (channel_id,user_id,kind,body,voice_storage_key,created_at,client_id,client_created_at)
+          VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
+        .run(channel.id, req.user.id, 'discussion', `voice-note:${voiceId}`, storageKey, created, clientId, clientCreatedAt)
+      : await db.prepare('INSERT INTO messages (channel_id,user_id,kind,body,voice_storage_key,created_at) VALUES (?,?,?,?,?,?)')
+        .run(channel.id, req.user.id, 'discussion', `voice-note:${voiceId}`, storageKey, created);
     if (!info.changes) {
-      await fs.promises.unlink(file);
-      file = null;
+      await voiceStorage.remove(storageKey);
+      storageKey = null;
       const existing = await db.prepare("SELECT * FROM messages WHERE channel_id=? AND user_id=? AND client_id=? AND kind='discussion'")
         .get(channel.id, req.user.id, clientId);
       if (!existing || !(await sameVoiceContent(existing, bytes))) {
         throw err(409, 'client_id was already used for different voice-note content');
       }
       const message = await db.prepare('SELECT m.*, u.full_name AS user_name, u.role AS user_role FROM messages m JOIN users u ON u.id=m.user_id WHERE m.id=?').get(existing.id);
+      delete message.voice_storage_key;
       return res.status(200).json(message);
     }
     await audit(req.user.id, 'voice_note', 'message', info.lastInsertRowid, { channel_id: channel.id });
     const message = await db.prepare('SELECT m.*, u.full_name AS user_name, u.role AS user_role FROM messages m JOIN users u ON u.id=m.user_id WHERE m.id=?').get(info.lastInsertRowid);
+    delete message.voice_storage_key;
     if (channel.department_id) emitDept(channel.department_id, 'message:new', message); else emitOrg('message:new', message);
     return res.status(201).json(message);
   } catch (error) {
-    if (file) await fs.promises.unlink(file).catch(() => {});
+    if (storageKey) {
+      try { await voiceStorage.remove(storageKey); }
+      catch (cleanupError) {
+        console.error('Could not remove an uncommitted voice note.', { code: cleanupError.code || 'UNKNOWN' });
+      }
+    }
     if (writingMedia) {
+      const storageStatus = await voiceStorage.inspectAvailability();
       return res.status(503).json({
-        error: 'Voice notes need server storage that this deployment does not have yet.',
+        error: storageStatus.detail === 'storage_not_configured' || storageStatus.detail === 'bucket_not_configured'
+          ? 'Private voice note storage is not configured.'
+          : 'Voice note storage is unavailable.',
         code: STORAGE_UNAVAILABLE,
-        reason: process.env.VERCEL ? 'storage_not_durable' : 'storage_unavailable',
+        reason: storageStatus.reason || 'storage_unavailable',
+        detail: storageStatus.detail || null,
       });
     }
     return res.status(error.status || 500).json({ error: error.status ? error.message : 'Could not save voice note' });
@@ -168,17 +185,37 @@ r.get('/:voiceId', auth, async (req, res) => {
     if (!/^[0-9a-f-]{36}$/i.test(req.params.voiceId)) return res.status(404).json({ error: 'Voice note not found' });
     const message = await db.prepare("SELECT id FROM messages WHERE channel_id=? AND body=? AND kind='discussion'").get(channel.id, `voice-note:${req.params.voiceId}`);
     if (!message) return res.status(404).json({ error: 'Voice note not found' });
-    const files = ['webm', 'm4a'].map((ext) => path.join(root, `voice-${req.params.voiceId}.${ext}`));
-    let file = null;
-    for (const candidate of files) { try { await fs.promises.access(candidate); file = candidate; break; } catch (_) {} }
-    if (!file) return res.status(404).json({ error: 'Voice note file is unavailable' });
+    const voice = await db.prepare("SELECT voice_storage_key FROM messages WHERE channel_id=? AND body=? AND kind='discussion'")
+      .get(channel.id, `voice-note:${req.params.voiceId}`);
+    if (!voice) return res.status(404).json({ error: 'Voice note not found' });
+    let bytes;
+    let mime;
+    if (voice.voice_storage_key) {
+      bytes = await voiceStorage.get(voice.voice_storage_key);
+      mime = voice.voice_storage_key.endsWith('.m4a') ? 'audio/mp4' : 'audio/webm';
+    } else {
+      const files = ['webm', 'm4a'].map((ext) => path.join(root, `voice-${req.params.voiceId}.${ext}`));
+      let file = null;
+      for (const candidate of files) {
+        try { await fs.promises.access(candidate); file = candidate; break; }
+        catch (error) { if (error.code !== 'ENOENT') throw error; }
+      }
+      if (!file) return res.status(404).json({ error: 'Voice note file is unavailable' });
+      bytes = await fs.promises.readFile(file);
+      mime = file.endsWith('.m4a') ? 'audio/mp4' : 'audio/webm';
+    }
     res.set('Cache-Control', 'private, no-store');
     res.set('X-Content-Type-Options', 'nosniff');
-    const bytes = await fs.promises.readFile(file);
-    res.type(file.endsWith('.m4a') ? 'audio/mp4' : 'audio/webm');
+    res.type(mime);
     res.set('Content-Length', String(bytes.length));
     return res.send(bytes);
-  } catch (_) { return res.status(500).json({ error: 'Could not load voice note' }); }
+  } catch (error) {
+    if (error.status === 404) return res.status(404).json({ error: 'Voice note file is unavailable' });
+    if (error.status === 502 || error.status === 503) {
+      return res.status(503).json({ error: 'Voice note storage is unavailable', code: STORAGE_UNAVAILABLE });
+    }
+    return res.status(500).json({ error: 'Could not load voice note' });
+  }
 });
 
 module.exports = r;

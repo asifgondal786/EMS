@@ -352,8 +352,15 @@ async function run({ base, tokens, api, db, proofId, voiceId }) {
     if (proofId) assert(fs.existsSync(path.join(process.env.PRIVATE_MEDIA_DIR, `${proofId}.png`))
       || fs.readdirSync(process.env.PRIVATE_MEDIA_DIR).some((name) => name.startsWith(proofId)),
     'legacy task proof stays outside the attachment namespace');
-    if (voiceId) assert(fs.existsSync(path.join(process.env.PRIVATE_MEDIA_DIR, `voice-${voiceId}.webm`)),
-      'legacy voice note stays untouched');
+    if (voiceId) {
+      const voice = await db.prepare("SELECT voice_storage_key FROM messages WHERE body=?").get(`voice-note:${voiceId}`);
+      const currentPath = voice && voice.voice_storage_key && voice.voice_storage_key.startsWith('local/')
+        ? path.join(process.env.PRIVATE_MEDIA_DIR, voice.voice_storage_key.slice('local/'.length)) : null;
+      const currentExists = currentPath && fs.existsSync(currentPath);
+      const legacyExists = fs.existsSync(path.join(process.env.PRIVATE_MEDIA_DIR, `voice-${voiceId}.webm`));
+      assert(currentExists || legacyExists,
+        `stored or legacy voice note remains outside the attachment namespace (storage key: ${voice?.voice_storage_key || 'missing'})`);
+    }
     assert(!fs.readdirSync(storage.attachmentRoot, { recursive: true }).some((name) => String(name).endsWith('.part')),
       'temporary uploads are not retained after handled outcomes');
   } finally {

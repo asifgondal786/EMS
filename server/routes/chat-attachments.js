@@ -11,6 +11,7 @@ const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept } = require('../auth');
 const scanner = require('../chat-attachment-scanner');
 const storage = require('../chat-attachment-storage');
+const voiceStorage = require('../voice-note-storage');
 const { tablesReady } = require('../chat-attachment-readiness');
 
 const r = asyncRouter();
@@ -218,6 +219,7 @@ async function finishScan(id, storageKey, scanStatus, userId, channelId) {
 r.get('/chat/attachments/capability', auth, async (_req, res) => {
   const ready = await tablesReady(db);
   const mediaStorage = await storage.inspectAvailability();
+  const voiceStatus = await voiceStorage.inspectAvailability();
   const scannerAvailable = ready && mediaStorage.available ? await scanner.isAvailable() : false;
   const reason = !ready ? 'not_ready'
     : !mediaStorage.available ? mediaStorage.reason
@@ -227,8 +229,9 @@ r.get('/chat/attachments/capability', auth, async (_req, res) => {
     imageEnabled: ready && mediaStorage.available && scannerAvailable,
     imageMaxBytes: IMAGE_LIMIT,
     userQuotaBytes: USER_QUOTA,
-    voiceNotesEnabled: mediaStorage.available,
-    voiceNotesReason: mediaStorage.reason,
+    voiceNotesEnabled: voiceStatus.available,
+    voiceNotesReason: voiceStatus.reason,
+    voiceNotesDetail: voiceStatus.detail || null,
     reason,
   });
 });
@@ -241,9 +244,7 @@ r.post('/channels/:id/attachments', auth, uploadLimiter, async (req, res) => {
 
   const mediaStorage = await storage.inspectAvailability();
   if (!mediaStorage.available) {
-    const message = mediaStorage.reason === 'storage_not_durable'
-      ? 'Chat attachments need durable server storage.'
-      : 'Chat attachment storage is unavailable.';
+    const message = 'Chat attachments are not available yet.';
     return res.status(503).json({ error: message, code: mediaStorage.reason });
   }
 

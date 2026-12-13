@@ -41,11 +41,14 @@ async function messageAttachments(messageId) {
   }
 }
 
-const hydrate = async (m, attachmentTablesReady = true) => ({
-  ...m,
-  acks: m.kind === 'notice' ? (await db.prepare('SELECT COUNT(*) n FROM notice_acks WHERE message_id=?').get(m.id)).n : undefined,
-  attachments: attachmentTablesReady ? await messageAttachments(m.id) : [],
-});
+const hydrate = async (m, attachmentTablesReady = true) => {
+  const { voice_storage_key: _voiceStorageKey, ...message } = m;
+  return {
+    ...message,
+    acks: m.kind === 'notice' ? (await db.prepare('SELECT COUNT(*) n FROM notice_acks WHERE message_id=?').get(m.id)).n : undefined,
+    attachments: attachmentTablesReady ? await messageAttachments(m.id) : [],
+  };
+};
 
 const selectMsg = `SELECT m.*, u.full_name AS user_name, u.role AS user_role,
     t.status AS task_status, t.progress AS task_progress, t.title AS task_title,

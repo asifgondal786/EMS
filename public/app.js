@@ -94,14 +94,16 @@ Object.assign(I18N.en, {
   voiceOfflineReason: 'Audio is not cached, so voice notes cannot play offline.',
   attachImage: 'Attach image',
   attachmentOfflineReason: 'Attachments can only be uploaded while online.',
-  attachmentUnavailableReason: 'Attachments are temporarily disabled because secure scanning is unavailable.',
-  attachmentStorageNotDurableReason: 'Attachments need durable server storage, which this deployment does not have yet.',
-  attachmentStorageUnavailableReason: 'Attachments need writable server storage, which is currently unavailable.',
+  attachmentUnavailableReason: 'Chat attachments are not available yet.',
+  attachmentStorageNotDurableReason: 'Chat attachments are not available yet.',
+  attachmentStorageUnavailableReason: 'Chat attachments are not available yet.',
   chatLoading: 'Loading chat…',
   chatLoadFailed: 'Could not load this chat. Select the board to try again.',
   attachmentNotReadyReason: 'Attachments are not ready yet. Try again after the update is applied.',
   voiceStorageNotDurableReason: 'Voice notes need server storage that this deployment does not have yet.',
   voiceStorageUnavailableReason: 'Voice notes need writable server storage, which is currently unavailable.',
+  voiceStorageNotConfiguredReason: 'Voice notes need the private storage bucket and server configuration.',
+  voiceStorageHealthFailedReason: 'Private voice note storage is currently unreachable.',
   attachmentSizeError: 'Images must be 5 MB or smaller.',
   attachmentTypeError: 'Choose a JPEG, PNG or WebP image.',
   uploadingAttachment: 'Uploading and scanning…',
@@ -184,14 +186,16 @@ Object.assign(I18N.ur, {
   voiceOfflineReason: 'آڈیو محفوظ نہیں، اس لیے آف لائن وائس نوٹ نہیں چل سکتا۔',
   attachImage: 'تصویر منسلک کریں',
   attachmentOfflineReason: 'منسلکات صرف آن لائن اپ لوڈ ہو سکتی ہیں۔',
-  attachmentUnavailableReason: 'محفوظ اسکینر دستیاب نہیں، اس لیے منسلکات عارضی طور پر بند ہیں۔',
-  attachmentStorageNotDurableReason: 'منسلکات کے لیے مستقل سرور اسٹوریج درکار ہے، جو اس تعیناتی میں دستیاب نہیں۔',
-  attachmentStorageUnavailableReason: 'منسلکات کے لیے قابلِ تحریر سرور اسٹوریج درکار ہے، جو فی الحال دستیاب نہیں۔',
+  attachmentUnavailableReason: 'چیٹ منسلکات ابھی دستیاب نہیں ہیں۔',
+  attachmentStorageNotDurableReason: 'چیٹ منسلکات ابھی دستیاب نہیں ہیں۔',
+  attachmentStorageUnavailableReason: 'چیٹ منسلکات ابھی دستیاب نہیں ہیں۔',
   chatLoading: 'چیٹ لوڈ ہو رہی ہے…',
   chatLoadFailed: 'یہ چیٹ لوڈ نہیں ہو سکی۔ دوبارہ کوشش کے لیے بورڈ منتخب کریں۔',
   attachmentNotReadyReason: 'منسلکات ابھی تیار نہیں۔ اپ ڈیٹ کے بعد دوبارہ کوشش کریں۔',
   voiceStorageNotDurableReason: 'وائس نوٹس کے لیے سرور اسٹوریج درکار ہے، جو اس تعیناتی میں دستیاب نہیں۔',
   voiceStorageUnavailableReason: 'وائس نوٹس کے لیے قابلِ تحریر سرور اسٹوریج درکار ہے، جو فی الحال دستیاب نہیں۔',
+  voiceStorageNotConfiguredReason: 'وائس نوٹس کے لیے نجی اسٹوریج بکٹ اور سرور کنفیگریشن درکار ہے۔',
+  voiceStorageHealthFailedReason: 'نجی وائس نوٹ اسٹوریج سے فی الحال رابطہ نہیں ہو رہا۔',
   attachmentSizeError: 'تصویر 5 ایم بی یا اس سے چھوٹی ہونی چاہیے۔',
   attachmentTypeError: 'JPEG، PNG یا WebP تصویر منتخب کریں۔',
   uploadingAttachment: 'اپ لوڈ اور اسکین ہو رہا ہے…',
@@ -201,12 +205,13 @@ Object.assign(I18N.ur, {
   attachmentScanFailed: 'اپ لوڈ مسترد یا قرنطینہ ہوا۔ جاری رکھنے سے پہلے اسے ہٹائیں۔',
 });
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
-const mediaUnavailableText = (code, reason) => {
+const mediaUnavailableText = (code, reason, detail) => {
   if (code === VOICE_NOTES_UNAVAILABLE_CODE) {
+    if (detail === 'storage_not_configured' || detail === 'bucket_not_configured') return t('voiceStorageNotConfiguredReason');
+    if (detail === 'storage_health_failed') return t('voiceStorageHealthFailedReason');
     return reason === 'storage_not_durable' ? t('voiceStorageNotDurableReason') : t('voiceStorageUnavailableReason');
   }
-  if (code === 'storage_not_durable') return t('attachmentStorageNotDurableReason');
-  if (code === 'storage_unavailable') return t('attachmentStorageUnavailableReason');
+  if (code === 'storage_not_durable' || code === 'storage_unavailable') return t('attachmentUnavailableReason');
   return '';
 };
 
@@ -306,7 +311,7 @@ async function api(method, url, body, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.user) { expireSession(); const error = new Error('Session expired'); error.status = 401; throw error; }
   if (!res.ok) {
-    const error = new Error(mediaUnavailableText(data.code, data.reason) || data.error || 'Request failed');
+    const error = new Error(mediaUnavailableText(data.code, data.reason, data.detail) || data.error || 'Request failed');
     error.status = res.status;
     error.code = data.code;
     if (res.status >= 500 && error.code !== VOICE_NOTES_UNAVAILABLE_CODE) {
@@ -1992,6 +1997,9 @@ views.chat = async (root) => {
     };
     const voiceNoteDisabledReason = () => {
       if (attachmentCapability && attachmentCapability.voiceNotesEnabled === false) {
+        if (attachmentCapability.voiceNotesDetail === 'storage_not_configured'
+          || attachmentCapability.voiceNotesDetail === 'bucket_not_configured') return t('voiceStorageNotConfiguredReason');
+        if (attachmentCapability.voiceNotesDetail === 'storage_health_failed') return t('voiceStorageHealthFailedReason');
         return attachmentCapability.voiceNotesReason === 'storage_not_durable'
           ? t('voiceStorageNotDurableReason') : t('voiceStorageUnavailableReason');
       }
@@ -2093,7 +2101,7 @@ views.chat = async (root) => {
             return;
           }
           if (xhr.status < 200 || xhr.status >= 300) {
-            const error = new Error(mediaUnavailableText(result.code, result.reason) || result.error || 'Could not upload this attachment.');
+            const error = new Error(mediaUnavailableText(result.code, result.reason, result.detail) || result.error || 'Could not upload this attachment.');
             error.attachmentId = result.attachment_id;
             reject(error);
             return;

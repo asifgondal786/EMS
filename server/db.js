@@ -415,6 +415,7 @@ CREATE TABLE IF NOT EXISTS messages (
   kind TEXT NOT NULL DEFAULT 'discussion'
     CHECK (kind IN ('discussion','task','query','notice','status','suggestion')),
   body TEXT NOT NULL,
+  voice_storage_key TEXT,
   task_id INTEGER REFERENCES tasks(id),
   reply_to INTEGER REFERENCES messages(id),
   created_at TEXT NOT NULL
