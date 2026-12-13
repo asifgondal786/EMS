@@ -16,6 +16,7 @@ const {
 
 const r = asyncRouter();
 const ROLES = ['owner', 'head', 'supervisor', 'staff', 'field', 'auditor', 'itadmin'];
+const OFFLINE_PIN_ROLES = ['head', 'supervisor', 'staff', 'field'];
 const departmentConflictError = 'A department with this code or name already exists';
 
 async function findDepartmentConflict(code, name) {
@@ -60,6 +61,45 @@ r.post('/auth/kiosk-pin', auth, async (req, res) => {
   await db.prepare('UPDATE users SET kiosk_pin_hash=? WHERE id=?').run(pin ? bcrypt.hashSync(pin, 10) : null, user.id);
   await audit(user.id, pin ? 'set_kiosk_pin' : 'remove_kiosk_pin', 'user', user.id);
   res.json({ ok: true, enabled: !!pin });
+});
+
+function offlineLoginPolicyResponse(policy) {
+  return {
+    enabled: Boolean(policy.enabled),
+    max_age_days: Number(policy.max_age_days),
+    allowed_roles: OFFLINE_PIN_ROLES,
+  };
+}
+
+r.get('/auth/offline-policy', auth, async (req, res) => {
+  if (req.user.role !== 'owner') return res.status(403).json({ error: 'Only the owner can view offline PIN policy' });
+  const policy = await db.prepare('SELECT enabled,max_age_days FROM offline_login_policy WHERE id=1').get();
+  if (!policy) return res.status(503).json({ error: 'Offline PIN policy is not initialized' });
+  res.json(offlineLoginPolicyResponse(policy));
+});
+
+r.put('/auth/offline-policy', auth, async (req, res) => {
+  if (req.user.role !== 'owner') return res.status(403).json({ error: 'Only the owner can change offline PIN policy' });
+  const { enabled, max_age_days: maxAgeDays } = req.body || {};
+  if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled must be true or false' });
+  if (!Number.isInteger(maxAgeDays) || maxAgeDays < 1 || maxAgeDays > 7) {
+    return res.status(400).json({ error: 'max_age_days must be an integer from 1 to 7' });
+  }
+  const updatedAt = now();
+  const enabledValue = dialect === 'postgres' ? enabled : Number(enabled);
+  await db.transaction(async () => {
+    await db.prepare(`UPDATE offline_login_policy
+      SET enabled=?,max_age_days=?,updated_by=?,updated_at=? WHERE id=1`)
+      .run(enabledValue, maxAgeDays, req.user.id, updatedAt);
+    await audit(req.user.id, 'update', 'offline_login_policy', 1, {
+      enabled,
+      max_age_days: maxAgeDays,
+      allowed_roles: OFFLINE_PIN_ROLES,
+    });
+  })();
+  const policy = await db.prepare('SELECT enabled,max_age_days FROM offline_login_policy WHERE id=1').get();
+  if (!policy) return res.status(503).json({ error: 'Offline PIN policy is not initialized' });
+  res.json(offlineLoginPolicyResponse(policy));
 });
 
 const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_name, role: u.role, department_id: u.department_id, trade_id: u.trade_id, phone: u.phone, must_change_password: Boolean(u.must_change_password), kiosk_pin_enabled: Boolean(u.kiosk_pin_hash) });

@@ -483,6 +483,11 @@ async function main() {
         await checkScreen('owner Chat Boards', chatIssueStart);
       }
       if (href === '#/admin') {
+        await page.locator('#offline-pin-policy-panel').waitFor({ state: 'visible' });
+        assert.equal(await page.locator('#offline-pin-policy-form [name="enabled"]').isChecked(), false,
+          'Offline PIN policy must be disabled by default.');
+        assert.equal(await page.locator('#offline-pin-policy-form [name="max_age_days"]').inputValue(), '7',
+          'Offline PIN policy must default to seven days of retention.');
         await page.locator('.setup-checklist-item').first().waitFor({ state: 'visible' });
         assert.equal(await page.locator('.setup-checklist-item').count(), 4,
           'Owner Setup checklist did not list department, camera, camera and employee setup states.');

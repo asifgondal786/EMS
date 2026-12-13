@@ -327,6 +327,36 @@ const migrations = [
       `);
     },
   },
+  {
+    name: '015-offline-login-policy',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS offline_login_devices (
+          id TEXT PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+          created_at TEXT NOT NULL,
+          last_seen_at TEXT,
+          revoked_at TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_offline_login_devices_one_active
+          ON offline_login_devices(user_id) WHERE revoked_at IS NULL;
+        CREATE INDEX IF NOT EXISTS idx_offline_login_devices_user_created
+          ON offline_login_devices(user_id,created_at);
+        CREATE TABLE IF NOT EXISTS offline_login_policy (
+          id INTEGER PRIMARY KEY CHECK (id=1),
+          enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
+          max_age_days INTEGER NOT NULL DEFAULT 7 CHECK (max_age_days BETWEEN 1 AND 7),
+          updated_by INTEGER REFERENCES users(id),
+          updated_at TEXT
+        );
+        INSERT OR IGNORE INTO offline_login_policy (id,enabled,max_age_days)
+          VALUES (1,0,7);
+      `);
+      addColumn(db, 'auth_sessions', 'device_id', 'TEXT REFERENCES offline_login_devices(id)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_auth_sessions_device ON auth_sessions(device_id)');
+    },
+  },
 ];
 
 function run(db, file) {

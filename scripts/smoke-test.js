@@ -117,6 +117,10 @@ const ok = (name) => console.log('  PASS', name);
       CREATE TABLE record_types (id INTEGER PRIMARY KEY, department_id INTEGER, active INTEGER);
       CREATE TABLE channels (id INTEGER PRIMARY KEY, department_id INTEGER);
       CREATE TABLE messages (id INTEGER PRIMARY KEY, channel_id INTEGER, user_id INTEGER, created_at TEXT);
+      CREATE TABLE auth_sessions (
+        id TEXT PRIMARY KEY, user_id INTEGER, refresh_hash TEXT, created_at TEXT,
+        last_used_at TEXT, expires_at TEXT, revoked_at TEXT
+      );
       CREATE TABLE field_defs (
         id INTEGER PRIMARY KEY, department_id INTEGER, scope TEXT CHECK(scope IN ('task','record','employee')),
         record_type_id INTEGER, key TEXT, label TEXT, type TEXT CHECK(type IN ('text','select')),
@@ -142,8 +146,22 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(legacy.prepare('SELECT type FROM field_defs WHERE id=1').get().type, 'multiselect');
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM employee_trades WHERE user_id=1 AND trade_id=1').get().n, 1);
     assert.equal(legacy.prepare("SELECT COUNT(*) AS n FROM records_fts WHERE records_fts MATCH 'camera'").get().n, 1);
-    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 14);
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 15);
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM sqlite_master WHERE type=? AND name=?').get('table', 'custom_field_files').n, 1);
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM sqlite_master WHERE type=? AND name=?').get('table', 'offline_login_devices').n, 1);
+    assert.equal(legacy.prepare('SELECT device_id FROM auth_sessions LIMIT 1').get()?.device_id ?? null, null);
+    assert.deepEqual(legacy.prepare('SELECT enabled,max_age_days FROM offline_login_policy WHERE id=1').get(),
+      { enabled: 0, max_age_days: 7 });
+    legacy.prepare(`INSERT INTO offline_login_devices (id,user_id,name,created_at)
+      VALUES ('legacy-test-device-one',1,'Test device',?)`).run(new Date().toISOString());
+    assert.throws(() => legacy.prepare(`INSERT INTO offline_login_devices (id,user_id,name,created_at)
+      VALUES ('legacy-test-device-two',1,'Second device',?)`).run(new Date().toISOString()), /UNIQUE constraint failed/);
+    legacy.prepare("UPDATE offline_login_devices SET revoked_at=? WHERE id='legacy-test-device-one'")
+      .run(new Date().toISOString());
+    legacy.prepare(`INSERT INTO offline_login_devices (id,user_id,name,created_at)
+      VALUES ('legacy-test-device-two',1,'Replacement device',?)`).run(new Date().toISOString());
+    legacy.prepare(`INSERT INTO auth_sessions (id,user_id,device_id)
+      VALUES ('legacy-test-session',1,'legacy-test-device-two')`).run();
     assert.equal(legacy.prepare('SELECT voice_storage_key FROM messages WHERE id=1').get().voice_storage_key, null);
     assert.deepEqual(JSON.parse(legacy.prepare('SELECT modules FROM departments WHERE id=1').get().modules),
       { camera_wall: true, telephone_exchange: true });
@@ -156,6 +174,40 @@ const ok = (name) => console.log('  PASS', name);
       const r = await api('POST', '/api/auth/login', { username: u, password: p });
       assert.equal(r.status, 200, 'login ' + u); tokens[u] = r.data.token;
     }
+    const defaultOfflinePolicy = await api('GET', '/api/auth/offline-policy', null, 'owner');
+    assert.equal(defaultOfflinePolicy.status, 200);
+    assert.deepEqual(defaultOfflinePolicy.data, {
+      enabled: false,
+      max_age_days: 7,
+      allowed_roles: ['head', 'supervisor', 'staff', 'field'],
+    });
+    assert.equal((await api('GET', '/api/auth/offline-policy', null, 'tech.head')).status, 403);
+    assert.equal((await api('PUT', '/api/auth/offline-policy', {
+      enabled: true, max_age_days: 7,
+    }, 'tech.head')).status, 403);
+    assert.equal((await api('PUT', '/api/auth/offline-policy', {
+      enabled: true, max_age_days: 8,
+    }, 'owner')).status, 400);
+    assert.equal((await api('PUT', '/api/auth/offline-policy', {
+      enabled: true, max_age_days: 0,
+    }, 'owner')).status, 400);
+    const enabledOfflinePolicy = await api('PUT', '/api/auth/offline-policy', {
+      enabled: true, max_age_days: 3,
+    }, 'owner');
+    assert.equal(enabledOfflinePolicy.status, 200);
+    assert.equal(enabledOfflinePolicy.data.enabled, true);
+    assert.equal(enabledOfflinePolicy.data.max_age_days, 3);
+    const policyAudit = await db.prepare(`SELECT detail FROM audit_log
+      WHERE action='update' AND entity='offline_login_policy' ORDER BY id DESC LIMIT 1`).get();
+    assert.deepEqual(JSON.parse(policyAudit.detail), {
+      enabled: true,
+      max_age_days: 3,
+      allowed_roles: ['head', 'supervisor', 'staff', 'field'],
+    });
+    assert.equal((await api('PUT', '/api/auth/offline-policy', {
+      enabled: false, max_age_days: 7,
+    }, 'owner')).status, 200);
+    ok('offline PIN policy defaults off, enforces owner access and retention bounds, and audits changes');
     const cookiePair = (response) => response.setCookie && response.setCookie.split(';', 1)[0];
     const originalLogin = await api('POST', '/api/auth/login', { username: 'tech.sup', password: 'ecms123' });
     const staleCookie = cookiePair(originalLogin);

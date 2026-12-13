@@ -23,6 +23,8 @@ Task photo proof remains online-only: JPEG, PNG, and WebP images up to 2 MB are 
 
 Kiosk login is optional per employee. From the signed-in menu choose **Set kiosk PIN**, confirm the current password, then set 6–8 digits. The PIN is stored as a bcrypt hash and can be removed from the same form. The login QR should contain `EMS:<employee-username>` only; the worker still enters their PIN. QR scanning uses the browser's native `BarcodeDetector` where available, with manual employee ID entry as a fallback. PIN sign-in is rate-limited with the normal login route and receives an 8-hour refresh session.
 
+The separate offline device-PIN vault is not implemented by kiosk PIN login. Its first schema/policy phase stores an owner-controlled, default-off policy and device/session metadata only; it does not enable offline unlock, create PIN credentials, or change server authentication. PostgreSQL keeps these tables server-only with RLS enabled and no public Data API policies. See the [offline device PIN design](./design/offline-login-pin.md).
+
 ## Trying task photo proof
 
 1. Sign in as an assigned worker or that department's supervisor.
