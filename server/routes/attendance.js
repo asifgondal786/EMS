@@ -22,7 +22,8 @@ r.get('/attendance', auth, async (req, res) => {
   const canViewTeam = canManageDept(req.user, deptId) || req.user.role === 'auditor';
   const rows = await db.prepare(`SELECT u.id AS user_id, u.full_name, u.role, a.id, a.attendance_date,
       a.clock_in_at, a.clock_in_note, a.clock_in_method, a.clock_in_qr, a.clock_in_lat, a.clock_in_lng,
-      a.clock_out_at, a.clock_out_note, a.clock_out_method, a.clock_out_qr, a.clock_out_lat, a.clock_out_lng,
+      a.clock_in_source, a.clock_out_at, a.clock_out_note, a.clock_out_method, a.clock_out_qr, a.clock_out_lat, a.clock_out_lng,
+      a.clock_out_source,
       ci.full_name AS clock_in_by_name, co.full_name AS clock_out_by_name
     FROM users u LEFT JOIN attendance a ON a.user_id=u.id AND a.attendance_date=?
     LEFT JOIN users ci ON ci.id=a.clock_in_by LEFT JOIN users co ON co.id=a.clock_out_by
@@ -77,9 +78,9 @@ async function recordAction(targetUserId, actor, action, note, captureInput = {}
   await db.transaction(async () => {
     if (action === 'in') {
       const inserted = await db.prepare(`INSERT INTO attendance
-        (user_id,department_id,attendance_date,clock_in_at,clock_in_by,clock_in_note,clock_in_method,clock_in_qr,clock_in_lat,clock_in_lng,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,attendance_date) DO NOTHING`)
-        .run(target.id, target.department_id, date, at, actor.id, note || null, capture.method, capture.qr, capture.lat, capture.lng, at, at);
+        (user_id,department_id,attendance_date,clock_in_at,clock_in_by,clock_in_note,clock_in_method,clock_in_source,clock_in_qr,clock_in_lat,clock_in_lng,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,attendance_date) DO NOTHING`)
+        .run(target.id, target.department_id, date, at, actor.id, note || null, capture.method, 'manual', capture.qr, capture.lat, capture.lng, at, at);
       if (!inserted.changes) throw httpErr(409, 'Attendance is already recorded for today');
       row = await db.prepare('SELECT * FROM attendance WHERE user_id=? AND attendance_date=?').get(target.id, date);
       await audit(actor.id, target.id === actor.id ? 'clock_in' : 'attendance_clock_in', 'attendance', row.id,
@@ -88,7 +89,7 @@ async function recordAction(targetUserId, actor, action, note, captureInput = {}
       const current = await db.prepare('SELECT * FROM attendance WHERE user_id=? AND attendance_date=?').get(target.id, date);
       if (!current || !current.clock_in_at) throw httpErr(409, 'Clock in before clocking out');
       if (current.clock_out_at) throw httpErr(409, 'Attendance is already closed for today');
-      const updated = await db.prepare(`UPDATE attendance SET clock_out_at=?,clock_out_by=?,clock_out_note=?,clock_out_method=?,clock_out_qr=?,clock_out_lat=?,clock_out_lng=?,updated_at=?
+      const updated = await db.prepare(`UPDATE attendance SET clock_out_at=?,clock_out_by=?,clock_out_note=?,clock_out_method=?,clock_out_source='manual',clock_out_qr=?,clock_out_lat=?,clock_out_lng=?,updated_at=?
         WHERE id=? AND clock_out_at IS NULL`).run(at, actor.id, note || null, capture.method, capture.qr, capture.lat, capture.lng, at, current.id);
       if (updated.changes !== 1) throw httpErr(409, 'Attendance was updated by another request');
       row = await db.prepare('SELECT * FROM attendance WHERE id=?').get(current.id);

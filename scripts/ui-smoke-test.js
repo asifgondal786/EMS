@@ -338,6 +338,7 @@ async function main() {
       ['Supply & Indents', '#/supply'],
       ['Chat Boards', '#/chat'],
       ['Attendance', '#/attendance'],
+      ['Biometric devices', '#/biometric'],
       ['Shift roster', '#/roster'],
       ['Leave requests', '#/leave'],
       ['End-of-Day', '#/eod'],
@@ -352,6 +353,15 @@ async function main() {
       await link.click();
       await waitForView(href);
       await checkScreen(`owner ${label}`, before);
+      if (href === '#/biometric') {
+        await page.getByText('Mock adapter only. It accepts synthetic attendance events; no fingerprint or face data is collected or stored.').waitFor({ state: 'visible' });
+        assert.equal(await page.getByRole('button', { name: 'Add mock device' }).count(), 1,
+          'Owner cannot configure a mock attendance device.');
+        await page.setViewportSize({ width: 380, height: 800 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
+          'Biometric device setup overflows at 380px.');
+        await page.setViewportSize({ width: 1360, height: 900 });
+      }
       if (href === '#/my' || href === '#/tasks') {
         const createTask = page.getByRole('button', { name: /New task/i });
         await createTask.waitFor({ state: 'visible' });
@@ -934,6 +944,16 @@ async function main() {
       'The disposable non-owner login was rejected or rate-limited.');
     assert.equal(await nonOwnerPage.locator('#side a[href="#/departments"]').count(), 0,
       'A non-owner sees the Departments page in the sidebar.');
+    assert.equal(await nonOwnerPage.locator('#side a[href="#/biometric"]').count(), 0,
+      'A department head sees biometric device administration in the sidebar.');
+    const nonOwnerBiometricStatus = await nonOwnerPage.evaluate(async () => {
+      const token = sessionStorage.getItem('ecmsToken');
+      const response = await fetch('/api/biometric/devices', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return response.status;
+    });
+    assert.equal(nonOwnerBiometricStatus, 403, 'A department head can manage biometric devices.');
     assert.equal(await nonOwnerPage.locator('#department-page-form').count(), 0, 'A non-owner sees Add department.');
     await nonOwnerPage.evaluate(() => { window.location.hash = '#/departments'; });
     await nonOwnerPage.getByText('Departments are managed by the owner.').waitFor({ state: 'visible' });

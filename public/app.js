@@ -270,6 +270,22 @@ Object.assign(I18N.ur, {
   fieldFileStorageNotDurable: 'اس تعیناتی میں نجی فائل اسٹوریج دستیاب نہیں۔',
   fieldFileStorageUnavailable: 'نجی فائل اسٹوریج فی الحال دستیاب نہیں۔',
 });
+Object.assign(I18N.en, {
+  biometric: 'Biometric devices', biometricDevices: 'Attendance devices', biometricAdapterOff: 'Mock ingestion is disabled. It is only available for synthetic testing on local or test hosts.',
+  biometricMockOnly: 'Mock adapter only. It accepts synthetic attendance events; no fingerprint or face data is collected or stored.',
+  addBiometricDevice: 'Add mock device', deviceName: 'Device name', deviceTokenOneTime: 'Copy this device token now. It cannot be viewed again.',
+  externalEmployeeId: 'Device employee ID', selectEmployee: 'Select employee', addMapping: 'Add mapping', mappings: 'Employee mappings',
+  noBiometricDevices: 'No mock devices are configured.', revoke: 'Revoke', copy: 'Copy', biometricActive: 'Active', biometricRevoked: 'Revoked',
+  source: 'Source', sourceManual: 'Manual', sourceBiometric: 'Biometric (mock)',
+});
+Object.assign(I18N.ur, {
+  biometric: 'بایومیٹرک آلات', biometricDevices: 'حاضری کے آلات', biometricAdapterOff: 'موک اندراج بند ہے۔ یہ صرف مقامی یا ٹیسٹ سرور پر مصنوعی ٹیسٹنگ کے لیے دستیاب ہے۔',
+  biometricMockOnly: 'صرف موک اڈاپٹر۔ یہ مصنوعی حاضری ایونٹس قبول کرتا ہے؛ فنگر پرنٹ یا چہرے کا ڈیٹا جمع یا محفوظ نہیں ہوتا۔',
+  addBiometricDevice: 'موک آلہ شامل کریں', deviceName: 'آلے کا نام', deviceTokenOneTime: 'یہ ڈیوائس ٹوکن ابھی کاپی کریں؛ اسے دوبارہ نہیں دیکھا جا سکے گا۔',
+  externalEmployeeId: 'آلے کی ملازم آئی ڈی', selectEmployee: 'ملازم منتخب کریں', addMapping: 'میپنگ شامل کریں', mappings: 'ملازم میپنگ',
+  noBiometricDevices: 'کوئی موک آلہ ترتیب نہیں دیا گیا۔', revoke: 'منسوخ کریں', copy: 'کاپی کریں', biometricActive: 'فعال', biometricRevoked: 'منسوخ',
+  source: 'ذریعہ', sourceManual: 'دستی', sourceBiometric: 'بایومیٹرک (موک)',
+});
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 const fieldLabel = (field) => state.lang === 'ur' && field?.label_ur ? field.label_ur : (field?.label || '');
 const mediaUnavailableText = (code, reason, detail) => {
@@ -1219,6 +1235,7 @@ function navItems() {
   if (modules.accounts) items.push(['#/accounts', '💰', t('accounts')]);
   items.push(['#/chat', '💬', t('chat')]);
   items.push(['#/attendance', '🕘', t('attendance')]);
+  if (['owner', 'itadmin'].includes(state.user.role)) items.push(['#/biometric', '🪪', t('biometric')]);
   items.push(['#/roster', '📅', t('roster')]);
   items.push(['#/leave', '📝', t('leave')]);
   if (!isField) items.push(['#/eod', '🌙', t('eod')]);
@@ -1740,7 +1757,8 @@ views.attendance = async (root) => {
       if (lat !== null && lat !== undefined && lng !== null && lng !== undefined) bits.push(`${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}`);
       return bits.length ? ` (${bits.join(' · ')})` : '';
     };
-    const details = (row) => `<div class="small muted">${row.clock_in_at ? `${t('clockIn')}: ${dt(row.clock_in_at)} · ${t('recordedBy')} ${esc(row.clock_in_by_name || '')}${esc(metaText(row.clock_in_method, row.clock_in_lat, row.clock_in_lng, row.clock_in_qr))}` : ''}${row.clock_out_at ? `<br>${t('clockOut')}: ${dt(row.clock_out_at)} · ${t('recordedBy')} ${esc(row.clock_out_by_name || '')}${esc(metaText(row.clock_out_method, row.clock_out_lat, row.clock_out_lng, row.clock_out_qr))}` : ''}</div>${row.clock_in_note || row.clock_out_note ? `<div class="small muted">${esc([row.clock_in_note, row.clock_out_note].filter(Boolean).join(' · '))}</div>` : ''}`;
+    const sourceMeta = (source, actor) => `${t('source')}: ${source === 'biometric' ? t('sourceBiometric') : t('sourceManual')}${source === 'biometric' ? '' : ` · ${t('recordedBy')} ${esc(actor || '')}`}`;
+    const details = (row) => `<div class="small muted">${row.clock_in_at ? `${t('clockIn')}: ${dt(row.clock_in_at)} · ${sourceMeta(row.clock_in_source, row.clock_in_by_name)}${esc(metaText(row.clock_in_method, row.clock_in_lat, row.clock_in_lng, row.clock_in_qr))}` : ''}${row.clock_out_at ? `<br>${t('clockOut')}: ${dt(row.clock_out_at)} · ${sourceMeta(row.clock_out_source, row.clock_out_by_name)}${esc(metaText(row.clock_out_method, row.clock_out_lat, row.clock_out_lng, row.clock_out_qr))}` : ''}</div>${row.clock_in_note || row.clock_out_note ? `<div class="small muted">${esc([row.clock_in_note, row.clock_out_note].filter(Boolean).join(' · '))}</div>` : ''}`;
     root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('attendance')} · ${data.date}</h2>${canManage && data.attendance_qr ? `<button class="btn sec sm" id="copy-attend-qr">Copy QR: ${esc(data.attendance_qr)}</button>` : ''}</div>
       ${!canViewTeam ? `<div class="card" style="margin-bottom:14px"><div class="row" style="flex-wrap:wrap"><b class="grow">${esc(own?.full_name || state.user.full_name)}</b><span class="pill ${own?.clock_out_at ? 'done' : own?.clock_in_at ? 'working' : 'idle'}">${stateText(own || {})}</span>${own ? actionButton(own) : ''}</div>${own ? details(own) : ''}</div>` : ''}
       ${canViewTeam ? `<h3>${t('teamAttendance')}</h3><div class="grid cols">${data.rows.map((row) => `<div class="card"><div class="row"><b class="grow">${esc(row.full_name)}</b><span class="pill ${row.clock_out_at ? 'done' : row.clock_in_at ? 'working' : 'idle'}">${stateText(row)}</span></div>${details(row)}<div class="row end" style="margin-top:8px;flex-wrap:wrap">${canManage || row.user_id === state.user.id ? actionButton(row) : ''}</div></div>`).join('') || '<div class="card muted">No active employees.</div>'}</div>` : ''}`;
@@ -1775,6 +1793,69 @@ views.attendance = async (root) => {
     });
   }
   state.onEvent = (event) => { if (event === 'attendance:update') guard(load)(); };
+  await load();
+};
+
+views.biometric = async (root) => {
+  if (!['owner', 'itadmin'].includes(state.user.role)) {
+    root.innerHTML = `<div class="card">${esc(t('moduleUnavailable'))}</div>`;
+    return;
+  }
+  let oneTimeToken = '';
+  async function load() {
+    const [data, employees] = await Promise.all([
+      api('GET', '/biometric/devices'),
+      api('GET', '/biometric/employees'),
+    ]);
+    root.innerHTML = `<h2>${t('biometricDevices')}</h2>
+      <div class="card" style="margin-bottom:14px"><p>${t('biometricMockOnly')}</p>${data.enabled ? '' : `<p class="muted">${esc(t('biometricAdapterOff'))}</p>`}
+      ${oneTimeToken ? `<div class="card"><b>${esc(t('deviceTokenOneTime'))}</b><div class="row"><code class="grow" id="biometric-token">${esc(oneTimeToken)}</code><button class="btn sec sm" id="copy-biometric-token">${esc(t('copy'))}</button></div></div>` : ''}
+      <form id="biometric-device-form" class="row"><input name="name" required maxlength="80" placeholder="${esc(t('deviceName'))}" class="grow"><button class="btn green">${esc(t('addBiometricDevice'))}</button></form></div>
+      <div class="grid cols">${data.devices.map((device) => `<section class="card">
+        <div class="row"><b class="grow">${esc(device.name)}</b><span class="pill ${device.revoked_at ? 'blocked' : 'done'}">${device.revoked_at ? esc(t('biometricRevoked')) : esc(t('biometricActive'))}</span>
+        ${device.revoked_at ? '' : `<button class="btn sec sm" data-revoke-device="${device.id}">${esc(t('revoke'))}</button>`}</div>
+        ${device.revoked_at ? '' : `<form class="row biometric-mapping-form" data-device="${device.id}" style="margin:10px 0">
+          <input name="external_employee_id" required maxlength="120" placeholder="${esc(t('externalEmployeeId'))}" class="grow">
+          <select name="user_id" required><option value="">${esc(t('selectEmployee'))}</option>${employees.map((employee) => `<option value="${employee.id}">${esc(employee.department_name)} · ${esc(employee.full_name)}</option>`).join('')}</select>
+          <button class="btn sec sm">${esc(t('addMapping'))}</button></form>`}
+        <h3>${esc(t('mappings'))}</h3>
+        ${device.mappings.map((mapping) => `<div class="row small" style="margin:6px 0"><span class="grow">${esc(mapping.external_employee_id)} → ${esc(mapping.department_name || '')} · ${esc(mapping.full_name)}${mapping.revoked_at ? ` (${esc(t('biometricRevoked'))})` : ''}</span>${mapping.revoked_at ? '' : `<button class="btn sec sm" data-revoke-mapping="${mapping.id}">${esc(t('revoke'))}</button>`}</div>`).join('') || '<span class="muted small">—</span>'}
+      </section>`).join('') || `<div class="card muted">${esc(t('noBiometricDevices'))}</div>`}</div>`;
+    $('#biometric-device-form', root).onsubmit = guard(async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const result = await api('POST', '/biometric/devices', { name: form.elements.name.value });
+      oneTimeToken = result.token;
+      await load();
+    });
+    $$('.biometric-mapping-form', root).forEach((form) => {
+      form.onsubmit = guard(async (event) => {
+        event.preventDefault();
+        await api('POST', `/biometric/devices/${form.dataset.device}/mappings`, {
+          external_employee_id: form.elements.external_employee_id.value,
+          user_id: Number(form.elements.user_id.value),
+        });
+        await load();
+      });
+    });
+    root.onclick = guard(async (event) => {
+      const revokeDevice = event.target.closest('[data-revoke-device]');
+      if (revokeDevice) {
+        if (!confirm(`${t('revoke')} ${revokeDevice.closest('section').querySelector('b').textContent}?`)) return;
+        await api('POST', `/biometric/devices/${revokeDevice.dataset.revokeDevice}/revoke`, {});
+        await load(); return;
+      }
+      const revokeMapping = event.target.closest('[data-revoke-mapping]');
+      if (revokeMapping) {
+        await api('POST', `/biometric/mappings/${revokeMapping.dataset.revokeMapping}/revoke`, {});
+        await load(); return;
+      }
+      if (event.target.closest('#copy-biometric-token')) {
+        await navigator.clipboard.writeText(oneTimeToken);
+        toast(t('copy'));
+      }
+    });
+  }
   await load();
 };
 

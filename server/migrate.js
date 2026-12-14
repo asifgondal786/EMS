@@ -357,6 +357,48 @@ const migrations = [
       db.exec('CREATE INDEX IF NOT EXISTS idx_auth_sessions_device ON auth_sessions(device_id)');
     },
   },
+  {
+    name: '016-biometric-attendance',
+    up(db) {
+      if (db.pragma('table_info(attendance)').length) {
+        addColumn(db, 'attendance', 'clock_in_source', "TEXT NOT NULL DEFAULT 'manual' CHECK (clock_in_source IN ('manual','biometric'))");
+        addColumn(db, 'attendance', 'clock_out_source', "TEXT CHECK (clock_out_source IN ('manual','biometric'))");
+      }
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS biometric_devices (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+          token_hash TEXT NOT NULL UNIQUE,
+          created_by INTEGER NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL,
+          revoked_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS biometric_employee_mappings (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          device_id INTEGER NOT NULL REFERENCES biometric_devices(id),
+          external_employee_id TEXT NOT NULL CHECK (length(trim(external_employee_id)) BETWEEN 1 AND 120),
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          created_by INTEGER NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL,
+          revoked_at TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_biometric_mapping_external_active
+          ON biometric_employee_mappings(device_id,external_employee_id) WHERE revoked_at IS NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_biometric_mapping_user_active
+          ON biometric_employee_mappings(device_id,user_id) WHERE revoked_at IS NULL;
+        CREATE TABLE IF NOT EXISTS biometric_event_receipts (
+          device_id INTEGER NOT NULL REFERENCES biometric_devices(id),
+          raw_id TEXT NOT NULL CHECK (length(trim(raw_id)) BETWEEN 1 AND 120),
+          payload_hash TEXT NOT NULL,
+          attendance_id INTEGER REFERENCES attendance(id),
+          response TEXT,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY(device_id,raw_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_biometric_devices_active ON biometric_devices(revoked_at,id);
+      `);
+    },
+  },
 ];
 
 function run(db, file) {

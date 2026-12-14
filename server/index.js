@@ -67,6 +67,7 @@ app.use('/api', require('./routes/employee-expiry'));
 app.use('/api', require('./routes/custom'));
 app.use('/api', require('./routes/tasks'));
 app.use('/api', require('./routes/attendance'));
+app.use('/api', require('./routes/biometric'));
 app.use('/api', require('./routes/workforce'));
 app.use('/api', require('./routes/security'));
 app.use('/api', require('./routes/security-ops'));
