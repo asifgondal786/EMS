@@ -155,14 +155,14 @@ Current behavior after SEC-1 and UX-2, verified from `public/app.js`, `public/of
 
 If the browser closes or remains offline, the server-side refresh session may remain valid until expiry: seven days for normal login or eight hours for kiosk login. The UI must not imply that remote revocation happened while offline. After connectivity returns, an online event or the next boot/login attempt retries revocation before session restoration.
 
-Device enrollment, server-side device revoke, and revocation of sessions bound to a device are future PIN-design work; they are not part of SEC-1/UX-2. A device that never reconnects cannot be remotely wiped. The logout marker is best-effort local state: clearing all site data can remove it, leaving the server cookie valid until expiry or a separate server-side revoke.
+Server-side device revoke and revocation of sessions bound to a device are implemented for the owner after online password confirmation (PR #53). Offline PIN enrollment and unlock are still future client-vault work and are not part of SEC-1/UX-2. A device that never reconnects cannot be remotely wiped. The logout marker is best-effort local state: clearing all site data can remove it, leaving the server cookie valid until expiry or a separate server-side revoke.
 
 The marker is best-effort local state: clearing all site data may also remove it. Server session expiry and device/session revocation are the backstop, not an instantaneous offline guarantee.
 
 ## 9. Roles, policy, and data minimization
 
 - Default policy is **off**. The owner alone can view or change the global policy using the implemented `/api/auth/offline-policy` endpoints. The code-defined roles are `owner`, `head`, `supervisor`, `staff`, `field`, `auditor`, and `itadmin` (`server/routes/org.js`). Only `head`, `supervisor`, `staff`, and `field` may enroll, and only for their own account and department-scoped data. Department operators map to `staff` or `field`; there is no separate `operator` role. `owner`, `itadmin`, and `auditor` are explicitly ineligible. Owners/admins may manage the global policy online but must not use offline PIN unlock; no admin/configuration action is available offline.
-- Policy changes are audited. Disabling the policy blocks future enrollments and requires an enrolled device to wipe its vault, cache, and outbox at its next authenticated online contact; it cannot receive this instruction while offline. The current schema/API phase stores the setting but does not yet implement device enrollment, unlock, policy enforcement, or wipe behavior.
+- Policy changes are audited. Disabling the policy blocks future enrollments and requires an enrolled device to wipe its vault, cache, and outbox at its next authenticated online contact; it cannot receive this instruction while offline. PR #53 implements server-side policy/device management; the client vault, offline unlock and local wipe behavior are not implemented.
 - Cache only the latest 60 confirmed messages per authorized channel and enforce the seven-day maximum age for the whole vault/outbox. The owner may lower this limit through the policy, never raise it. Cache the minimum channel list needed to open chat and prune expired records on sync and enrollment.
 - Do not cache voice audio, task data, profile secrets, access/refresh tokens, credentials, or general attachments for PIN unlock. Keep the text outbox bounded; show queue size and age, and require explicit user choice before clearing pending work.
 - Encrypt user IDs and channel IDs inside payloads where practical; the bootstrap device ID and minimal routing metadata remain visible. Review metadata leakage before implementation.
@@ -190,6 +190,9 @@ The marker is best-effort local state: clearing all site data may also remove it
 | Retention | Vault, cache, and outbox maximum seven days. The owner may reduce, never increase. |
 | Idle lock | Five minutes idle/background, plus a manual lock action. |
 | Device count | One enrolled device per user. New enrollment revokes the prior device/session. |
+| Eligible roles | Fixed allowlist: `head`, `supervisor`, `staff`, `field`. New roles are denied by default. |
+| Replacement behavior | Replacing a device immediately revokes the old device and all bound sessions. Warn that unsent offline messages may remain stranded; the old device is not remotely wiped. |
+| Clock rollback | Fail closed beyond the documented clock-tolerance boundary and require online password revalidation. Exact tolerance and warning behavior remain implementation details. |
 | Re-authentication | Online account-password re-authentication is mandatory before sync after PIN unlock. A PIN never creates a server session. |
 | User switching | Do not inspect, sync, or delete the previous user's queue/cache when another account logs in. Keep each user's encrypted vault isolated. |
 | Offline logout | Persist `logout pending`; on next online boot process server logout/revocation before refresh or session restore. Require password login afterwards. |
@@ -217,9 +220,7 @@ The marker is best-effort local state: clearing all site data may also remove it
 
 ## 13. NEEDS DECISION before implementation
 
-The accepted behavior in Section 11 remains the baseline. Resolve the following alternatives in the product/security review before implementing the affected behavior:
+The accepted behavior in Section 11 remains the baseline. These items remain open:
 
-1. **Eligibility if new privileged roles are added:** keep the fixed allowlist (`head`, `supervisor`, `staff`, `field`) and deny all new roles by default (**recommended**); let the owner explicitly select additional roles; or allow every non-admin role automatically. Do not make owner, IT admin, auditor, or any broad-access role eligible without a separate security review.
-2. **Replacement device while the old device is offline:** immediately revoke the old device and its sessions, warn that its unsent messages may be stranded (**recommended and consistent with one-active-device**); allow a short overlap window for migration; or block replacement until the old device reconnects. Never claim an offline old device was remotely wiped.
-3. **Clock rollback / retention expiry while offline:** fail closed and require online password revalidation if the wall clock moves backwards beyond a small documented tolerance (**recommended**); use only a persisted wall-clock deadline and accept that rollback can extend retention; or use a server-signed time lease with an online refresh requirement. Browser time is not a trusted clock.
-4. **Legacy plaintext conversion failure or quota exhaustion:** keep the existing plaintext cache/outbox and offer retry or explicit user-confirmed erase (**recommended**); keep the vault unavailable but preserve the old offline experience; or require the user to clear the queue before enrollment. Never silently drop pending messages or mark the vault protected while plaintext remains usable.
+1. **Retention/vault expiry semantics:** accept the existing seven-day maximum with owner-only reduction (**recommended for the initial release**); use a shorter fixed age that cannot be owner-configured; or adopt a server-signed time lease requiring periodic online refresh. Browser wall clocks are not trusted.
+2. **Legacy plaintext conversion failure or quota exhaustion:** keep the existing plaintext cache/outbox and offer retry or explicit user-confirmed erase (**recommended**); keep the vault unavailable but preserve the old offline experience; or require the user to clear the queue before enrollment. Never silently drop pending messages or mark the vault protected while plaintext remains usable.

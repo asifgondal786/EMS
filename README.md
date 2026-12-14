@@ -198,7 +198,7 @@ The root `index.js` exports the Express app for Vercel. Use a separate staging S
 | Live dashboard (per employee: current task, progress, running timer, idle alert), employee day timeline | Done |
 | Department chat boards: typed messages (task, query, notice, status, suggestion, discussion), notice acknowledgement + "who has seen", message to task, realtime, unread counts and offline-first text/voice sync | Done |
 | End-of-Day: planned vs done, per-employee, blockers, overdue, time worked, tomorrow's ranked plan, reassign suggestions, close day and carry forward | Done |
-| Custom fields v2 | Task, employee, and register fields; conditional validation, role-filtered values, safe formulas, type-conversion preview, archive/history, English/Urdu metadata; secure custom-file uploads remain deferred |
+| Custom fields v2 | Task, employee, and register fields; conditional validation, role-filtered values, safe formulas, type-conversion preview, archive/history, English/Urdu metadata; private custom-file uploads and downloads are implemented, while malware scanning remains deferred |
 | Custom trades | Multiple employee trade assignments with a primary trade, edit/merge, department-scoped trade summaries and EOD reporting |
 | Custom registers | Paginated/searchable records, filters/sorting, saved views, record relations/history, CSV preview/import/export, bulk actions, ten presets, configuration export/import/clone and snapshot restore |
 | Clerical Phase F1 | Template library, versioned drafts, browser print-to-PDF upload, review/return/approve/issue lock, private PDF integrity checks, diary/dispatch register; SQLite local storage and private Supabase Storage adapter |
@@ -224,7 +224,11 @@ The current roadmap and deployment status are summarized in [docs/PROMPT.md](./d
 - #46 adds a default-off, mock-only biometric attendance adapter; real hardware and provider decisions remain open.
 - #47 adds a default-off, mock-only notification adapter; real delivery and production consent decisions remain open.
 - #48 and #49 complete scoring/AI and multi-tenant design proposals only; neither feature is implemented.
-- #50 adds owner-managed module assignment for custom departments with server-side enforcement.
+- DEPT-MODULES-1 (#50) adds owner-managed module assignment for custom departments with server-side enforcement.
+- #51 synchronizes the ROADMAP-2 documentation baseline.
+- #52 fixes English/Urdu 380px layout and the Urdu RTL mobile drawer.
+- #53 implements offline PIN server-side device enrollment, replacement, listing and revocation; it is not the client vault or offline unlock.
+- #54 implements an owner-only custom-field-file orphan DRY-RUN report. It has no delete API or delete UI and redacts auditor access.
 
 **Pending / Blocked (VPS ka intezar; VPS milne par kaam shuru hoga):**
 - Chat image/PDF attachments: publication stays fail-closed until durable private storage and the scanner workflow are ready.
@@ -232,15 +236,24 @@ The current roadmap and deployment status are summarized in [docs/PROMPT.md](./d
 - Persistent SSR camera-health and Traccar sync workers. Their code and local fake-backed tests are complete; the processes need a persistent host, not Vercel.
 - OnlyOffice Document Server hosting. Editor/protocol and license decisions must be settled separately before integration.
 
-**Implemented without VPS:** private custom-field file/photo storage and downloads use the `ecms-field-files` Supabase Storage bucket when configured. Its PostgreSQL migration still requires the approved deployment process; production has not been changed. Files are not malware-scanned and remain internal-use-only until scanning and quarantine are approved. See [Custom Fields](./docs/CUSTOM-FIELDS.md).
+**Implemented without VPS:** private custom-field file/photo storage and downloads use the `ecms-field-files` Supabase Storage bucket when configured. Migration `20261214120000_custom_field_files.sql` and bucket `ecms-field-files` are owner-reported as applied in production. The repository does not verify remote Supabase or production state. Files are not malware-scanned and remain internal-use-only until scanning and quarantine are approved. See [Custom Fields](./docs/CUSTOM-FIELDS.md).
 
 **NEEDS DECISION (implementation remains gated):**
-- Offline PIN: eligible roles, replacement-device policy, and clock rollback/retention behavior ([design](./docs/design/offline-login-pin.md), section 13). The policy foundation is not an offline vault.
+- Offline PIN retention/vault-expiry semantics and legacy plaintext/quota conversion behavior remain open ([design](./docs/design/offline-login-pin.md), section 13). Eligible roles, replacement revocation and clock rollback are already recorded. The client vault/offline unlock is not implemented.
+- Custom-field-file orphan cleanup policy: retention age, grace/quarantine period, audit/history protection and manual versus scheduled cleanup.
+- Fault Tickets visibility: keep the broad current visibility or restrict it to department roles/reporting relationships.
 - OnlyOffice/Collabora editor protocol and license, canonical editable format, and spreadsheet integration ([design](./docs/onlyoffice-design.md)).
 - Real biometric hardware/provider protocol; SMS/WhatsApp provider, production consent capture, notification triggers and worker model ([mock adapter guides](./docs/biometric-adapter.md), [notifications](./docs/notification-adapter.md)).
 - Employee scoring rules and AI provider/data policy ([design](./docs/scoring-ai-design.md)); multi-tenant isolation, roles and white-label approach ([design](./docs/multitenant-design.md)).
+- Live Vercel role: choose whether it remains a public showcase/deployment preview, a staging environment, or a separately provisioned production target.
 
-**ROADMAP-2 scope:** offline PIN device/session management remains decision-gated; the planned field-file orphan report is dry-run only and must never delete files. No decision-pending provider or tenant feature is implicitly approved.
+**ROADMAP-2 delivered status:** English/Urdu and 380px layout reconciliation (#52), server-side offline PIN device/session management (#53), and the field-file orphan DRY-RUN report (#54) are merged. The offline PIN client vault/offline unlock, orphan deletion and all provider/tenant features remain unimplemented. No decision-pending feature is implicitly approved.
+
+**ROADMAP-2 manual post-deploy checks — pending:**
+- Urdu mobile drawer open/close and 380px layout.
+- Offline PIN policy remains OFF before enrollment is rolled out.
+- Field-file orphan report is owner-only and auditor-redacted.
+- Voice-note private playback and custom-field file upload/download.
 
 ## Structure
 
