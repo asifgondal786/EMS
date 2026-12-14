@@ -34,6 +34,10 @@ For local-only SQLite demo mode, set `DB_BACKEND=sqlite` before `npm start`; thi
 
 Requires Node.js 22.x. Windows, Linux and macOS work (`better-sqlite3` ships prebuilt binaries).
 
+### Synthetic attendance adapter
+
+The biometric-adapter phase provides an opt-in mock attendance event endpoint for local/test hosts only. It accepts synthetic employee references and in/out events; it does not collect or store face/fingerprint data and does not participate in login, kiosk PIN, or WebAuthn. Production and Vercel always keep the adapter disabled. See [the adapter demo guide](./docs/biometric-adapter.md) for setup and the synthetic request shape.
+
 ### Local demo logins (sirf local seed ke liye)
 
 The local SQLite demo seed creates `owner`, `auditor`, `itadmin`, `<dept>.head`

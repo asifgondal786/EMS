@@ -13,6 +13,7 @@ for (const key of Object.keys(process.env)) {
 }
 process.env.SSR_CAMERA_HEALTH_WORKER_ENABLED = '';
 process.env.TRACCAR_SYNC_WORKER_ENABLED = '';
+process.env.ECMS_BIOMETRIC_ADAPTER = '';
 const privateDocumentDir = fs.mkdtempSync(path.join(os.tmpdir(), `ems-private-documents-smoke-${process.pid}-`));
 const privateFieldFileDir = fs.mkdtempSync(path.join(os.tmpdir(), `ems-field-files-smoke-${process.pid}-`));
 process.env.PRIVATE_DOCUMENT_DIR = privateDocumentDir;
@@ -146,7 +147,7 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(legacy.prepare('SELECT type FROM field_defs WHERE id=1').get().type, 'multiselect');
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM employee_trades WHERE user_id=1 AND trade_id=1').get().n, 1);
     assert.equal(legacy.prepare("SELECT COUNT(*) AS n FROM records_fts WHERE records_fts MATCH 'camera'").get().n, 1);
-    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 15);
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 16);
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM sqlite_master WHERE type=? AND name=?').get('table', 'custom_field_files').n, 1);
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM sqlite_master WHERE type=? AND name=?').get('table', 'offline_login_devices').n, 1);
     assert.equal(legacy.prepare('SELECT device_id FROM auth_sessions LIMIT 1').get()?.device_id ?? null, null);
@@ -756,6 +757,65 @@ const ok = (name) => console.log('  PASS', name);
     clock = await api('POST', '/api/attendance/clock', { action: 'out', method: 'gps', lat: 31.5204, lng: 74.3587 }, 'tech.plumb');
     assert.equal(clock.status, 200); assert.equal(clock.data.clock_out_method, 'gps'); assert.equal(clock.data.clock_out_lat, 31.5204);
     ok('department-scoped attendance, QR/GPS capture, duplicate protection, self clock and supervisor entry');
+    const disabledBiometric = await api('POST', '/api/biometric/events', null, null, { Authorization: 'Bearer invalid' });
+    assert.equal(disabledBiometric.status, 503); assert.equal(disabledBiometric.data.code, 'biometric_adapter_disabled');
+    assert.equal((await api('GET', '/api/biometric/devices', null, 'tech.head')).status, 403);
+    assert.equal((await api('POST', '/api/biometric/devices', { name: 'Forbidden device' }, 'tech.head')).status, 403);
+    assert.equal((await api('POST', '/api/biometric/devices', { name: 'Forbidden device' }, 'auditor')).status, 403);
+    assert.equal((await api('GET', '/api/biometric/devices', null, 'itadmin')).status, 200);
+    const createdBiometricDevice = await api('POST', '/api/biometric/devices', { name: 'Synthetic attendance test' }, 'owner');
+    assert.equal(createdBiometricDevice.status, 201);
+    const biometricToken = createdBiometricDevice.data.token;
+    assert.equal(createdBiometricDevice.data.device.token_hash, undefined);
+    assert.equal((await api('GET', '/api/biometric/devices', null, 'owner')).data.devices[0].token_hash, undefined);
+    const storedBiometricHash = (await db.prepare('SELECT token_hash FROM biometric_devices WHERE id=?').get(createdBiometricDevice.data.device.id)).token_hash;
+    assert.equal(storedBiometricHash, crypto.createHash('sha256').update(biometricToken).digest('hex'));
+    assert.notEqual(storedBiometricHash, biometricToken);
+    const biometricMapping = await api('POST', `/api/biometric/devices/${createdBiometricDevice.data.device.id}/mappings`, {
+      external_employee_id: 'mock-employee-001', user_id: (await api('GET', `/api/users?dept=${tech.id}`, null, 'tech.sup')).data.find((user) => user.username === 'tech.sup').id,
+    }, 'owner');
+    assert.equal(biometricMapping.status, 201);
+    assert.equal((await api('POST', `/api/biometric/devices/${createdBiometricDevice.data.device.id}/mappings`, {
+      external_employee_id: 'mock-employee-001', user_id: biometricMapping.data.user_id,
+    }, 'owner')).status, 409);
+    assert.equal((await api('POST', `/api/biometric/devices/${createdBiometricDevice.data.device.id}/mappings`, {
+      external_employee_id: 'mock-employee-002', user_id: biometricMapping.data.user_id,
+    }, 'owner')).status, 409);
+    assert.equal((await api('POST', `/api/biometric/devices/${createdBiometricDevice.data.device.id}/mappings`, {
+      external_employee_id: 'mock-employee-other', user_id: biometricMapping.data.user_id,
+    }, 'tech.head')).status, 403);
+    process.env.ECMS_BIOMETRIC_ADAPTER = 'mock';
+    const deviceAuth = { Authorization: `Bearer ${biometricToken}` };
+    const priorVercel = process.env.VERCEL;
+    process.env.VERCEL = '1';
+    const blockedOnVercel = await api('POST', '/api/biometric/events', {
+      synthetic: true, raw_id: 'mock-vercel-001', employee_ref: 'mock-employee-001', action: 'in',
+    }, null, deviceAuth);
+    assert.equal(blockedOnVercel.status, 503); assert.equal(blockedOnVercel.data.code, 'biometric_adapter_disabled');
+    if (priorVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = priorVercel;
+    const forbiddenBiometricField = await api('POST', '/api/biometric/events', {
+      synthetic: true, raw_id: 'mock-invalid', employee_ref: 'mock-employee-001', action: 'in', fingerprint_template: 'must-not-be-accepted',
+    }, null, deviceAuth);
+    assert.equal(forbiddenBiometricField.status, 400);
+    const biometricInEvent = { synthetic: true, raw_id: 'mock-in-001', employee_ref: 'mock-employee-001', action: 'in' };
+    const biometricIn = await api('POST', '/api/biometric/events', biometricInEvent, null, deviceAuth);
+    assert.equal(biometricIn.status, 201); assert.equal(biometricIn.data.source, 'biometric');
+    const biometricDuplicate = await api('POST', '/api/biometric/events', biometricInEvent, null, deviceAuth);
+    assert.equal(biometricDuplicate.status, 200); assert.equal(biometricDuplicate.data.duplicate, true);
+    const reusedRawId = await api('POST', '/api/biometric/events', { ...biometricInEvent, action: 'out' }, null, deviceAuth);
+    assert.equal(reusedRawId.status, 409); assert.equal(reusedRawId.data.code, 'biometric_raw_id_conflict');
+    const biometricOut = await api('POST', '/api/biometric/events', {
+      synthetic: true, raw_id: 'mock-out-001', employee_ref: 'mock-employee-001', action: 'out',
+    }, null, deviceAuth);
+    assert.equal(biometricOut.status, 200); assert.equal(biometricOut.data.source, 'biometric');
+    const biometricAttendance = await api('GET', `/api/attendance?dept=${tech.id}`, null, 'tech.sup');
+    const biometricRow = biometricAttendance.data.rows.find((row) => row.user_id === biometricMapping.data.user_id);
+    assert.equal(biometricRow.clock_in_source, 'biometric'); assert.equal(biometricRow.clock_out_source, 'biometric');
+    assert.equal((await api('POST', `/api/biometric/devices/${createdBiometricDevice.data.device.id}/revoke`, {}, 'owner')).status, 200);
+    assert.equal((await api('POST', '/api/biometric/events', biometricInEvent, null, deviceAuth)).status, 401);
+    process.env.ECMS_BIOMETRIC_ADAPTER = '';
+    ok('default-off synthetic biometric ingestion, admin-only mapping, hashed device tokens, idempotent raw IDs and attendance source');
     r = await api('POST', '/api/shifts', { department_id: tech.id, name: 'Day shift', starts_at: '08:00', ends_at: '16:00' }, 'tech.sup');
     assert.equal(r.status, 201); const shiftId = r.data.id;
     r = await api('POST', '/api/roster', { user_id: elec.id, shift_id: shiftId, shift_date: '2026-12-05', post: 'Gate A', note: 'Main entrance' }, 'tech.sup');
