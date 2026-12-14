@@ -66,6 +66,8 @@ The multi-tenant/white-label portion has a design-only proposal in [docs/multite
 
 ROADMAP-2 delivered documentation synchronization, the English/Urdu 380px layout audit, server-side offline-PIN device/session management, and a read-only custom-field-file orphan report. The orphan report never deletes files or reveals storage keys. Client vault/offline unlock and orphan cleanup are still unimplemented.
 
+The offline PIN client-vault design, state machine, threat matrix and threat-test plan are complete in [offline-login-pin.md](./design/offline-login-pin.md). Implementation is not approved and no vault code or migration is included.
+
 ### Pending / Blocked — wait for a VPS
 
 Do not implement these until a VPS is available; then begin the corresponding hosting/worker work:

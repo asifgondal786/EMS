@@ -249,6 +249,8 @@ The current roadmap and deployment status are summarized in [docs/PROMPT.md](./d
 
 **ROADMAP-2 delivered status:** English/Urdu and 380px layout reconciliation (#52), server-side offline PIN device/session management (#53), and the field-file orphan DRY-RUN report (#54) are merged. The offline PIN client vault/offline unlock, orphan deletion and all provider/tenant features remain unimplemented. No decision-pending feature is implicitly approved.
 
+The offline PIN client-vault design and threat-test plan are documented in [the offline device PIN design](./docs/design/offline-login-pin.md). They require separate implementation approval; no vault code or migration is included.
+
 **ROADMAP-2 manual post-deploy checks — pending:**
 - Urdu mobile drawer open/close and 380px layout.
 - Offline PIN policy remains OFF before enrollment is rolled out.

@@ -1,6 +1,6 @@
 # Offline device PIN unlock - design proposal
 
-Status: design only. No code, schema, or migration changes are part of this document.
+Status: design and threat-test plan only. No code, schema, migration, test, or service-worker changes are part of this document. The server-side device-management slice is implemented by PR #53; the client vault, local unlock, conversion, and wipe behavior remain approval-gated.
 
 ## 1. Goal and non-goals
 
@@ -81,17 +81,18 @@ IndexedDB cannot guarantee forensic erasure. Old browser/OS snapshots, backups, 
 
 1. User signs in online with the normal account password. Do not allow enrollment from a kiosk-PIN session or from a PIN-unlocked/offline state.
 2. Require a fresh password confirmation for enrollment; rate-limit the server endpoint. Ask for a recognizable device name, such as "Front desk laptop". Never accept enrollment from a kiosk-PIN session or an offline-unlocked vault.
-3. Client asks the server to enroll the device. The owner-controlled, default-off policy is exposed separately by the Phase 1 `GET/PUT /api/auth/offline-policy` API; only owners can view or change it. Proposed device endpoints:
-   - `POST /api/auth/offline-devices` - authenticated and password-confirmed; body contains the device name. Returns a non-secret device ID and enrollment status.
-   - `GET /api/auth/offline-devices` - list the current user's active/revoked device names and timestamps.
-   - `DELETE /api/auth/offline-devices/:id` - revoke one of the current user's devices; require recent password confirmation and audit the action.
+3. Client asks the server to enroll the device. The owner-controlled, default-off policy is exposed by `GET/PUT /api/auth/offline-policy`. PR #53 implemented password-confirmed owner management endpoints:
+   - `POST /api/auth/offline-devices` - owner enrolls an eligible user and device name; returns a non-secret device ID and status.
+   - `GET /api/auth/offline-devices` - owner sees device metadata; auditor sees redacted lifecycle timestamps only.
+   - `POST /api/auth/offline-devices/:id/replace` - owner replacement revokes the old device and bound sessions first.
+   - `POST /api/auth/offline-devices/:id/revoke` - owner password-confirmed revocation.
 4. Server stores no PIN, PIN hash, salt, wrapped DEK, or plaintext chat data. The client generates the DEK, wraps it with the PIN-derived key, migrates local cache/outbox, and only then marks the local vault enrolled. If local crypto or migration fails, revoke the just-created server record.
 5. Require a previously cached app shell and a successfully encrypted vault before advertising offline unlock.
 
 ### Audit and device lifecycle
 
 - Audit successful enrollment, replacement/revocation, policy changes, and server-side device/session binding changes. Include actor, opaque device ID, user ID, timestamp, and the change reason; never include a PIN, PIN-derived value, DEK, wrapped DEK, salt, token, or cached message text.
-- A user's device list may expose only that same user's device names and lifecycle timestamps. Administrative policy is owner-only; device-management endpoints are self-service and must not let an owner, IT administrator, auditor, head, or supervisor browse another user's vault metadata.
+- Device management is owner-only for mutation. The owner sees device names and lifecycle timestamps; auditor listing is redacted. Other roles receive 403. Future self-service enrollment must not allow one user to browse or mutate another user's vault metadata.
 - Enrolling a replacement must be transactional: revoke the old device and all refresh sessions bound to it before the new device can become active. Return an explicit result if session revocation or local vault conversion fails; never report enrollment success while the old device remains active.
 - Record only successful unlock/re-authentication as a server last-seen event after reconnect. Offline PIN failures stay local; do not send PIN attempts or cached content to the server. Rate-limit password-confirmed enrollment/revocation endpoints and audit denied or suspicious device-management requests without recording secrets.
 - Revocation blocks future refresh/session use as soon as the server processes it. The next successful online contact must compare device status and policy before any outbox replay; an offline device cannot be remotely erased until it reconnects.
@@ -224,3 +225,194 @@ The accepted behavior in Section 11 remains the baseline. These items remain ope
 
 1. **Retention/vault expiry semantics:** accept the existing seven-day maximum with owner-only reduction (**recommended for the initial release**); use a shorter fixed age that cannot be owner-configured; or adopt a server-signed time lease requiring periodic online refresh. Browser wall clocks are not trusted.
 2. **Legacy plaintext conversion failure or quota exhaustion:** keep the existing plaintext cache/outbox and offer retry or explicit user-confirmed erase (**recommended**); keep the vault unavailable but preserve the old offline experience; or require the user to clear the queue before enrollment. Never silently drop pending messages or mark the vault protected while plaintext remains usable.
+3. **Sixth-attempt wipe and unsent messages:** erase local vault, cache, and outbox after an explicit fifth-attempt warning (**recommended**); preserve an exportable text copy only if a separate encrypted backup format is approved; or require server-confirmed deletion of unsent operations before wipe. Wipe must remain client-only and must never claim server-side deletion or remote erasure.
+
+## 14. Vault data model
+
+### Stored records
+
+Use separate object-store records rather than placing all ciphertext in one database row.
+
+| Record | Outside ciphertext | Inside ciphertext / protected |
+|---|---|---|
+| Vault metadata | Format version, vault/device/user IDs, KDF name/version/iterations, salt, wrap IV, wrapped DEK, attempt count, lock deadline, last online reauth time, policy age | No PIN, PIN hash, salt copy, plaintext DEK, token, or recovery secret |
+| Chat cache | Opaque record key, vault/device/user IDs, record type, sequence/timestamp metadata, IV, format version | Channel ID/name, message ID/text, sender/display data, acknowledgements, read/cursor state |
+| Mutation outbox | Opaque key, idempotency key, queue sequence/status, IV, format, timestamps | HTTP method, URL/body, channel/user context, voice or other payload if later approved |
+| Pending logout marker | Minimal user ID and pending state | No vault key or plaintext chat |
+| Lock/wipe state | Consecutive failures, lock deadline, wipe marker, clock anomaly marker | No PIN attempts or PIN-derived values |
+
+Keep the existing plaintext stores only during a migration transaction. After successful conversion, plaintext cache/outbox records must be deleted from the same IndexedDB origin. The service worker must not cache plaintext or ciphertext records; its cache remains public shell assets only.
+
+### Existing `sessionStorage` snapshot
+
+The current `OFFLINE_SESSION_KEY` snapshot in `public/app.js` is plain session-storage JSON containing the user, departments, department ID, and role/display state. It is not in the IndexedDB vault and is not server authorization. The vault design must either:
+
+1. delete it after migration and derive only a bounded encrypted snapshot inside the vault;
+2. keep it only as a stale-display mirror and verify it cannot contain an access token or authorization data; or
+3. maintain a short-lived decrypted memory copy while unlocked.
+
+Recommended baseline: migrate no secrets and no access/refresh tokens into the vault, then stop persisting the plaintext offline session snapshot. Instead, write an encrypted chat/user snapshot into the vault and restore decrypted display state only after unlock.
+
+## 15. WebCrypto format and parameter policy
+
+### Candidate format
+
+`AES-GCM` provides authenticated encryption available in WebCrypto. The current design proposes:
+
+- Random 256-bit DEK: `crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt","decrypt"])`
+- Per-device salt: at least 16 random bytes
+- KDF: PBKDF2-HMAC-SHA-256
+- Initial work-factor candidate: 600,000 iterations
+- AES-GCM wrap: random 96-bit IV, default 128-bit authentication tag
+- Record encryption: fresh random 96-bit IV per record
+- AAD: format version, vault/device ID, user ID, record type, and opaque record key
+
+PBKDF2 is implementable with WebCrypto without a Wasm dependency. PBKDF2 is still deliberately slow but is vulnerable to offline GPU/ASIC parallel guessing when the plaintext vault is copied. Argon2 has better memory-hardness, but browser/Android support would require a bundled Wasm implementation, memory limits, source verification, supply-chain review, and separate performance benchmarking.
+
+### Weak-phone and parameter rollback policy
+
+Before approval, benchmark at least 8-second cold unlock and 4-second warm decrypt targets on a representative entry phone. If these targets cannot be met:
+
+1. Keep a conservative minimum PBKDF2 cost and reduce unrelated encrypted snapshot work, instead of silently reducing cost.
+2. Record a compatibility floor and reject unsupported old browsers.
+3. Consider a dependency/Wasm Argon2 prototype in a separate NEEDS DECISION.
+
+Never silently downgrade KDF parameters. The vault version record must include algorithm, salt size, iteration count, format version, and key sizes. A migration to lower/higher cost requires an online password, verification of the old unwrap, rewrap of the DEK, and rollback protection.
+
+### Integrity and key lifetime
+
+- The DEK remains only in memory as a non-extractable key after successful unwrap.
+- The wrapping key is used only for unwrap/rewrap and is zeroized from JS variables when no longer referenced where practical.
+- A wrong PIN or damaged ciphertext must produce one uniform "locked or vault damaged" result.
+- Every encryption/decryption failure fails closed; no partial plaintext or partial outbox record is committed.
+- The browser cannot guarantee garbage-collector or process-memory erasure; logs, DOM, screenshots, and OS backups remain out of crypto scope.
+
+## 16. State machine
+
+| State | Entry | Allowed actions | Exit |
+|---|---|---|---|
+| `vault_disabled` | Policy off, no completed enrollment | Normal password login, kiosk/PIN login unchanged, no offline unlock | Successful server enrollment plus encrypted local migration |
+| `enrolling` | Online password confirmed and policy permits user role | Create vault, snapshot/convert existing data, verify ciphertext | Commit `vault_enrolled`; on local failure rollback server/client pending state |
+| `vault_locked` | Browser restart, idle/background timeout, manual lock, failed login, or device revoke | Show PIN unlock; no server calls, no cache replay, no admin routes | Correct PIN -> `vault_unlocked`; expiry/revoke/wipe -> terminal wipe state |
+| `vault_unlocked` | Correct PIN unwrap of DEK | Read encrypted cache; add supported text/ack/read-cursor outbox; manual lock | Idle/background/manual lock; expiry; revoke; account/policy change; process close |
+| `backoff_locked` | Third incorrect PIN | Reject unlock attempts until persisted deadline | Deadline expires -> `vault_locked`; successful online revalidation after rollback -> policy-dependent |
+| `wipe_pending` | Sixth incorrect PIN or confirmed erase/policy wipe instruction | Capture warning/status, atomically clear vault/cache/outbox | Clear local stores -> `vault_disabled` and require online password re-enrollment |
+| `retention_expired` | Local last-reauth/clock check exceeds policy | Wipe key/cache/outbox; show loss warning | Require online password login/re-enrollment |
+| `server_revoke_pending` | Connectivity returns for revoked/disabled device | Password reauthentication check, stop replay | Revoked/disabled -> wipe; valid -> rebind or re-enroll |
+
+The state record and attempt counter are outside the ciphertext. They are not security boundaries by themselves because copied IndexedDB can be reset. The server remains authoritative for revoke/policy/account state.
+
+### State transitions
+
+1. **Enroll:** normal password login -> owner policy/on role check -> password confirmation -> server device record -> local DEK/salt/wrap -> snapshot/verify plaintext conversion -> commit encrypted records -> active vault.
+2. **Unlock:** locate vault -> check expiry/clock/revoke state -> derive key -> unwrap DEK -> verify snapshot/cache -> set in-memory unlocked state.
+3. **Lockout:** first/second failure no delay; third starts 10-minute persisted lock; fifth displays the sixth-attempt warning; sixth wipes.
+4. **Lock:** clear plaintext DOM, stop decrypted cache work, drop in-memory DEK/wrapping key references, require PIN again.
+5. **Expiry:** no server reliance while offline; check both wall-clock deadline and a bounded monotonic timer; rollback beyond the selected tolerance fails closed and requires online password revalidation.
+6. **Replace:** owner replaces server device -> old device and sessions revoke -> new local vault must complete its own enrollment; old offline instance only sees revoke on reconnect and must wipe after the server checks status.
+7. **Reconnect:** PIN unlock alone cannot replay -> normal password authentication -> server account/role/policy/device verification -> bind a new session to active device -> decrypt/replay supported mutations.
+8. **Wipe:** display exact unsent operation/data-loss consequence, preserve no plaintext copy, delete encrypted vault/cache/outbox atomically where possible, and require online password re-enrollment. This is not remote wipe.
+
+## 17. Threat matrix
+
+| Threat | Stops it | Reduces it | Does not stop it |
+|---|---|---|---|
+| Short PIN copied vault brute force | No | Salt, PBKDF2 cost, PIN blocklist, uniform unwrap errors | Offline parallel guessing; copied local counter/lock state can be reset |
+| Attempt counter reset/clock change | No | Persisted wall-clock deadline, server recheck on reconnect | Any copy reset or attacker-controlled browser clock/storage |
+| XSS while vault locked | No | No plaintext cache accessible before unlock, CSP and escaping | XSS while unlocked can read plaintext and PIN entry |
+| XSS during unlock/unlocked state | No | Reduced decrypted view, admin routes hidden | Same-origin script can capture key/PIN and current plaintext |
+| Shared device/profile | No cross-user read | Per-user vault isolation, lock on switch, no previous-user sync/delete | Other OS-user/person can use browser profile or inspect unlocked state |
+| Lost/stolen device stays online | Server session/device revoke and password reauth | | Revocation alone cannot purge an offline device |
+| Lost/stolen device stays offline | No | Retention expiry and local lockout if state remains | Server revoke/PIN wipe cannot reach it; local data may remain until reconnect/expiry |
+| Service-worker content tampering | No server plaintext cache | Public-shell-only cache, CSP, HTTPS | Malicious same-origin SW/host can alter app crypto code |
+| IndexedDB record substitution | AES-GCM fails closed for a valid AAD mismatch | Random record IV and format/user/device AAD | Correctly re-encrypted malicious copy after acquiring PIN/decrypted key |
+| Browser quota failure during migration | No silent partial enablement | Transactional snapshots and staged encrypted writes | Crash after plaintext deletion before durable verification if platform APIs cannot provide stronger atomicity |
+| Disk/OS deletion or recovery | No | IndexedDB transaction plus explicit wipe | Flash recovery, backups, snapshots, browser data recovery |
+| Stale role/department data offline | UI labels stale snapshot explicitly | Hide admin routes and pending UI state | Cannot verify authorization; reconnect must reauthenticate |
+| Voice or general attachment offline | Not allowed | UI hides/blocks them | No offline media guarantee or storage |
+
+## 18. Plaintext conversion and crash safety
+
+### Migration algorithm
+
+1. Require policy on, fixed eligible role, normal online password session, active device record, and a fresh shell.
+2. Read all existing mutations and chat-cache records for the enrolling user.
+3. Keep a generation/manifest of record IDs, queue sequences, and hashes of the plaintext snapshot.
+4. Generate DEK/salt/KDF/wrap records; keep plaintext snapshot in memory only.
+5. Write encrypted records to a new vault generation. Do not overwrite the legacy stores.
+6. Verify every encrypted record decrypts and matches the snapshot/manifest, including mutation count, idempotency key, and sequence.
+7. In one user-scoped IndexedDB transaction, mark the new generation active and delete only legacy plaintext chat/mutation records.
+8. Resume normal offline writes only after transaction completion and UI verification.
+
+Never disable the plaintext legacy store before verification. Never write a "vault enabled" flag while plaintext remains usable. `sessionStorage` plaintext is separately removed or quarantined after migration.
+
+### Quota and interruption
+
+- Preflight estimated ciphertext and wrapper size before migration.
+- On `QuotaExceededError`, keep legacy plaintext records, keep vault inactive, show retry and no-deletion choices.
+- On crypto failure, keep legacy records and show an explicit retry/error state.
+- On crash during staged encryption, retain both generations until recovery.
+- On recovery, select only a complete and verified generation; otherwise remain on legacy plaintext and keep vault disabled.
+- If the legacy plaintext and encrypted generation both exist, never sync, delete, or overwrite blindly. A deterministic merge uses idempotency keys and queue sequence; no pending mutation may be silently dropped.
+- Before deletion of plaintext, require all staged encrypted records to pass count/decrypt/hash verification.
+- Browser eviction or corruption outside a transaction is detected by verification or tombstone failure and must fail closed, not silently reset to vault-disabled.
+
+## 19. Threat-test plan
+
+| Test name | Setup | Expected result |
+|---|---|---|
+| `PIN-001` blocklist | Attempt enrollment with 123456, 000000, repeated, ascending or descending PIN | 400/field error; no vault, salt, server device or DEK changes |
+| `PIN-002` wrong unwrap | Create a vault; enter a valid-format wrong PIN | Uniform locked error; no cache/decrypted response; failure count increments |
+| `LOCK-001` first/second failures | Enter wrong PIN twice | No timed delay; third attempt starts locked deadline |
+| `LOCK-002` third and persisted lock | Enter the third wrong PIN, close/reopen the app | Deadline remains fixed; no unlock attempt until expiry |
+| `LOCK-003` fifth warning | Enter five wrong PINs across approved state | Fifth attempt shows warning that sixth wipes unsent data |
+| `WIPE-001` sixth attempt | Enter the sixth wrong PIN | Vault metadata, ciphertext, cache and mutation outbox are cleared; online password re-enrollment required |
+| `WIPE-002` copied reset counter | Copy IndexedDB after lock, reset count in another copy | Offline unlock remains blocked by KDF cost/PIN entropy; no server-account unlock; test documents no reset-proof guarantee |
+| `CLOCK-001` rollback | Move wall clock backwards past tolerance after enrollment | Vault fails closed and requires online password revalidation |
+| `CLOCK-002` forward clock | Move wall clock forward beyond expiry | Vault expires and wipes/blocks replay; clear loss warning |
+| `XSS-001` locked origin script | Inject same-origin script while locked | It cannot access DEK/plaintext vault payload or capture offline-only PIN data through app APIs |
+| `XSS-002` unlocked origin script | Inject same-origin script after PIN unlock | Test demonstrates script can read plaintext; risk remains documented and UI/XSS mitigations are verified |
+| `SW-001` shell cache | Inspect Cache Storage after vault use | No chat, mutation, token, salt, KDF, or ciphertext record is cached by service worker |
+| `SHARED-001` user switch | Switch users in the same browser profile | Previous user's vault/cache/outbox remains untouched and locked; no sync/delete by second user |
+| `REVOKE-001` active revoke | Revoke the device and rotate/refresh sessions online | Access/refresh use fails immediately at server checks |
+| `REVOKE-002` offline old device | Replace/revoke while old browser is offline | Old UI keeps data locally until reconnect/expiry; no remote wipe claim; reconnect stops replay |
+| `POLICY-001` policy off | Disable policy or use an uneligible role | New/replacement enrollment fails; existing device behavior is auditably blocked as specified |
+| `CONV-001` successful migration | Migrate bounded plaintext chat/outbox | Verify ciphertext, decryptibility, idempotency keys, queue order and plaintext record removal |
+| `CONV-002` quota failure | Force `QuotaExceededError` | Legacy and staged data remain, vault disabled, no pending mutation lost, retry is possible |
+| `CONV-003` crash mid-migration | Abort between staged write and active generation commit | Recovery detects incomplete generation, never enables it, does not drop either store |
+| `CONV-004` plaintext+ciphertext merge | Create same queued mutation in both generations | Merge preserves one idempotency key and sequence; no duplicate replay or silent loss |
+| `REAUTH-001` reconnect sync | Unlock offline, go online, sync | Replay blocked until normal password login and server device/policy/role checks |
+| `REPLAY-001` transient failure | Return 5xx during replay | Mutation remains queued with retry state and ordering |
+| `REPLAY-002` authorization failure | Return 401/403 or changed role/department | Replay stops; no silent discard; appropriate reauthentication/re-enrollment UI |
+| `DATA-001` ciphertext tamper | Flip one ciphertext/IV/AAD byte | AES-GCM decryption fails closed; record remains unavailable |
+| `DATA-002` cross-record copy | Move valid ciphertext to another opaque record key | AAD mismatch fails decryption |
+| `KEY-001` key-at-rest scan | Inspect IndexedDB, Cache Storage, sessionStorage and network | No PIN, derived wrapping key, DEK, access token or refresh token is persisted |
+| `RETENTION-001` expiry | Advance/verify owner-selected retention boundary | Vault and unsent state are blocked/wiped per approved policy with clear loss warning |
+
+## 20. Implementable PR sequence
+
+Each PR must be independently gated, default OFF, reversible, and without a live provider or production dependency.
+
+1. **Vault format prototype, default OFF**
+   - Add pure WebCrypto format/KDF helpers and unit tests.
+   - No vault UI, server session change, or IndexedDB plaintext deletion.
+   - Rollback: feature flag OFF, delete only test fixture records.
+2. **IndexedDB v3 migration harness**
+   - Add staged stores, manifest, migration/verification and quota/crash fixtures.
+   - Keep legacy plaintext data until verification succeeds.
+   - Rollback: retain legacy stores and do not set vault active.
+3. **Server enrollment binding**
+   - Integrate with existing owner policy and PR #53 device APIs.
+   - Require eligible fixed roles, normal password, and recent session.
+   - Rollback: disable policy and revoke test devices.
+4. **PIN setup, unlock and lockout UI**
+   - Add explicit Setup/Unlock/Lock screens and 380px/RTL coverage.
+   - Default OFF; no PIN-created server session.
+   - Rollback: hide UI and keep normal login unchanged.
+5. **Wipe, expiry and reconnect reauthentication**
+   - Implement approved retention/wipe behavior and password reauth before replay.
+   - Preserve unsent mutation choices.
+   - Rollback: disable vault feature, preserve legacy cache until migration policy is reviewed.
+6. **Threat/security verification**
+   - Run the names in Section 19, copied-storage reset, KDF benchmark, XSS review, crash/quota, and headed offline matrix.
+   - Release only after all approved NEEDS DECISION items are resolved.
