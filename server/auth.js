@@ -11,6 +11,7 @@ const SESSION_DAYS = 7;
 const DEFAULT_SESSION_MS = SESSION_DAYS * 86400000;
 const MANAGER_ROLES = ['owner', 'head', 'supervisor'];
 const ALL_DEPT_ROLES = ['owner', 'auditor', 'itadmin'];
+const OFFLINE_PIN_ROLES = ['head', 'supervisor', 'staff', 'field'];
 
 const hashToken = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const sign = (u, sessionId) => jwt.sign({ id: u.id, sid: sessionId }, SECRET, { expiresIn: '15m' });
@@ -19,8 +20,12 @@ async function newSession(user, { maxAgeMs = DEFAULT_SESSION_MS } = {}) {
   const id = crypto.randomUUID();
   const refreshSecret = crypto.randomBytes(48).toString('base64url');
   const expiresAt = new Date(Date.now() + maxAgeMs).toISOString();
-  await db.prepare('INSERT INTO auth_sessions (id,user_id,refresh_hash,created_at,expires_at) VALUES (?,?,?,?,?)')
-    .run(id, user.id, hashToken(refreshSecret), now(), expiresAt);
+  const device = OFFLINE_PIN_ROLES.includes(user.role)
+    ? await db.prepare('SELECT id FROM offline_login_devices WHERE user_id=? AND revoked_at IS NULL').get(user.id)
+    : null;
+  await db.prepare(`INSERT INTO auth_sessions
+    (id,user_id,refresh_hash,created_at,expires_at,device_id) VALUES (?,?,?,?,?,?)`)
+    .run(id, user.id, hashToken(refreshSecret), now(), expiresAt, device?.id || null);
   return { token: sign(user, id), refreshToken: `${id}.${refreshSecret}`, maxAgeMs };
 }
 
@@ -42,6 +47,8 @@ async function rotateRefreshToken(token) {
   if (!parsed) return null;
   const session = await db.prepare(`SELECT * FROM auth_sessions WHERE id=? AND revoked_at IS NULL AND expires_at>?`).get(parsed.id, now());
   if (!session || !sameHash(session.refresh_hash, hashToken(parsed.secret))) return null;
+  if (session.device_id
+    && !await db.prepare('SELECT 1 FROM offline_login_devices WHERE id=? AND revoked_at IS NULL').get(session.device_id)) return null;
 
   const user = await db.prepare('SELECT id, username, full_name, role, department_id, trade_id, must_change_password FROM users WHERE id=? AND active=1').get(session.user_id);
   if (!user) return null;
@@ -50,6 +57,10 @@ async function rotateRefreshToken(token) {
   const changed = await db.prepare(`UPDATE auth_sessions SET refresh_hash=?,last_used_at=?
     WHERE id=? AND refresh_hash=? AND revoked_at IS NULL`).run(nextHash, now(), session.id, session.refresh_hash);
   if (changed.changes !== 1) return null;
+  if (session.device_id) {
+    await db.prepare('UPDATE offline_login_devices SET last_seen_at=? WHERE id=? AND revoked_at IS NULL')
+      .run(now(), session.device_id);
+  }
   return { token: sign(user, session.id), refreshToken: `${session.id}.${refreshSecret}`, user, maxAgeMs: Math.max(0, Date.parse(session.expires_at) - Date.now()) };
 }
 
@@ -93,7 +104,10 @@ async function userFromToken(token) {
     if (!sid) return null;
     const user = await db.prepare('SELECT id, username, full_name, role, department_id, trade_id, must_change_password FROM users WHERE id=? AND active=1').get(id);
     if (!user) return null;
-    const session = await db.prepare('SELECT 1 FROM auth_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?').get(sid, id, now());
+    const session = await db.prepare(`SELECT 1 FROM auth_sessions s
+      LEFT JOIN offline_login_devices d ON d.id=s.device_id
+      WHERE s.id=? AND s.user_id=? AND s.revoked_at IS NULL AND s.expires_at>?
+        AND (s.device_id IS NULL OR (d.id IS NOT NULL AND d.revoked_at IS NULL))`).get(sid, id, now());
     return session ? { ...user, session_id: sid } : null;
   } catch { return null; }
 }
@@ -126,4 +140,5 @@ const requireRole = (...roles) => (req, res, next) =>
 module.exports = {
   sign, auth, userFromToken, isManager, seesAllDepts, canAccessDept, canManageDept, canConfigureDept, requireRole,
   newSession, rotateRefreshToken, revokeRefreshToken, revokeUserSessions, readRefreshCookie, setRefreshCookie, clearRefreshCookie,
+  OFFLINE_PIN_ROLES,
 };

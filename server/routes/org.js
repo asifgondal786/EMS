@@ -1,11 +1,12 @@
 // Login, departments, employees, trades.
 const asyncRouter = require('../async-router');
+const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const { db, now, audit, dialect } = require('../db');
 const {
   auth, requireRole, seesAllDepts, canAccessDept, canManageDept, canConfigureDept, isManager,
   newSession, rotateRefreshToken, revokeRefreshToken, revokeUserSessions,
-  readRefreshCookie, setRefreshCookie, clearRefreshCookie,
+  readRefreshCookie, setRefreshCookie, clearRefreshCookie, OFFLINE_PIN_ROLES,
 } = require('../auth');
 const { isOnline, disconnectUser } = require('../realtime');
 const {
@@ -17,7 +18,6 @@ const {
 
 const r = asyncRouter();
 const ROLES = ['owner', 'head', 'supervisor', 'staff', 'field', 'auditor', 'itadmin'];
-const OFFLINE_PIN_ROLES = ['head', 'supervisor', 'staff', 'field'];
 const departmentConflictError = 'A department with this code or name already exists';
 
 async function findDepartmentConflict(code, name) {
@@ -101,6 +101,124 @@ r.put('/auth/offline-policy', auth, async (req, res) => {
   const policy = await db.prepare('SELECT enabled,max_age_days FROM offline_login_policy WHERE id=1').get();
   if (!policy) return res.status(503).json({ error: 'Offline PIN policy is not initialized' });
   res.json(offlineLoginPolicyResponse(policy));
+});
+
+async function verifyOfflineDeviceManagerPassword(req, password) {
+  const owner = await db.prepare('SELECT password_hash FROM users WHERE id=? AND active=1').get(req.user.id);
+  return Boolean(owner && bcrypt.compareSync(String(password || ''), owner.password_hash));
+}
+
+r.get('/auth/offline-devices', auth, async (req, res) => {
+  if (!['owner', 'auditor'].includes(req.user.role)) {
+    return res.status(403).json({ error: 'Only the owner or auditor can view offline device status' });
+  }
+  const devices = await db.prepare(`SELECT d.id,d.user_id,u.username,u.full_name,d.name,
+    d.created_at,d.last_seen_at,d.revoked_at
+    FROM offline_login_devices d JOIN users u ON u.id=d.user_id
+    ORDER BY d.created_at DESC,d.id`).all();
+  if (req.user.role === 'auditor') {
+    return res.json({ devices: devices.map(({ created_at, last_seen_at, revoked_at }) => ({
+      created_at, last_seen_at, revoked_at,
+    })) });
+  }
+  res.json({ devices });
+});
+
+r.post('/auth/offline-devices', auth, async (req, res) => {
+  if (req.user.role !== 'owner') return res.status(403).json({ error: 'Only the owner can enroll offline devices' });
+  if (!await verifyOfflineDeviceManagerPassword(req, req.body?.current_password)) {
+    return res.status(400).json({ error: 'Current password is incorrect' });
+  }
+  const name = String(req.body?.name || '').trim();
+  const userId = Number(req.body?.user_id);
+  if (!Number.isSafeInteger(userId) || userId < 1 || !name || name.length > 80) {
+    return res.status(400).json({ error: 'A valid user and device name (1–80 characters) are required' });
+  }
+  const policy = await db.prepare('SELECT enabled FROM offline_login_policy WHERE id=1').get();
+  if (!policy) return res.status(503).json({ error: 'Offline PIN policy is not initialized' });
+  if (!Boolean(policy.enabled)) {
+    return res.status(409).json({ error: 'Offline PIN policy is disabled; enable it before enrolling a device', code: 'offline_pin_disabled' });
+  }
+  const user = await db.prepare('SELECT id,username,full_name,role FROM users WHERE id=? AND active=1').get(userId);
+  if (!user || !OFFLINE_PIN_ROLES.includes(user.role)) {
+    return res.status(400).json({ error: 'The selected user is not eligible for offline PIN enrollment', code: 'offline_pin_role_ineligible' });
+  }
+  const existing = await db.prepare('SELECT id FROM offline_login_devices WHERE user_id=? AND revoked_at IS NULL').get(userId);
+  if (existing) return res.status(409).json({ error: 'This user already has an active device; replace it instead', code: 'offline_device_exists' });
+
+  const id = crypto.randomUUID();
+  const createdAt = now();
+  await db.transaction(async () => {
+    await db.prepare(`INSERT INTO offline_login_devices (id,user_id,name,created_at)
+      VALUES (?,?,?,?)`).run(id, userId, name, createdAt);
+    await db.prepare(`UPDATE auth_sessions SET device_id=?
+      WHERE user_id=? AND device_id IS NULL AND revoked_at IS NULL`).run(id, userId);
+    await audit(req.user.id, 'enroll', 'offline_login_device', user.id, {
+      device_id: id, username: user.username, name,
+    });
+  })();
+  res.status(201).json({
+    device: { id, user_id: user.id, username: user.username, full_name: user.full_name, name, created_at: createdAt, last_seen_at: null, revoked_at: null },
+  });
+});
+
+r.post('/auth/offline-devices/:id/replace', auth, async (req, res) => {
+  if (req.user.role !== 'owner') return res.status(403).json({ error: 'Only the owner can replace offline devices' });
+  if (!await verifyOfflineDeviceManagerPassword(req, req.body?.current_password)) {
+    return res.status(400).json({ error: 'Current password is incorrect' });
+  }
+  const name = String(req.body?.name || '').trim();
+  if (!name || name.length > 80) return res.status(400).json({ error: 'Device name must be 1–80 characters' });
+  const policy = await db.prepare('SELECT enabled FROM offline_login_policy WHERE id=1').get();
+  if (!policy) return res.status(503).json({ error: 'Offline PIN policy is not initialized' });
+  if (!Boolean(policy.enabled)) {
+    return res.status(409).json({ error: 'Offline PIN policy is disabled; enable it before replacing a device', code: 'offline_pin_disabled' });
+  }
+  const previous = await db.prepare(`SELECT d.id,d.user_id,u.username,u.full_name,u.role
+    FROM offline_login_devices d JOIN users u ON u.id=d.user_id
+    WHERE d.id=? AND d.revoked_at IS NULL AND u.active=1`).get(req.params.id);
+  if (!previous) return res.status(404).json({ error: 'Active offline device not found' });
+  if (!OFFLINE_PIN_ROLES.includes(previous.role)) {
+    return res.status(409).json({ error: 'The device owner is no longer eligible for offline PIN enrollment', code: 'offline_pin_role_ineligible' });
+  }
+  const id = crypto.randomUUID();
+  const replacedAt = now();
+  await db.transaction(async () => {
+    await db.prepare('UPDATE offline_login_devices SET revoked_at=? WHERE id=? AND revoked_at IS NULL')
+      .run(replacedAt, previous.id);
+    await db.prepare('UPDATE auth_sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL')
+      .run(replacedAt, previous.id);
+    await db.prepare(`INSERT INTO offline_login_devices (id,user_id,name,created_at)
+      VALUES (?,?,?,?)`).run(id, previous.user_id, name, replacedAt);
+    await db.prepare(`UPDATE auth_sessions SET device_id=?
+      WHERE user_id=? AND device_id IS NULL AND revoked_at IS NULL`).run(id, previous.user_id);
+    await audit(req.user.id, 'replace', 'offline_login_device', previous.user_id, {
+      device_id: id, username: previous.username, replaced_device_id: previous.id, name,
+    });
+  })();
+  res.status(201).json({
+    device: { id, user_id: previous.user_id, username: previous.username, full_name: previous.full_name, name, created_at: replacedAt, last_seen_at: null, revoked_at: null },
+  });
+});
+
+r.post('/auth/offline-devices/:id/revoke', auth, async (req, res) => {
+  if (req.user.role !== 'owner') return res.status(403).json({ error: 'Only the owner can revoke offline devices' });
+  if (!await verifyOfflineDeviceManagerPassword(req, req.body?.current_password)) {
+    return res.status(400).json({ error: 'Current password is incorrect' });
+  }
+  const device = await db.prepare('SELECT id,user_id,name FROM offline_login_devices WHERE id=? AND revoked_at IS NULL').get(req.params.id);
+  if (!device) return res.status(404).json({ error: 'Active offline device not found' });
+  const revokedAt = now();
+  await db.transaction(async () => {
+    await db.prepare('UPDATE offline_login_devices SET revoked_at=? WHERE id=? AND revoked_at IS NULL')
+      .run(revokedAt, device.id);
+    await db.prepare('UPDATE auth_sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL')
+      .run(revokedAt, device.id);
+    await audit(req.user.id, 'revoke', 'offline_login_device', device.user_id, {
+      device_id: device.id, name: device.name,
+    });
+  })();
+  res.json({ ok: true, revoked_at: revokedAt });
 });
 
 const publicUser = (u) => ({ id: u.id, username: u.username, full_name: u.full_name, role: u.role, department_id: u.department_id, trade_id: u.trade_id, phone: u.phone, must_change_password: Boolean(u.must_change_password), kiosk_pin_enabled: Boolean(u.kiosk_pin_hash) });
