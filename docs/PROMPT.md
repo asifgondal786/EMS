@@ -56,15 +56,15 @@ The multi-tenant/white-label portion has a design-only proposal in [docs/multite
 
 - Phases A–C are implemented. Phase D camera-health and Phase E Traccar code and local fake-backed tests are complete; persistent workers need a VPS, and live AMI/Traccar configuration remains an operator task.
 - Phase F core Clerical and Accounts workflows are complete. PR #45 completed the OnlyOffice/editor design only; an editor integration and its persistent Document Server remain unimplemented.
-- PRs #43–#50 are merged: offline PIN policy foundation (#43), offline PIN design (#44), OnlyOffice design (#45), mock-only biometric adapter (#46), mock-only notification adapter (#47), scoring/AI design (#48), multi-tenant design (#49), and custom-department module assignment (#50).
-- The PR #43 policy/schema foundation is default-off and server-only; it does not implement offline PIN enrollment, a local vault, or offline unlock. The offline PIN design is complete, but its implementation decisions remain unresolved.
+- PRs #43–#54 are merged: offline PIN policy foundation (#43), offline PIN design (#44), OnlyOffice design (#45), mock-only biometric adapter (#46), mock-only notification adapter (#47), scoring/AI design (#48), multi-tenant design (#49), DEPT-MODULES-1 custom-department module assignment (#50), roadmap synchronization (#51), Urdu/380px layout fixes (#52), offline PIN server device management (#53), and the field-file orphan DRY-RUN report (#54).
+- The PR #43 policy/schema foundation is default-off and server-only. PR #53 adds server-side enrollment/replacement/revoke/session binding but not the client vault or offline unlock.
 - The mock biometric and notification adapters are implemented and default-off; real hardware/provider integrations, production consent capture, notification triggers, and worker policy are not approved.
 - Scoring/AI and multi-tenant design documents are complete; scoring rules, model/data policy, tenant isolation, roles, and white-label choices remain decisions, not implementation authorization.
 - Chat voice-note storage, department module flags/lifecycle, Urdu custom-field labels, private custom-field file storage, and the mock adapter foundations are merged. Chat image/PDF publication remains fail-closed.
 
 ## ROADMAP-2 status and remaining work
 
-ROADMAP-2 sequences documentation synchronization, an English/Urdu 380px layout audit, a server-only offline-PIN device/session-management slice, and a read-only custom-field-file orphan report. The offline PIN slice cannot start until its required owner decisions are recorded. The orphan report must never delete files or reveal storage keys.
+ROADMAP-2 delivered documentation synchronization, the English/Urdu 380px layout audit, server-side offline-PIN device/session management, and a read-only custom-field-file orphan report. The orphan report never deletes files or reveals storage keys. Client vault/offline unlock and orphan cleanup are still unimplemented.
 
 ### Pending / Blocked — wait for a VPS
 
@@ -77,10 +77,13 @@ Do not implement these until a VPS is available; then begin the corresponding ho
 
 ### NEEDS DECISION — not approved for implementation
 
-- Offline PIN eligibility roles, old-device replacement behavior, and clock rollback/retention policy (see section 13 of the [offline PIN design](./design/offline-login-pin.md)).
+- Offline PIN retention/vault-expiry semantics and legacy plaintext/quota conversion behavior (see section 13 of the [offline PIN design](./design/offline-login-pin.md)).
+- Orphan cleanup policy: retention age, grace/quarantine period, audit/history protection, and manual versus scheduled cleanup.
+- Fault Tickets visibility: retain broad access or apply department/reporting restrictions.
 - OnlyOffice/Collabora protocol and license, canonical format, and spreadsheet integration.
 - Real biometric hardware/provider protocol; notification provider, production consent capture, event triggers, and worker model.
 - Employee scoring rules, AI provider/data policy, and multi-tenant isolation, role, and white-label architecture.
+- Live Vercel role: public showcase/deployment preview, staging, or separately provisioned production target.
 
 For operator configuration, production rollout status, and environment-variable names, see [README.md](../README.md), [environment variables](./environment-variables.md), and the [VPS worker runbook](./vps-workers-runbook.md).
 
