@@ -50,6 +50,7 @@ The Traccar integration and worker are implemented and tested with a fake loopba
 **Phase G - Intelligence & scale:** performance score from task data (timeliness, rework) visible to the employee; AI daily summary (LLM API) in Urdu/English;
 WhatsApp Business / SMS notices; multi-tenant organizations; feature flags per organization; white-label. SQLite and PostgreSQL backends and migration tests already exist; the old SQLite-to-PostgreSQL migration item is complete and should not be treated as unimplemented.
 The scoring/AI portion has a design-only proposal in [docs/scoring-ai-design.md](./scoring-ai-design.md); it does not authorize scoring code or external model calls.
+The multi-tenant/white-label portion has a design-only proposal in [docs/multitenant-design.md](./multitenant-design.md); it does not authorize tenant onboarding, schema changes, or deployment.
 
 ## Current roadmap status (2026-12-13)
 
