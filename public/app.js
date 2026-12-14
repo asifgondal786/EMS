@@ -150,6 +150,426 @@ Object.assign(I18N.en, {
   fieldFileNotScanned: 'Files are not scanned for malware. Upload only files you trust.',
   fieldFileStorageNotDurable: 'Private file storage is not available on this deployment.',
   fieldFileStorageUnavailable: 'Private file storage is currently unavailable.',
+  chooseDepartment: 'Choose a department',
+  optional: 'optional',
+  departmentCreated: 'Department created',
+  liveEmployees: 'Employees',
+  workingNow: 'Working now',
+  onBreak: 'On break',
+  blocked: 'Blocked',
+  notStartedIdle: 'Not started / idle',
+  overdueTasks: 'Overdue tasks',
+  liveViewHint: 'Live view. A working employee with no update for {minutes} min is flagged.',
+  openTasks: 'open',
+  overdue: 'overdue',
+  progressDone: 'done',
+  estimated: 'est.',
+  noOpenTask: 'No open task',
+  lastUpdate: 'Last update',
+  never: 'never',
+  minutesAgo: '{minutes} min ago',
+  noEmployeesDepartment: 'No employees in this department yet.',
+  noActivityToday: 'No activity recorded for this day.',
+  statusNotStarted: 'Not started',
+  statusInProgress: 'In progress',
+  statusPaused: 'Paused',
+  statusBlocked: 'Blocked',
+  statusReview: 'Waiting review',
+  statusDone: 'Done',
+  stateWorking: 'Working',
+  stateBreak: 'On break',
+  stateBlocked: 'Blocked',
+  stateReview: 'In review',
+  stateAssigned: 'Assigned',
+  stateIdle: 'Idle',
+  priorityUrgent: 'Urgent',
+  priorityHigh: 'High',
+  priorityNormal: 'Normal',
+  priorityLow: 'Low',
+  due: 'Due',
+  start: 'Start',
+  pause: 'Pause',
+  finishedAction: 'Finished',
+  whyBlocked: 'Why is this blocked? (required)',
+  allEmployees: 'All employees',
+  anyPriority: 'Any priority',
+  noOpenTasks: '🎉 No open tasks. Enjoy!',
+  copyQr: 'Copy QR',
+  noActiveEmployees: 'No active employees.',
+  attendanceQrCopied: 'Attendance QR payload copied',
+  attendanceQrTitle: 'Attendance QR',
+  attendanceQrPayload: 'QR payload: {payload}',
+  enterAttendanceQr: 'Enter attendance QR ({payload}):',
+  useCode: 'Use code',
+  saved: 'saved',
+  reasonAttendanceFor: 'Reason for recording attendance on behalf of this employee:',
+  gpsUnavailable: 'GPS location is unavailable in this browser',
+  gpsReadFailed: 'Could not read GPS location',
+  channel: 'Channel',
+  attempts: 'Attempts',
+  error: 'Error',
+  updated: 'Updated',
+  templateTitle: 'Template title',
+  english: 'English',
+  off: 'off',
+  createShift: 'Create shift',
+  shiftName: 'Shift name',
+  addShift: 'Add shift',
+  assignPost: 'Assign a post',
+  shift: 'Shift',
+  rosterPost: 'Post',
+  note: 'Note',
+  assign: 'Assign',
+  createShiftBeforePosts: 'Create a shift before assigning posts.',
+  unassigned: 'Unassigned',
+  noPostAssigned: 'No post assigned',
+  noEmployeesFound: 'No employees found.',
+  remove: 'Remove',
+  shiftCreated: 'Shift created',
+  rosterAssigned: 'Roster assigned',
+  rosterRemoved: 'Roster assignment removed',
+  requestLeave: 'Request leave',
+  annual: 'Annual',
+  sick: 'Sick',
+  personal: 'Personal',
+  unpaid: 'Unpaid',
+  other: 'Other',
+  through: 'Through',
+  reason: 'Reason',
+  leaveReasonPlaceholder: 'Add a short reason for your request',
+  submitRequest: 'Submit request',
+  reviewerNote: 'Reviewer note',
+  decisionReason: 'Decision reason',
+  reviewedBy: 'Reviewed by',
+  reject: 'Reject',
+  cancelRequest: 'Cancel request',
+  noLeaveRequests: 'No leave requests yet.',
+  leaveSubmitted: 'Leave request submitted',
+  rejectLeavePrompt: 'Reason for rejecting this leave request:',
+  optionalReviewerNote: 'Optional reviewer note:',
+  leaveApproved: 'Leave approved',
+  leaveRejected: 'Leave rejected',
+  leaveCancelled: 'Leave request cancelled',
+  setupIntro: 'Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.',
+  fieldName: 'Field name',
+  fieldNamePlaceholder: 'e.g. Camera Name',
+  fieldLabelHelp: 'Enter the label users will see.',
+  fieldType: 'Field type',
+  chooseDataType: 'Choose the data type.',
+  fieldOptions: 'Field options',
+  optionsPlaceholder: 'Options (a, b, c)',
+  selectOptionsHelp: 'For select fields, enter comma-separated choices.',
+  lookupRegister: 'Lookup register',
+  fieldFormula: 'Field formula',
+  formulaPlaceholder: 'e.g. hours*rate',
+  formulaHelp: 'Use field keys and basic arithmetic.',
+  expiryAlertDays: 'Expiry alert days (date fields)',
+  required: 'required',
+  addField: 'Add field',
+  noFieldsYet: 'No fields yet. Add the first field below.',
+  employeeExpiryDates: 'Employee expiry dates',
+  field: 'Field',
+  expiryDate: 'Expiry date',
+  alertThresholds: 'Alert thresholds',
+  noEmployeeDateFields: 'No employee date fields.',
+  expiredDaysAgo: 'Expired {days}d ago',
+  dueToday: 'Due today',
+  daysLeft: '{days}d left',
+  invalidDate: 'Invalid date',
+  notSet: 'Not set',
+  name: 'Name',
+  username: 'Username',
+  role: 'Role',
+  trades: 'Trades',
+  expiry: 'Expiry',
+  directSupervisor: 'Direct supervisor',
+  employeeData: 'Employee data',
+  account: 'Account',
+  unavailableAssignment: 'Unavailable assignment',
+  none: 'None',
+  editTrades: 'Edit trades',
+  editFields: 'Edit fields',
+  resetPassword: 'Reset password',
+  employeeFullName: 'Employee full name',
+  employeeUsername: 'Employee username',
+  employeePassword: 'Employee password',
+  atLeast12Characters: 'At least 12 characters',
+  fieldWorker: 'Field worker',
+  staff: 'Staff',
+  supervisor: 'Supervisor',
+  head: 'Head',
+  noTrade: 'No trade',
+  addEmployee: 'Add employee',
+  tradesTypes: 'Trades / tradesman types',
+  noItems: 'none',
+  newTradeName: 'New trade name',
+  newTradePlaceholder: 'New trade (e.g. Welder, Painter, Mason)',
+  addTrade: 'Add trade',
+  fieldMode: 'Field mode',
+  extraTaskFields: 'Extra fields on every task',
+  employeeCustomFields: 'Employee custom fields',
+  registersOwnFunctions: 'Registers (your own functionalities)',
+  clone: 'Clone',
+  newRegisterIcon: 'New register icon',
+  newRegisterName: 'New register name',
+  newRegisterPlaceholder: 'New register name (e.g. Tradesman Job Card, Garden Log)',
+  createRegister: 'Create register',
+  registerPreset: 'Register preset',
+  applyPreset: 'Apply preset',
+  registerHelp: 'After creating a register, add its fields above, then use it from the Registers menu.',
+  registerRules: 'Register rules',
+  ruleName: 'Rule name',
+  register: 'Register',
+  trigger: 'Trigger',
+  statusStaysUnchanged: 'Status stays unchanged',
+  dateWithinWindow: 'Date is within a window',
+  statusTrigger: 'Status trigger',
+  statusField: 'Status field',
+  statusValue: 'Status value',
+  daysUnchanged: 'Days unchanged',
+  dateWindow: 'Date window',
+  dateField: 'Date field',
+  daysBefore: 'Days before',
+  additionalCondition: 'Additional condition (optional)',
+  operator: 'Operator',
+  equals: 'equals',
+  doesNotEqual: 'does not equal',
+  contains: 'contains',
+  isNotEmpty: 'is not empty',
+  isEmpty: 'is empty',
+  value: 'Value',
+  action: 'Action',
+  createFollowUpTask: 'Create follow-up task',
+  sendInAppAlert: 'Send in-app alert',
+  taskTitleAlertMessage: 'Task title / alert message',
+  recordValuePlaceholder: 'Use {{field_key}} to include a record value',
+  saveRule: 'Save rule',
+  useInAppNotification: 'A short in-app notification',
+  ruleSaved: 'Rule saved',
+  exportConfiguration: 'Export configuration',
+  importConfiguration: 'Import configuration',
+  historyRestore: 'History / restore',
+  nameHeader: 'Name',
+  usernameHeader: 'Username',
+  roleHeader: 'Role',
+  tradesHeader: 'Trades',
+  setupTitle: 'Setup',
+  createDepartmentConfirm: 'Create {name} ({code})?',
+  departmentNameInvalid: 'Department name must be 2–60 characters',
+  departmentCodeInvalid: 'Department code must be 2–8 letters/numbers',
+  departmentChoiceRequired: 'Choose a department',
+  sampleCustomDepartment: 'e.g. Quality Control',
+  statusLabel: 'Status',
+  visitorOpen: 'Open',
+  notificationLanguage: 'Language',
+  fieldType_text: 'Text',
+  fieldType_textarea: 'Long text',
+  fieldType_number: 'Number',
+  fieldType_date: 'Date',
+  fieldType_datetime: 'Date and time',
+  fieldType_time: 'Time',
+  fieldType_select: 'Select',
+  fieldType_multiselect: 'Multiple select',
+  fieldType_checkbox: 'Checkbox',
+  fieldType_phone: 'Phone',
+  fieldType_url: 'URL',
+  fieldType_email: 'Email',
+  fieldType_currency: 'Currency',
+  fieldType_percent: 'Percent',
+  fieldType_rating: 'Rating',
+  fieldType_lookup_user: 'Find user',
+  fieldType_lookup_trade: 'Find trade',
+  fieldType_lookup_record: 'Find register record',
+  fieldType_calculated: 'Calculated',
+  fieldType_section: 'Section',
+  fieldType_signature_text: 'Signature text',
+  fieldType_geo: 'Location',
+  fieldType_qr_code: 'QR code',
+  ownerRole: 'Owner',
+  itadminRole: 'IT admin',
+  auditorRole: 'Auditor',
+  merge: 'Merge',
+  fields: 'fields',
+  days: 'days',
+  expired: 'Expired',
+  expiringSoon: 'Expiring soon',
+  template: 'Template',
+  urduLanguage: 'Urdu',
+  statusPending: 'Pending',
+  statusSent: 'Sent',
+  statusFailed: 'Failed',
+  statusDead: 'Dead',
+  statusRetry: 'Retry',
+  statusOptedIn: 'Opted in',
+  statusOptedOut: 'Opted out',
+  task: 'Task',
+  move: 'Move',
+  fieldLabel: 'Field label',
+  hintPlaceholder: 'Hint / placeholder',
+  helpLine: 'Help line',
+  defaultValue: 'Default value',
+  optionsComma: 'Options (comma-separated)',
+  formula: 'Formula',
+  changingTypeWarning: 'Changing type could alter existing records.',
+  savedValuesTypeLocked: 'saved value(s); type change locked',
+  noSavedValuesTypeAvailable: 'No saved values; type change available',
+  chooseOption: 'Choose an option',
+  preview: 'preview',
+  typeChangeUnsafe: 'Existing values cannot be converted safely',
+  fieldSavedUndo: 'Saved ✓ · Undo available in configuration history',
+  fieldDuplicated: 'Field duplicated',
+  fieldHidden: 'Field hidden',
+  fieldArchivedConfirm: 'Archive field "{field}"? Existing record values are kept but hidden.',
+  registerPreview: 'Preview',
+  registerPreviewTitle: 'preview',
+  existingSkip: 'Existing · skip',
+  noRegistersInTemplate: 'No registers in this template.',
+  templateApplied: 'Template applied',
+  by: 'by',
+  nothingPending: 'Nothing pending. 🎉',
+  endOfDayReview: 'End-of-Day review',
+  open: 'Open',
+  print: 'Print',
+  closeDayCarryForward: 'Close day & carry forward',
+  tasksInPlay: 'Tasks in play',
+  completed: 'Completed',
+  completionRate: 'Completion rate',
+  pending: 'Pending',
+  waitingReview: 'Waiting review',
+  timeWorked: 'Time worked',
+  byEmployee: 'By employee',
+  assigned: 'Assigned',
+  done: 'Done',
+  overdueHeader: 'Overdue',
+  averageProgress: 'Avg progress',
+  noDataForDay: 'No data for this day.',
+  byTrade: 'By trade',
+  noTradeData: 'No trade data for this day.',
+  blockersDecision: 'Blockers needing a decision',
+  who: 'Who',
+  wasDue: 'Was due',
+  suggestedPlan: 'Suggested plan for',
+  owner: 'Owner',
+  whyRanked: 'Why it is ranked here',
+  closeDayConfirm: 'Close this day? Running timers are paused and every unfinished task is carried forward.',
+  dayClosed: 'Day closed. {count} task(s) carried forward.',
+  lowStockAlert: 'Low-stock reorder alert:',
+  addStoreItem: 'Add store item',
+  itemCode: 'Item code',
+  itemName: 'Item name',
+  category: 'Category',
+  unit: 'Unit',
+  minimumStock: 'Minimum stock',
+  openingStock: 'Opening stock',
+  rackLocation: 'Rack / location',
+  addItem: 'Add item',
+  code: 'Code',
+  inStock: 'In Stock',
+  min: 'Min',
+  noStoreItems: 'No store items yet.',
+  requestStoreIndent: 'Request store indent',
+  quantity: 'Quantity',
+  purpose: 'Purpose',
+  purposePlaceholder: 'Where/why this item is needed',
+  submitIndent: 'Submit indent',
+  noIndents: 'No indents yet.',
+  requestedBy: 'By',
+  issued: 'Issued',
+  issueStock: 'Issue stock',
+  recordGrn: 'Record GRN (Goods Received)',
+  quantityReceived: 'Qty received',
+  grnRefNo: 'GRN Ref No',
+  vendor: 'Vendor',
+  postGrn: 'Post GRN',
+  time: 'Time',
+  movementType: 'Type',
+  delta: 'Delta',
+  balance: 'Balance',
+  refNote: 'Ref / Note',
+  noStockMovements: 'No stock movements yet.',
+  submitPhysicalCount: 'Submit physical stock count',
+  physicalQuantity: 'Physical qty',
+  recordCount: 'Record count',
+  system: 'System',
+  physical: 'Physical',
+  variance: 'Variance',
+  countedBy: 'Counted by',
+  approveAdjustment: 'Approve adjustment',
+  noStockTakeCounts: 'No stock-take counts yet.',
+  storeItemAdded: 'Store item added',
+  indentSubmitted: 'Indent submitted',
+  grnPosted: 'GRN posted',
+  stockCountRecorded: 'Stock count recorded',
+  rejectIndentPrompt: 'Reason for rejecting indent:',
+  optionalNote: 'Optional note:',
+  indentUpdated: 'Indent updated',
+  stockIssued: 'Stock issued',
+  stockTakeUpdated: 'Stock-take updated',
+  tabsItemsAlerts: '📦 Items & Alerts',
+  tabsIndents: '📝 Indents',
+  tabsGrnLedger: '📒 GRN & Ledger',
+  tabsStockTake: '📋 Stock-Take',
+  tabRequestMyIndents: '📝 Request & My Indents',
+  statusRequested: 'Requested',
+  grn: 'GRN',
+  piece: 'Piece',
+  reportFault: 'Report fault (20-second request)',
+  faultProblem: 'Fault / problem',
+  location: 'Location',
+  assetCodeQr: 'Asset code / QR',
+  optionalAssetTag: 'Optional asset tag',
+  priority: 'Priority',
+  assignTechnician: 'Assign technician',
+  autoSupervisor: 'Auto (Supervisor)',
+  details: 'Details',
+  faultDescription: 'Short description of the fault',
+  submitFaultTicket: 'Submit fault ticket',
+  checkSlaEscalate: 'Check SLA & escalate overdue',
+  tag: 'Tag',
+  tech: 'Tech',
+  sla: 'SLA',
+  escalated: 'Escalated',
+  slaOverdue: 'SLA Overdue',
+  rating: 'Rating',
+  onTheWay: 'On the way',
+  working: 'Working',
+  markFixed: 'Mark fixed',
+  rateFix: 'Rate fix (1–5 ★)',
+  noFaultTickets: 'No fault tickets yet.',
+  preventiveMaintenanceSchedules: 'Preventive maintenance schedules',
+  runDuePmTasks: 'Run due PM tasks',
+  assetName: 'Asset name',
+  assetCode: 'Asset code',
+  frequency: 'Frequency',
+  nextRunDate: 'Next run date',
+  assignTo: 'Assign to',
+  supervisorSelf: 'Supervisor / self',
+  checklist: 'Checklist',
+  addSchedule: 'Add schedule',
+  nextDue: 'Next due',
+  noPmSchedules: 'No PM schedules yet.',
+  searchExtensions: 'Search telephone extensions (name, office, number, department)...',
+  extension: 'Extension',
+  nameOffice: 'Name / Office',
+  noExtensions: 'No extensions registered.',
+  faultTicketsTab: '🎫 Fault Tickets',
+  preventiveMaintenanceTab: '🗓 Preventive Maintenance',
+  extensionsTab: '☎️ Extensions',
+  scanAssetQr: 'Scan Asset QR',
+  scanAssetHint: 'Point camera at equipment QR or enter tag',
+  enterAssetTag: 'Enter asset tag:',
+  faultTicketSubmitted: 'Fault ticket submitted',
+  slaCheckComplete: 'SLA check complete: {count} escalated',
+  pmScheduleAdded: 'PM schedule added',
+  pmTasksCreated: 'Created {count} PM task(s)',
+  ticketUpdated: 'Ticket updated',
+  rateFixPrompt: 'Rate the fix from 1 (poor, reopens ticket) to 5 (excellent):',
+  optionalFeedbackComment: 'Optional feedback comment:',
+  lowRatingReopened: 'Low rating reopened ticket for review',
+  thankFeedback: 'Thank you for your feedback',
+  daily: 'daily',
+  weekly: 'weekly',
+  monthly: 'monthly',
 });
 Object.assign(I18N.ur, {
   templatePickerTitle: 'آپ کون سا کام سنبھالتے ہیں؟',
@@ -281,6 +701,433 @@ Object.assign(I18N.ur, {
   fieldFileNotScanned: 'فائلوں کا میل ویئر اسکین نہیں ہوتا۔ صرف قابلِ اعتماد فائلیں اپ لوڈ کریں۔',
   fieldFileStorageNotDurable: 'اس تعیناتی میں نجی فائل اسٹوریج دستیاب نہیں۔',
   fieldFileStorageUnavailable: 'نجی فائل اسٹوریج فی الحال دستیاب نہیں۔',
+  chooseDepartment: 'شعبہ منتخب کریں',
+  optional: 'اختیاری',
+  departmentCreated: 'شعبہ بن گیا',
+  liveEmployees: 'ملازمین',
+  workingNow: 'ابھی کام پر',
+  onBreak: 'وقفے پر',
+  blocked: 'رکا ہوا',
+  notStartedIdle: 'شروع نہیں / فارغ',
+  overdueTasks: 'تاخیر والے ٹاسک',
+  liveViewHint: 'لائیو منظر۔ {minutes} منٹ تک اپ ڈیٹ نہ دینے والے کام کرتے ملازم کو نشان زد کیا جائے گا۔',
+  openTasks: 'کھلے',
+  overdue: 'تاخیر',
+  progressDone: 'مکمل',
+  estimated: 'اندازاً',
+  noOpenTask: 'کوئی کھلا ٹاسک نہیں',
+  lastUpdate: 'آخری اپ ڈیٹ',
+  never: 'کبھی نہیں',
+  minutesAgo: '{minutes} منٹ پہلے',
+  noEmployeesDepartment: 'اس شعبے میں ابھی کوئی ملازم نہیں۔',
+  noActivityToday: 'آج کی کوئی سرگرمی درج نہیں۔',
+  statusNotStarted: 'شروع نہیں ہوا',
+  statusInProgress: 'جاری',
+  statusPaused: 'روکا ہوا',
+  statusBlocked: 'رکا ہوا',
+  statusReview: 'جائزے کا منتظر',
+  statusDone: 'مکمل',
+  stateWorking: 'کام پر',
+  stateBreak: 'وقفے پر',
+  stateBlocked: 'رکا ہوا',
+  stateReview: 'جائزے میں',
+  stateAssigned: 'مقرر',
+  stateIdle: 'فارغ',
+  priorityUrgent: 'فوری',
+  priorityHigh: 'زیادہ',
+  priorityNormal: 'معمول',
+  priorityLow: 'کم',
+  due: 'آخری تاریخ',
+  start: 'شروع کریں',
+  pause: 'روکیں',
+  finishedAction: 'مکمل',
+  whyBlocked: 'یہ کیوں رکا ہوا ہے؟ (لازمی)',
+  allEmployees: 'تمام ملازمین',
+  anyPriority: 'ہر ترجیح',
+  noOpenTasks: '🎉 کوئی کھلا ٹاسک نہیں۔ لطف اٹھائیں!',
+  copyQr: 'کیو آر کاپی کریں',
+  noActiveEmployees: 'کوئی فعال ملازم نہیں۔',
+  attendanceQrCopied: 'حاضری کا کیو آر متن کاپی ہو گیا',
+  attendanceQrTitle: 'حاضری کیو آر',
+  attendanceQrPayload: 'کیو آر متن: {payload}',
+  enterAttendanceQr: 'حاضری کیو آر درج کریں ({payload}):',
+  useCode: 'کوڈ استعمال کریں',
+  saved: 'محفوظ',
+  reasonAttendanceFor: 'اس ملازم کی طرف سے حاضری درج کرنے کی وجہ:',
+  gpsUnavailable: 'اس براؤزر میں جی پی ایس مقام دستیاب نہیں',
+  gpsReadFailed: 'جی پی ایس مقام نہیں پڑھا جا سکا',
+  channel: 'چینل',
+  attempts: 'کوششیں',
+  error: 'خرابی',
+  updated: 'اپ ڈیٹ',
+  templateTitle: 'سانچے کا عنوان',
+  english: 'انگریزی',
+  off: 'بند',
+  createShift: 'شفٹ بنائیں',
+  shiftName: 'شفٹ کا نام',
+  addShift: 'شفٹ شامل کریں',
+  assignPost: 'مقام مقرر کریں',
+  shift: 'شفٹ',
+  rosterPost: 'مقام',
+  note: 'نوٹ',
+  assign: 'مقرر کریں',
+  createShiftBeforePosts: 'مقام مقرر کرنے سے پہلے شفٹ بنائیں۔',
+  unassigned: 'غیر مقرر',
+  noPostAssigned: 'کوئی مقام مقرر نہیں',
+  noEmployeesFound: 'کوئی ملازم نہیں ملا۔',
+  remove: 'ہٹائیں',
+  shiftCreated: 'شفٹ بن گئی',
+  rosterAssigned: 'روسٹر مقرر ہو گیا',
+  rosterRemoved: 'روسٹر کی تعیناتی ہٹا دی گئی',
+  requestLeave: 'چھٹی کی درخواست',
+  annual: 'سالانہ',
+  sick: 'بیماری',
+  personal: 'ذاتی',
+  unpaid: 'بلا معاوضہ',
+  other: 'دیگر',
+  through: 'تک',
+  reason: 'وجہ',
+  leaveReasonPlaceholder: 'درخواست کی مختصر وجہ لکھیں',
+  submitRequest: 'درخواست جمع کریں',
+  reviewerNote: 'جائزہ لینے والے کا نوٹ',
+  decisionReason: 'فیصلے کی وجہ',
+  reviewedBy: 'جائزہ لیا',
+  reject: 'مسترد کریں',
+  cancelRequest: 'درخواست منسوخ کریں',
+  noLeaveRequests: 'ابھی چھٹی کی کوئی درخواست نہیں۔',
+  leaveSubmitted: 'چھٹی کی درخواست جمع ہو گئی',
+  rejectLeavePrompt: 'چھٹی کی درخواست مسترد کرنے کی وجہ:',
+  optionalReviewerNote: 'جائزہ لینے والے کا اختیاری نوٹ:',
+  leaveApproved: 'چھٹی منظور ہو گئی',
+  leaveRejected: 'چھٹی مسترد ہو گئی',
+  leaveCancelled: 'چھٹی کی درخواست منسوخ ہو گئی',
+  setupIntro: 'یہاں کی تمام ترتیب شعبہ خود طے کرتا ہے؛ پروگرامر کی ضرورت نہیں۔ تبدیلیاں پورے شعبے پر فوراً لاگو ہوتی ہیں۔',
+  fieldName: 'فیلڈ کا نام',
+  fieldNamePlaceholder: 'مثلاً کیمرے کا نام',
+  fieldLabelHelp: 'وہ لیبل درج کریں جو صارفین کو نظر آئے گا۔',
+  fieldType: 'فیلڈ کی قسم',
+  chooseDataType: 'ڈیٹا کی قسم منتخب کریں۔',
+  fieldOptions: 'فیلڈ کے اختیارات',
+  optionsPlaceholder: 'اختیارات (الف، ب، ج)',
+  selectOptionsHelp: 'منتخب فیلڈ کے لیے اختیارات کوما سے الگ درج کریں۔',
+  lookupRegister: 'رجسٹر تلاش کریں',
+  fieldFormula: 'فیلڈ کا فارمولا',
+  formulaPlaceholder: 'مثلاً hours*rate',
+  formulaHelp: 'فیلڈ کیز اور بنیادی حساب استعمال کریں۔',
+  expiryAlertDays: 'میعاد ختم ہونے کے الرٹ کے دن (تاریخ والی فیلڈز)',
+  required: 'لازمی',
+  addField: 'فیلڈ شامل کریں',
+  noFieldsYet: 'ابھی فیلڈز نہیں۔ نیچے پہلی فیلڈ شامل کریں۔',
+  employeeExpiryDates: 'ملازمین کی میعاد ختم ہونے کی تاریخیں',
+  field: 'فیلڈ',
+  expiryDate: 'میعاد کی تاریخ',
+  alertThresholds: 'الرٹ کی حدیں',
+  noEmployeeDateFields: 'ملازم کی تاریخ والی کوئی فیلڈ نہیں۔',
+  expiredDaysAgo: '{days} دن پہلے میعاد ختم',
+  dueToday: 'آج آخری دن',
+  daysLeft: '{days} دن باقی',
+  invalidDate: 'غلط تاریخ',
+  notSet: 'درج نہیں',
+  name: 'نام',
+  username: 'صارف نام',
+  role: 'کردار',
+  trades: 'ہنر',
+  expiry: 'میعاد',
+  directSupervisor: 'براہِ راست سپروائزر',
+  employeeData: 'ملازم کا ڈیٹا',
+  account: 'اکاؤنٹ',
+  unavailableAssignment: 'تعیناتی دستیاب نہیں',
+  none: 'کوئی نہیں',
+  editTrades: 'ہنر میں ترمیم',
+  editFields: 'فیلڈز میں ترمیم',
+  resetPassword: 'پاس ورڈ ری سیٹ',
+  employeeFullName: 'ملازم کا پورا نام',
+  employeeUsername: 'ملازم کا صارف نام',
+  employeePassword: 'ملازم کا پاس ورڈ',
+  atLeast12Characters: 'کم از کم 12 حروف',
+  fieldWorker: 'فیلڈ ورکر',
+  staff: 'اسٹاف',
+  supervisor: 'سپروائزر',
+  head: 'ہیڈ',
+  noTrade: 'کوئی ہنر نہیں',
+  addEmployee: 'ملازم شامل کریں',
+  tradesTypes: 'ہنر / کاریگروں کی اقسام',
+  noItems: 'کوئی نہیں',
+  newTradeName: 'نئے ہنر کا نام',
+  newTradePlaceholder: 'نیا ہنر (مثلاً ویلڈر، پینٹر، مستری)',
+  addTrade: 'ہنر شامل کریں',
+  fieldMode: 'فیلڈ موڈ',
+  extraTaskFields: 'ہر ٹاسک کی اضافی فیلڈز',
+  employeeCustomFields: 'ملازم کی کسٹم فیلڈز',
+  registersOwnFunctions: 'رجسٹر (آپ کے اپنے کام)',
+  clone: 'نقل بنائیں',
+  newRegisterIcon: 'نئے رجسٹر کا آئیکن',
+  newRegisterName: 'نئے رجسٹر کا نام',
+  newRegisterPlaceholder: 'نیا رجسٹر (مثلاً کاریگر جاب کارڈ، باغ کا لاگ)',
+  createRegister: 'رجسٹر بنائیں',
+  registerPreset: 'رجسٹر کا تیار سانچہ',
+  applyPreset: 'سانچہ لگائیں',
+  registerHelp: 'رجسٹر بنانے کے بعد اوپر اس کی فیلڈز شامل کریں، پھر رجسٹر مینو سے استعمال کریں۔',
+  registerRules: 'رجسٹر کے قواعد',
+  ruleName: 'قاعدے کا نام',
+  register: 'رجسٹر',
+  trigger: 'محرک',
+  statusStaysUnchanged: 'حالت تبدیل نہ ہو',
+  dateWithinWindow: 'تاریخ مقررہ مدت میں ہو',
+  statusTrigger: 'حالت کا محرک',
+  statusField: 'حالت کی فیلڈ',
+  statusValue: 'حالت کی قدر',
+  daysUnchanged: 'تبدیلی کے بغیر دن',
+  dateWindow: 'تاریخ کی مدت',
+  dateField: 'تاریخ کی فیلڈ',
+  daysBefore: 'پہلے کے دن',
+  additionalCondition: 'اضافی شرط (اختیاری)',
+  operator: 'عمل',
+  equals: 'برابر ہے',
+  doesNotEqual: 'برابر نہیں',
+  contains: 'شامل ہے',
+  isNotEmpty: 'خالی نہیں',
+  isEmpty: 'خالی ہے',
+  value: 'قدر',
+  action: 'عمل',
+  createFollowUpTask: 'فالو اپ ٹاسک بنائیں',
+  sendInAppAlert: 'ایپ میں الرٹ بھیجیں',
+  taskTitleAlertMessage: 'ٹاسک کا عنوان / الرٹ پیغام',
+  recordValuePlaceholder: 'ریکارڈ کی قدر شامل کرنے کے لیے {{field_key}} استعمال کریں',
+  saveRule: 'قاعدہ محفوظ کریں',
+  useInAppNotification: 'ایپ کی مختصر اطلاع',
+  ruleSaved: 'قاعدہ محفوظ ہو گیا',
+  exportConfiguration: 'ترتیب برآمد کریں',
+  importConfiguration: 'ترتیب درآمد کریں',
+  historyRestore: 'تاریخ / بحالی',
+  nameHeader: 'نام',
+  usernameHeader: 'صارف نام',
+  roleHeader: 'کردار',
+  tradesHeader: 'ہنر',
+  setupTitle: 'سیٹ اپ',
+  createDepartmentConfirm: '{name} ({code}) بنائیں؟',
+  departmentNameInvalid: 'شعبے کا نام 2 تا 60 حروف کا ہونا چاہیے',
+  departmentCodeInvalid: 'شعبے کا کوڈ 2 تا 8 حروف یا اعداد کا ہونا چاہیے',
+  departmentChoiceRequired: 'شعبہ منتخب کریں',
+  sampleCustomDepartment: 'مثلاً کوالٹی کنٹرول',
+  statusLabel: 'حالت',
+  visitorOpen: 'کھلا',
+  notificationLanguage: 'زبان',
+  fieldType_text: 'متن',
+  fieldType_textarea: 'طویل متن',
+  fieldType_number: 'عدد',
+  fieldType_date: 'تاریخ',
+  fieldType_datetime: 'تاریخ اور وقت',
+  fieldType_time: 'وقت',
+  fieldType_select: 'انتخاب',
+  fieldType_multiselect: 'متعدد انتخاب',
+  fieldType_checkbox: 'چیک باکس',
+  fieldType_phone: 'فون',
+  fieldType_url: 'یو آر ایل',
+  fieldType_email: 'ای میل',
+  fieldType_currency: 'کرنسی',
+  fieldType_percent: 'فیصد',
+  fieldType_rating: 'درجہ بندی',
+  fieldType_lookup_user: 'صارف تلاش',
+  fieldType_lookup_trade: 'ہنر تلاش',
+  fieldType_lookup_record: 'رجسٹر ریکارڈ تلاش',
+  fieldType_calculated: 'حساب شدہ',
+  fieldType_section: 'سیکشن',
+  fieldType_signature_text: 'دستخطی متن',
+  fieldType_geo: 'مقام',
+  fieldType_qr_code: 'کیو آر کوڈ',
+  ownerRole: 'اونر',
+  itadminRole: 'آئی ٹی ایڈمن',
+  auditorRole: 'آڈیٹر',
+  merge: 'ضم کریں',
+  fields: 'فیلڈز',
+  days: 'دن',
+  expired: 'میعاد ختم',
+  expiringSoon: 'میعاد قریب',
+  template: 'سانچہ',
+  urduLanguage: 'اردو',
+  statusPending: 'زیرِ التوا',
+  statusSent: 'بھیج دیا گیا',
+  statusFailed: 'ناکام',
+  statusDead: 'مستقل ناکام',
+  statusRetry: 'دوبارہ کوشش',
+  statusOptedIn: 'رضامندی دی گئی',
+  statusOptedOut: 'رضامندی واپس',
+  task: 'ٹاسک',
+  move: 'منتقل کریں',
+  fieldLabel: 'فیلڈ کا لیبل',
+  hintPlaceholder: 'اشارہ / جگہ دار متن',
+  helpLine: 'مدد کی سطر',
+  defaultValue: 'پہلے سے طے شدہ قدر',
+  optionsComma: 'اختیارات (کوما سے الگ)',
+  formula: 'فارمولا',
+  changingTypeWarning: 'قسم تبدیل کرنے سے موجودہ ریکارڈ متاثر ہو سکتے ہیں۔',
+  savedValuesTypeLocked: 'محفوظ قدر(یں)؛ قسم کی تبدیلی بند',
+  noSavedValuesTypeAvailable: 'کوئی محفوظ قدر نہیں؛ قسم تبدیل کی جا سکتی ہے',
+  chooseOption: 'ایک اختیار منتخب کریں',
+  preview: 'پیش منظر',
+  typeChangeUnsafe: 'موجودہ قدروں کو محفوظ طریقے سے تبدیل نہیں کیا جا سکتا',
+  fieldSavedUndo: 'محفوظ ✓ · ترتیب کی تاریخ میں واپسی دستیاب ہے',
+  fieldDuplicated: 'فیلڈ کی نقل بن گئی',
+  fieldHidden: 'فیلڈ چھپا دی گئی',
+  fieldArchivedConfirm: 'فیلڈ "{field}" محفوظ شدہ بنائیں؟ موجودہ ریکارڈ کی قدریں محفوظ مگر پوشیدہ رہیں گی۔',
+  registerPreview: 'پیش منظر',
+  registerPreviewTitle: 'پیش منظر',
+  existingSkip: 'موجود · چھوڑیں',
+  noRegistersInTemplate: 'اس سانچے میں کوئی رجسٹر نہیں۔',
+  templateApplied: 'سانچہ لاگو ہو گیا',
+  by: 'کی طرف سے',
+  nothingPending: 'کچھ زیرِ التوا نہیں۔ 🎉',
+  endOfDayReview: 'دن کے اختتام کا جائزہ',
+  open: 'کھلا',
+  print: 'پرنٹ',
+  closeDayCarryForward: 'دن بند کریں اور نامکمل کام آگے بھیجیں',
+  tasksInPlay: 'جاری ٹاسک',
+  completed: 'مکمل',
+  completionRate: 'تکمیل کی شرح',
+  pending: 'زیرِ التوا',
+  waitingReview: 'جائزے کا منتظر',
+  timeWorked: 'کام کا وقت',
+  byEmployee: 'ملازم کے لحاظ سے',
+  assigned: 'مقرر',
+  done: 'مکمل',
+  overdueHeader: 'تاخیر والے',
+  averageProgress: 'اوسط پیش رفت',
+  noDataForDay: 'اس دن کا کوئی ڈیٹا نہیں۔',
+  byTrade: 'ہنر کے لحاظ سے',
+  noTradeData: 'اس دن ہنر کا کوئی ڈیٹا نہیں۔',
+  blockersDecision: 'فیصلے کے منتظر مسائل',
+  who: 'کون',
+  wasDue: 'آخری تاریخ',
+  suggestedPlan: 'کے لیے تجویز کردہ منصوبہ',
+  owner: 'ذمہ دار',
+  whyRanked: 'اس ترتیب کی وجہ',
+  closeDayConfirm: 'یہ دن بند کریں؟ چلتے ٹائمر رک جائیں گے اور تمام نامکمل ٹاسک آگے منتقل ہوں گے۔',
+  dayClosed: 'دن بند ہو گیا۔ {count} ٹاسک آگے منتقل ہوئے۔',
+  lowStockAlert: 'کم اسٹاک دوبارہ منگوانے کا الرٹ:',
+  addStoreItem: 'اسٹور کی چیز شامل کریں',
+  itemCode: 'چیز کا کوڈ',
+  itemName: 'چیز کا نام',
+  category: 'زمرہ',
+  unit: 'اکائی',
+  minimumStock: 'کم از کم اسٹاک',
+  openingStock: 'ابتدائی اسٹاک',
+  rackLocation: 'ریک / مقام',
+  addItem: 'چیز شامل کریں',
+  code: 'کوڈ',
+  inStock: 'اسٹاک میں',
+  min: 'کم از کم',
+  noStoreItems: 'اسٹور کی کوئی چیز موجود نہیں۔',
+  requestStoreIndent: 'اسٹور انڈینٹ کی درخواست',
+  quantity: 'مقدار',
+  purpose: 'مقصد',
+  purposePlaceholder: 'یہ چیز کہاں یا کیوں درکار ہے؟',
+  submitIndent: 'انڈینٹ جمع کریں',
+  noIndents: 'کوئی انڈینٹ نہیں۔',
+  requestedBy: 'کی طرف سے',
+  issued: 'جاری',
+  issueStock: 'اسٹاک جاری کریں',
+  recordGrn: 'GRN درج کریں (موصول شدہ سامان)',
+  quantityReceived: 'موصولہ مقدار',
+  grnRefNo: 'GRN حوالہ نمبر',
+  vendor: 'فراہم کنندہ',
+  postGrn: 'GRN درج کریں',
+  time: 'وقت',
+  movementType: 'قسم',
+  delta: 'فرق',
+  balance: 'باقی',
+  refNote: 'حوالہ / نوٹ',
+  noStockMovements: 'اسٹاک کی کوئی نقل و حرکت نہیں۔',
+  submitPhysicalCount: 'اسٹاک کی جسمانی گنتی جمع کریں',
+  physicalQuantity: 'جسمانی مقدار',
+  recordCount: 'گنتی درج کریں',
+  system: 'سسٹم',
+  physical: 'جسمانی',
+  variance: 'فرق',
+  countedBy: 'گنتی کرنے والا',
+  approveAdjustment: 'تبدیلی منظور کریں',
+  noStockTakeCounts: 'اسٹاک گنتی کا کوئی ریکارڈ نہیں۔',
+  storeItemAdded: 'اسٹور کی چیز شامل ہو گئی',
+  indentSubmitted: 'انڈینٹ جمع ہو گیا',
+  grnPosted: 'GRN درج ہو گیا',
+  stockCountRecorded: 'اسٹاک کی گنتی درج ہو گئی',
+  rejectIndentPrompt: 'انڈینٹ مسترد کرنے کی وجہ:',
+  optionalNote: 'اختیاری نوٹ:',
+  indentUpdated: 'انڈینٹ اپ ڈیٹ ہو گیا',
+  stockIssued: 'اسٹاک جاری کر دیا گیا',
+  stockTakeUpdated: 'اسٹاک گنتی اپ ڈیٹ ہو گئی',
+  tabsItemsAlerts: '📦 اشیا اور الرٹس',
+  tabsIndents: '📝 انڈینٹس',
+  tabsGrnLedger: '📒 GRN اور لیجر',
+  tabsStockTake: '📋 اسٹاک گنتی',
+  tabRequestMyIndents: '📝 درخواست اور میرے انڈینٹس',
+  statusRequested: 'درخواست شدہ',
+  grn: 'GRN',
+  piece: 'عدد',
+  reportFault: 'خرابی کی رپورٹ (20 سیکنڈ کی درخواست)',
+  faultProblem: 'خرابی / مسئلہ',
+  location: 'مقام',
+  assetCodeQr: 'اثاثہ کوڈ / کیو آر',
+  optionalAssetTag: 'اختیاری اثاثہ ٹیگ',
+  priority: 'ترجیح',
+  assignTechnician: 'ٹیکنیشن مقرر کریں',
+  autoSupervisor: 'خودکار (سپروائزر)',
+  details: 'تفصیلات',
+  faultDescription: 'خرابی کی مختصر تفصیل',
+  submitFaultTicket: 'خرابی ٹکٹ جمع کریں',
+  checkSlaEscalate: 'SLA چیک کریں اور تاخیر آگے بھیجیں',
+  tag: 'ٹیگ',
+  tech: 'ٹیکنیشن',
+  sla: 'SLA',
+  escalated: 'آگے بھیجا گیا',
+  slaOverdue: 'SLA میں تاخیر',
+  rating: 'درجہ',
+  onTheWay: 'راستے میں',
+  working: 'کام جاری',
+  markFixed: 'درست نشان لگائیں',
+  rateFix: 'حل کو درجہ دیں (1–5 ★)',
+  noFaultTickets: 'ابھی خرابی کا کوئی ٹکٹ نہیں۔',
+  preventiveMaintenanceSchedules: 'احتیاطی دیکھ بھال کے شیڈول',
+  runDuePmTasks: 'مقررہ PM ٹاسک چلائیں',
+  assetName: 'اثاثے کا نام',
+  assetCode: 'اثاثے کا کوڈ',
+  frequency: 'تکرار',
+  nextRunDate: 'اگلی تاریخ',
+  assignTo: 'ذمہ دار',
+  supervisorSelf: 'سپروائزر / خود',
+  checklist: 'چیک لسٹ',
+  addSchedule: 'شیڈول شامل کریں',
+  nextDue: 'اگلی مقررہ تاریخ',
+  noPmSchedules: 'احتیاطی دیکھ بھال کا کوئی شیڈول نہیں۔',
+  searchExtensions: 'ٹیلیفون ایکسٹینشن تلاش کریں (نام، دفتر، نمبر، شعبہ)...',
+  extension: 'ایکسٹینشن',
+  nameOffice: 'نام / دفتر',
+  noExtensions: 'کوئی ایکسٹینشن درج نہیں۔',
+  faultTicketsTab: '🎫 خرابی کے ٹکٹ',
+  preventiveMaintenanceTab: '🗓 احتیاطی دیکھ بھال',
+  extensionsTab: '☎️ ایکسٹینشنز',
+  scanAssetQr: 'اثاثے کا کیو آر اسکین کریں',
+  scanAssetHint: 'آلے کے کیو آر پر کیمرہ رکھیں یا ٹیگ درج کریں',
+  enterAssetTag: 'اثاثے کا ٹیگ درج کریں:',
+  faultTicketSubmitted: 'خرابی ٹکٹ جمع ہو گیا',
+  slaCheckComplete: 'SLA چیک مکمل: {count} آگے بھیجے گئے',
+  pmScheduleAdded: 'PM شیڈول شامل ہو گیا',
+  pmTasksCreated: '{count} PM ٹاسک بنائے گئے',
+  ticketUpdated: 'ٹکٹ اپ ڈیٹ ہو گیا',
+  rateFixPrompt: 'حل کو 1 (خراب، ٹکٹ دوبارہ کھلے گا) سے 5 (بہترین) تک درجہ دیں:',
+  optionalFeedbackComment: 'اختیاری رائے:',
+  lowRatingReopened: 'کم درجہ بندی پر ٹکٹ جائزے کے لیے دوبارہ کھل گیا',
+  thankFeedback: 'آپ کی رائے کا شکریہ',
+  daily: 'روزانہ',
+  weekly: 'ہفتہ وار',
+  monthly: 'ماہانہ',
+  ticketReceived: 'Received',
+  ticketAssigned: 'Assigned',
+  ticketOnTheWay: 'On the way',
+  ticketFixed: 'Fixed',
+  ticketClosed: 'Closed',
+  ticketReopened: 'Reopened',
+  close: 'Close',
 });
 Object.assign(I18N.en, {
   biometric: 'Biometric devices', biometricDevices: 'Attendance devices', biometricAdapterOff: 'Mock ingestion is disabled. It is only available for synthetic testing on local or test hosts.',
@@ -296,6 +1143,13 @@ Object.assign(I18N.en, {
   notificationOptIn: 'Opted in', notificationOptOut: 'Opted out', notificationSendTest: 'Send test notice',
   notificationOutbox: 'Outbox', notificationNoRows: 'No notification records.', notificationRetry: 'Retry mock notice',
   notificationContact: 'International phone number', notificationNoRecipients: 'No active employee recipients.',
+  ticketReceived: 'موصول',
+  ticketAssigned: 'مقرر',
+  ticketOnTheWay: 'راستے میں',
+  ticketFixed: 'درست',
+  ticketClosed: 'بند',
+  ticketReopened: 'دوبارہ کھولا گیا',
+  close: 'بند کریں',
 });
 Object.assign(I18N.ur, {
   biometric: 'بایومیٹرک آلات', biometricDevices: 'حاضری کے آلات', biometricAdapterOff: 'موک اندراج بند ہے۔ یہ صرف مقامی یا ٹیسٹ سرور پر مصنوعی ٹیسٹنگ کے لیے دستیاب ہے۔',
@@ -314,6 +1168,22 @@ Object.assign(I18N.ur, {
 });
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 const fieldLabel = (field) => state.lang === 'ur' && field?.label_ur ? field.label_ur : (field?.label || '');
+const displayDepartmentName = (department) => state.lang === 'ur' && department?.name_ur
+  ? department.name_ur : (department?.name || '');
+const fieldTypeLabel = (type) => t(`fieldType_${type}`) === `fieldType_${type}` ? type : t(`fieldType_${type}`);
+const roleLabel = (role) => t(({ owner: 'ownerRole', itadmin: 'itadminRole', auditor: 'auditorRole', head: 'head', supervisor: 'supervisor', staff: 'staff', field: 'fieldWorker' })[role] || '') || role;
+const notificationStatusLabel = (status) => t(({
+  pending: 'statusPending', sent: 'statusSent', failed: 'statusFailed', dead: 'statusDead',
+  retry: 'statusRetry', opted_in: 'statusOptedIn', opted_out: 'statusOptedOut',
+}[status] || '')) || status;
+const supplyStatusLabel = (status) => t(({
+  requested: 'statusRequested', pending: 'statusPending', approved: 'approved', rejected: 'reject',
+  issued: 'issued',
+}[status] || '')) || status;
+const ticketStatusLabel = (status) => t(({
+  received: 'ticketReceived', assigned: 'ticketAssigned', on_the_way: 'ticketOnTheWay',
+  working: 'working', fixed: 'ticketFixed', closed: 'ticketClosed', reopened: 'ticketReopened',
+}[status] || '')) || String(status || '').replace(/_/g, ' ');
 const mediaUnavailableText = (code, reason, detail) => {
   if (code === VOICE_NOTES_UNAVAILABLE_CODE) {
     if (detail === 'storage_not_configured' || detail === 'bucket_not_configured') return t('voiceStorageNotConfiguredReason');
@@ -324,8 +1194,17 @@ const mediaUnavailableText = (code, reason, detail) => {
   return '';
 };
 
-const STATUS = { not_started: 'Not started', in_progress: 'In progress', paused: 'Paused', blocked: 'Blocked', review: 'Waiting review', done: 'Done' };
-const STATE_LABEL = { working: 'Working', break: 'On break', blocked: 'Blocked', review: 'In review', assigned: 'Assigned', idle: 'Idle' };
+const taskStatusLabel = (status) => ({
+  not_started: t('statusNotStarted'), in_progress: t('statusInProgress'), paused: t('statusPaused'),
+  blocked: t('statusBlocked'), review: t('statusReview'), done: t('statusDone'),
+}[status] || status || '');
+const liveStateLabel = (status) => ({
+  working: t('stateWorking'), break: t('stateBreak'), blocked: t('stateBlocked'),
+  review: t('stateReview'), assigned: t('stateAssigned'), idle: t('stateIdle'),
+}[status] || status || '');
+const taskPriorityLabel = (priority) => ({
+  urgent: t('priorityUrgent'), high: t('priorityHigh'), normal: t('priorityNormal'), low: t('priorityLow'),
+}[priority] || priority || '');
 const isMgr = (u = state.user) => ['owner', 'head', 'supervisor'].includes(u.role);
 const canConfig = () => ['owner', 'head', 'itadmin', 'auditor'].includes(state.user.role);
 const allDepts = () => ['owner', 'auditor', 'itadmin'].includes(state.user.role);
@@ -1482,20 +2361,20 @@ views.departments = async (root) => {
   const activeRows = state.depts.map((item) => {
     const available = DEPARTMENT_MODULES.filter((module) => moduleAvailableForDepartment(module, item));
     const toggles = available.map((module) => `<label class="small" style="display:inline-flex;align-items:center;gap:4px;margin:3px 8px 3px 0"><input type="checkbox" data-module-toggle="${esc(module.key)}" data-dept-id="${Number(item.id)}" ${item.modules?.[module.key] ? 'checked' : ''}>${t(module.label)}</label>`).join('');
-    return `<tr><td>${esc(item.icon || '🏢')}</td><td><b>${esc(item.name)}</b></td><td><code>${esc(item.code)}</code></td><td><span class="pill done">${t('active')}</span></td><td><div>${toggles}</div><span class="muted small">${t('moduleToggleHint')}</span></td><td><button class="btn amber sm" type="button" data-department-deactivate="${Number(item.id)}">${t('deactivateDepartment')}</button></td></tr>`;
+    return `<tr><td>${esc(item.icon || '🏢')}</td><td><b>${esc(displayDepartmentName(item))}</b></td><td><code>${esc(item.code)}</code></td><td><span class="pill done">${t('active')}</span></td><td><div>${toggles}</div><span class="muted small">${t('moduleToggleHint')}</span></td><td><button class="btn amber sm" type="button" data-department-deactivate="${Number(item.id)}">${t('deactivateDepartment')}</button></td></tr>`;
   }).join('');
   const inactiveRows = state.inactiveDepts.map((item) =>
-    `<tr><td>${esc(item.icon || '🏢')}</td><td><b>${esc(item.name)}</b></td><td><code>${esc(item.code)}</code></td><td><span class="pill blocked">${t('departmentInactiveStatus')}</span></td><td><button class="btn sec sm" type="button" data-department-revive="${Number(item.id)}">${t('reviveDepartment')}</button></td></tr>`
+    `<tr><td>${esc(item.icon || '🏢')}</td><td><b>${esc(displayDepartmentName(item))}</b></td><td><code>${esc(item.code)}</code></td><td><span class="pill blocked">${t('departmentInactiveStatus')}</span></td><td><button class="btn sec sm" type="button" data-department-revive="${Number(item.id)}">${t('reviveDepartment')}</button></td></tr>`
   ).join('');
   root.innerHTML = `<h2>${t('departments')}</h2>
     <div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">${t('addDepartment')}</h3>
       <form id="department-page-form">
-        <label for="department-choice">Department</label>
-        <select id="department-choice" name="choice" required><option value="">Choose a department</option>${choices.map((choice) => `<option value="${esc(choice.code)}">${esc(choice.name)}</option>`).join('')}<option value="CUSTOM">${esc(t('customDepartment'))}</option></select>
+        <label for="department-choice">${t('department')}</label>
+        <select id="department-choice" name="choice" required><option value="">${t('chooseDepartment')}</option>${choices.map((choice) => `<option value="${esc(choice.code)}">${esc(displayDepartmentName(choice))}</option>`).join('')}<option value="CUSTOM">${esc(t('customDepartment'))}</option></select>
         <div id="custom-department-fields" hidden>
           <label for="custom-department-name">${t('departmentName')} *</label>
-          <input id="custom-department-name" name="name" minlength="2" maxlength="60" placeholder="e.g. Quality Control">
-          <label for="custom-department-code">${t('departmentCode')} (optional)</label>
+          <input id="custom-department-name" name="name" minlength="2" maxlength="60" placeholder="${t('sampleCustomDepartment')}">
+          <label for="custom-department-code">${t('departmentCode')} (${t('optional')})</label>
           <input id="custom-department-code" name="code" minlength="2" maxlength="8" pattern="[A-Za-z0-9]{2,8}" placeholder="e.g. QC">
         </div>
         <p class="small muted">${esc(t('customDepartmentConfirm'))}</p>
@@ -1532,14 +2411,14 @@ views.departments = async (root) => {
     if (choice.value === 'CUSTOM') {
       const name = nameInput.value.trim();
       const code = (codeInput.value.trim() || name.split(/\s+/).map((word) => word[0]).join('').replace(/[^A-Za-z0-9]/g, '').toUpperCase()).slice(0, 8);
-      if (name.length < 2 || name.length > 60) throw new Error('Department name must be 2–60 characters');
-      if (!/^[A-Z0-9]{2,8}$/.test(code)) throw new Error('Department code must be 2–8 letters/numbers');
+      if (name.length < 2 || name.length > 60) throw new Error(t('departmentNameInvalid'));
+      if (!/^[A-Z0-9]{2,8}$/.test(code)) throw new Error(t('departmentCodeInvalid'));
       payload = { code, name, name_ur: '', icon: '🏢' };
     } else {
       payload = DEPARTMENT_CHOICES.find((item) => item.code === choice.value);
-      if (!payload) throw new Error('Choose a department');
+      if (!payload) throw new Error(t('departmentChoiceRequired'));
     }
-    if (!confirm(`Create ${payload.name} (${payload.code})?`)) return;
+    if (!confirm(t('createDepartmentConfirm').replace('{name}', displayDepartmentName(payload)).replace('{code}', payload.code))) return;
     let created;
     let wasRevived = false;
     const inactive = findInactiveDepartment(payload);
@@ -1561,7 +2440,7 @@ views.departments = async (root) => {
     await loadConfig();
     layout();
     route();
-    toast(wasRevived ? t('departmentRevived') : 'Department created');
+    toast(wasRevived ? t('departmentRevived') : t('departmentCreated'));
   });
   $$('[data-department-deactivate]', root).forEach((button) => {
     button.onclick = guard(async () => {
@@ -1631,22 +2510,22 @@ views.live = async (root) => {
   function draw() {
     const c = (s) => people.filter((p) => p.state === s).length;
     root.innerHTML = `<div class="tiles">
-      <div class="tile"><b>${people.length}</b><span>Employees</span></div>
-      <div class="tile"><b style="color:var(--green)">${c('working')}</b><span>Working now</span></div>
-      <div class="tile"><b style="color:var(--amber)">${c('break')}</b><span>On break</span></div>
-      <div class="tile"><b style="color:var(--red)">${c('blocked')}</b><span>Blocked</span></div>
-      <div class="tile"><b>${c('idle') + c('assigned')}</b><span>Not started / idle</span></div>
-      <div class="tile"><b style="color:var(--red)">${people.reduce((a, p) => a + p.overdue, 0)}</b><span>Overdue tasks</span></div></div>
-      <div class="muted small" style="margin-bottom:8px">Live view. A working employee with no update for ${threshold} min is flagged.</div>
+      <div class="tile"><b>${people.length}</b><span>${t('liveEmployees')}</span></div>
+      <div class="tile"><b style="color:var(--green)">${c('working')}</b><span>${t('workingNow')}</span></div>
+      <div class="tile"><b style="color:var(--amber)">${c('break')}</b><span>${t('onBreak')}</span></div>
+      <div class="tile"><b style="color:var(--red)">${c('blocked')}</b><span>${t('blocked')}</span></div>
+      <div class="tile"><b>${c('idle') + c('assigned')}</b><span>${t('notStartedIdle')}</span></div>
+      <div class="tile"><b style="color:var(--red)">${people.reduce((a, p) => a + p.overdue, 0)}</b><span>${t('overdueTasks')}</span></div></div>
+      <div class="muted small" style="margin-bottom:8px">${t('liveViewHint').replace('{minutes}', threshold)}</div>
       <div class="grid cols">${people.map((p) => `<div class="card person clickable ${p.state}" data-id="${p.id}">
-        <div class="row"><span class="name grow"><span class="dot ${p.online ? 'on' : ''}"></span>${esc(p.full_name)}</span><span class="pill ${p.state}">${STATE_LABEL[p.state]}</span></div>
-        <div class="muted small">${esc(p.trade || p.role)} · ${p.open_tasks} open${p.overdue ? ` · <b style="color:var(--red)">${p.overdue} overdue</b>` : ''}</div>
+        <div class="row"><span class="name grow"><span class="dot ${p.online ? 'on' : ''}"></span>${esc(p.full_name)}</span><span class="pill ${p.state}">${liveStateLabel(p.state)}</span></div>
+        <div class="muted small">${esc(p.trade || p.role)} · ${p.open_tasks} ${t('openTasks')}${p.overdue ? ` · <b style="color:var(--red)">${p.overdue} ${t('overdue')}</b>` : ''}</div>
         ${p.current ? `<div style="margin-top:8px"><b>${esc(p.current.title)}</b>
           <div class="bar"><i style="width:${p.current.progress}%"></i></div>
-          <div class="row small muted"><span class="grow">${p.current.progress}% done</span>${p.current.status === 'in_progress' ? `<span class="tick" data-s="${p.current.seconds}">${dur(p.current.seconds)}</span>` : `<span>${dur(p.current.seconds)}</span>`}${p.current.est_minutes ? `<span>/ est ${p.current.est_minutes}m</span>` : ''}</div>
-          ${p.current.blocked_reason ? `<div class="small">⛔ ${esc(p.current.blocked_reason)}</div>` : ''}</div>` : '<div class="muted" style="margin-top:8px">No open task</div>'}
-        <div class="small muted" style="margin-top:6px">Last update: ${p.last_update_minutes === null ? 'never' : p.last_update_minutes + ' min ago'}</div>
-        ${p.alert ? `<div class="alert">⚠ ${esc(p.alert)}</div>` : ''}</div>`).join('') || '<div class="card">No employees in this department yet.</div>'}</div>`;
+          <div class="row small muted"><span class="grow">${p.current.progress}% ${t('progressDone')}</span>${p.current.status === 'in_progress' ? `<span class="tick" data-s="${p.current.seconds}">${dur(p.current.seconds)}</span>` : `<span>${dur(p.current.seconds)}</span>`}${p.current.est_minutes ? `<span>/ ${t('estimated')} ${p.current.est_minutes}m</span>` : ''}</div>
+          ${p.current.blocked_reason ? `<div class="small">⛔ ${esc(p.current.blocked_reason)}</div>` : ''}</div>` : `<div class="muted" style="margin-top:8px">${t('noOpenTask')}</div>`}
+        <div class="small muted" style="margin-top:6px">${t('lastUpdate')}: ${p.last_update_minutes === null ? t('never') : t('minutesAgo').replace('{minutes}', p.last_update_minutes)}</div>
+        ${p.alert ? `<div class="alert">⚠ ${esc(p.alert)}</div>` : ''}</div>`).join('') || `<div class="card">${t('noEmployeesDepartment')}</div>`}</div>`;
     $$('.person', root).forEach((el) => (el.onclick = () => timeline(Number(el.dataset.id))));
   }
   const timer = setInterval(() => $$('.tick', root).forEach((el) => { el.textContent = dur(Number(el.dataset.s) + (Date.now() - base) / 1000); }), 1000);
@@ -1658,7 +2537,7 @@ views.live = async (root) => {
 
 async function timeline(userId, date) {
   const r = await api('GET', `/users/${userId}/timeline?date=${date || localDate()}`);
-  modal(`🕒 ${esc(r.user.full_name)} - ${r.date}`, `<ul class="tl">${r.events.map((e) => `<li><span class="time">${hhmm(e.created_at)}</span> <b>${esc(e.type)}</b> · ${esc(e.title)}${e.to_status ? ` → <span class="pill ${e.to_status}">${STATUS[e.to_status]}</span>` : ''} ${e.progress !== null ? `<span class="muted small">(${e.progress}%)</span>` : ''}${e.note ? `<div class="muted small">${esc(e.note)}</div>` : ''}</li>`).join('') || '<li class="muted">No activity recorded for this day.</li>'}</ul>`);
+  modal(`🕒 ${esc(r.user.full_name)} - ${r.date}`, `<ul class="tl">${r.events.map((e) => `<li><span class="time">${hhmm(e.created_at)}</span> <b>${esc(e.type)}</b> · ${esc(e.title)}${e.to_status ? ` → <span class="pill ${e.to_status}">${taskStatusLabel(e.to_status)}</span>` : ''} ${e.progress !== null ? `<span class="muted small">(${e.progress}%)</span>` : ''}${e.note ? `<div class="muted small">${esc(e.note)}</div>` : ''}</li>`).join('') || `<li class="muted">${t('noActivityToday')}</li>`}</ul>`);
 }
 
 // ===== Tasks (kanban + my day) =====
@@ -1666,19 +2545,19 @@ function taskCard(tk, big) {
   const overdue = tk.due_at && tk.status !== 'done' && Date.parse(tk.due_at) < Date.now();
   return `<div class="tcard" data-id="${tk.id}">
     <div class="t">${esc(tk.title)}</div>
-    <div class="row small"><span class="pill ${tk.priority}">${tk.priority}</span>${big ? `<span class="pill ${tk.status}">${STATUS[tk.status]}</span>` : ''}<span class="muted grow">${esc(tk.assignee_name || '')}</span></div>
+    <div class="row small"><span class="pill ${tk.priority}">${taskPriorityLabel(tk.priority)}</span>${big ? `<span class="pill ${tk.status}">${taskStatusLabel(tk.status)}</span>` : ''}<span class="muted grow">${esc(tk.assignee_name || '')}</span></div>
     ${tk.trade_name ? `<div class="small muted">🔧 ${esc(tk.trade_name)}</div>` : ''}
-    ${tk.due_at ? `<div class="small ${overdue ? '' : 'muted'}" ${overdue ? 'style="color:var(--red);font-weight:600"' : ''}>Due ${dt(tk.due_at)}${overdue ? ' (overdue)' : ''}</div>` : ''}
+    ${tk.due_at ? `<div class="small ${overdue ? '' : 'muted'}" ${overdue ? 'style="color:var(--red);font-weight:600"' : ''}>${t('due')} ${dt(tk.due_at)}${overdue ? ` (${t('overdue')})` : ''}</div>` : ''}
     <div class="bar"><i style="width:${tk.progress}%"></i></div>
     ${tk.blocked_reason && tk.status === 'blocked' ? `<div class="small">⛔ ${esc(tk.blocked_reason)}</div>` : ''}
     ${big ? quickButtons(tk) : ''}</div>`;
 }
 function quickButtons(tk) {
   const b = [];
-  if (['not_started', 'paused', 'blocked'].includes(tk.status)) b.push(`<button class="btn green big grow" data-act="start" data-id="${tk.id}">▶ Start</button>`);
+  if (['not_started', 'paused', 'blocked'].includes(tk.status)) b.push(`<button class="btn green big grow" data-act="start" data-id="${tk.id}">▶ ${t('start')}</button>`);
   if (tk.status === 'in_progress') {
-    b.push(`<button class="btn amber big" data-act="pause" data-id="${tk.id}">⏸ Pause</button>`);
-    b.push(`<button class="btn green big grow" data-act="done" data-id="${tk.id}">✔ Finished</button>`);
+    b.push(`<button class="btn amber big" data-act="pause" data-id="${tk.id}">⏸ ${t('pause')}</button>`);
+    b.push(`<button class="btn green big grow" data-act="done" data-id="${tk.id}">✔ ${t('finishedAction')}</button>`);
   }
   if (['in_progress', 'paused', 'not_started'].includes(tk.status)) b.push(`<button class="btn red big" data-act="block" data-id="${tk.id}">⛔</button>`);
   return b.length ? `<div class="row" style="margin-top:8px">${b.join('')}</div>` : '';
@@ -1693,7 +2572,7 @@ function wireQuick(root, reload) {
       e.stopPropagation();
       const act = btn.dataset.act; const id = btn.dataset.id;
       let result;
-      if (act === 'block') { const note = prompt('Why is this blocked? (required)'); if (!note) return; result = await doAction(id, 'block', { note }); }
+      if (act === 'block') { const note = prompt(t('whyBlocked')); if (!note) return; result = await doAction(id, 'block', { note }); }
       else result = await doAction(id, act);
       if (!result.queued) return reload();
       return;
@@ -1708,7 +2587,7 @@ views.my = async (root) => {
   async function load() {
     const list = await api('GET', '/tasks?assignee=me&open=1');
     root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('my')}</h2>${canCreateTask ? `<button class="btn" id="nt">+ ${t('newTask')}</button>` : ''}</div>
-      <div class="grid cols" id="mine">${list.map((x) => taskCard(x, true)).join('') || '<div class="card">🎉 No open tasks. Enjoy!</div>'}</div>`;
+      <div class="grid cols" id="mine">${list.map((x) => taskCard(x, true)).join('') || `<div class="card">${t('noOpenTasks')}</div>`}</div>`;
     if (canCreateTask) $('#nt').onclick = () => newTaskModal(load, true);
     wireQuick($('#mine'), load);
   }
@@ -1724,10 +2603,10 @@ views.tasks = async (root) => {
   function draw() {
     const shown = list.filter((x) => (!f.assignee || String(x.assignee_id) === f.assignee) && (!f.priority || x.priority === f.priority));
     root.innerHTML = `<div class="row" style="margin-bottom:12px">
-      <select id="fa" class="inline"><option value="">All employees</option>${state.users.map((u) => `<option value="${u.id}" ${String(u.id) === f.assignee ? 'selected' : ''}>${esc(u.full_name)}</option>`).join('')}</select>
-      <select id="fp" class="inline"><option value="">Any priority</option>${['urgent', 'high', 'normal', 'low'].map((p) => `<option ${p === f.priority ? 'selected' : ''}>${p}</option>`).join('')}</select>
+      <select id="fa" class="inline"><option value="">${t('allEmployees')}</option>${state.users.map((u) => `<option value="${u.id}" ${String(u.id) === f.assignee ? 'selected' : ''}>${esc(u.full_name)}</option>`).join('')}</select>
+      <select id="fp" class="inline"><option value="">${t('anyPriority')}</option>${['urgent', 'high', 'normal', 'low'].map((p) => `<option value="${p}" ${p === f.priority ? 'selected' : ''}>${taskPriorityLabel(p)}</option>`).join('')}</select>
       <span class="grow"></span>${canCreateTask ? `<button class="btn" id="nt">+ ${t('newTask')}</button>` : ''}</div>
-      <div class="board">${cols.map((c) => { const items = shown.filter((x) => x.status === c); return `<div class="col"><h4><span>${STATUS[c]}</span><span>${items.length}</span></h4>${items.map((x) => taskCard(x)).join('')}</div>`; }).join('')}</div>`;
+      <div class="board">${cols.map((c) => { const items = shown.filter((x) => x.status === c); return `<div class="col"><h4><span>${taskStatusLabel(c)}</span><span>${items.length}</span></h4>${items.map((x) => taskCard(x)).join('')}</div>`; }).join('')}</div>`;
     $('#fa').onchange = (e) => { f.assignee = e.target.value; draw(); };
     $('#fp').onchange = (e) => { f.priority = e.target.value; draw(); };
     if (canCreateTask) $('#nt').onclick = () => newTaskModal(load, false);
@@ -1739,10 +2618,10 @@ views.tasks = async (root) => {
 
 // ===== Attendance =====
 function readPosition() {
-  if (!navigator.geolocation) return Promise.reject(new Error('GPS location is unavailable in this browser'));
+  if (!navigator.geolocation) return Promise.reject(new Error(t('gpsUnavailable')));
   return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(
     (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-    (err) => reject(new Error(err.message || 'Could not read GPS location')),
+    (err) => reject(new Error(err.message || t('gpsReadFailed'))),
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
   ));
 }
@@ -1757,7 +2636,7 @@ async function scanTextQr(title, hint, prefixPattern, fallbackPrompt) {
   let active = true; let frame = 0;
   const stop = () => { active = false; cancelAnimationFrame(frame); stream.getTracks().forEach((tr) => tr.stop()); };
   return new Promise((resolve) => {
-    modal(title, `<video id="qr-scan-vid" autoplay playsinline style="width:100%;border-radius:10px"></video><p class="muted small">${esc(hint)}</p><form id="qr-manual-form" class="row"><input name="code" class="grow" placeholder="${esc(hint)}"><button class="btn sec sm">Use code</button></form>`, (body, close) => {
+    modal(title, `<video id="qr-scan-vid" autoplay playsinline style="width:100%;border-radius:10px"></video><p class="muted small">${esc(hint)}</p><form id="qr-manual-form" class="row"><input name="code" class="grow" placeholder="${esc(hint)}"><button class="btn sec sm">${t('useCode')}</button></form>`, (body, close) => {
       const done = (val) => { stop(); close(); resolve(val || null); };
       const box = body.closest('.modal-bg');
       box.addEventListener('mousedown', (ev) => { if (ev.target === box) done(null); });
@@ -1799,18 +2678,18 @@ views.attendance = async (root) => {
     };
     const sourceMeta = (source, actor) => `${t('source')}: ${source === 'biometric' ? t('sourceBiometric') : t('sourceManual')}${source === 'biometric' ? '' : ` · ${t('recordedBy')} ${esc(actor || '')}`}`;
     const details = (row) => `<div class="small muted">${row.clock_in_at ? `${t('clockIn')}: ${dt(row.clock_in_at)} · ${sourceMeta(row.clock_in_source, row.clock_in_by_name)}${esc(metaText(row.clock_in_method, row.clock_in_lat, row.clock_in_lng, row.clock_in_qr))}` : ''}${row.clock_out_at ? `<br>${t('clockOut')}: ${dt(row.clock_out_at)} · ${sourceMeta(row.clock_out_source, row.clock_out_by_name)}${esc(metaText(row.clock_out_method, row.clock_out_lat, row.clock_out_lng, row.clock_out_qr))}` : ''}</div>${row.clock_in_note || row.clock_out_note ? `<div class="small muted">${esc([row.clock_in_note, row.clock_out_note].filter(Boolean).join(' · '))}</div>` : ''}`;
-    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('attendance')} · ${data.date}</h2>${canManage && data.attendance_qr ? `<button class="btn sec sm" id="copy-attend-qr">Copy QR: ${esc(data.attendance_qr)}</button>` : ''}</div>
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('attendance')} · ${data.date}</h2>${canManage && data.attendance_qr ? `<button class="btn sec sm" id="copy-attend-qr">${t('copyQr')}: ${esc(data.attendance_qr)}</button>` : ''}</div>
       ${!canViewTeam ? `<div class="card" style="margin-bottom:14px"><div class="row" style="flex-wrap:wrap"><b class="grow">${esc(own?.full_name || state.user.full_name)}</b><span class="pill ${own?.clock_out_at ? 'done' : own?.clock_in_at ? 'working' : 'idle'}">${stateText(own || {})}</span>${own ? actionButton(own) : ''}</div>${own ? details(own) : ''}</div>` : ''}
-      ${canViewTeam ? `<h3>${t('teamAttendance')}</h3><div class="grid cols">${data.rows.map((row) => `<div class="card"><div class="row"><b class="grow">${esc(row.full_name)}</b><span class="pill ${row.clock_out_at ? 'done' : row.clock_in_at ? 'working' : 'idle'}">${stateText(row)}</span></div>${details(row)}<div class="row end" style="margin-top:8px;flex-wrap:wrap">${canManage || row.user_id === state.user.id ? actionButton(row) : ''}</div></div>`).join('') || '<div class="card muted">No active employees.</div>'}</div>` : ''}`;
-    $('#copy-attend-qr', root)?.addEventListener('click', guard(async () => { await navigator.clipboard.writeText(data.attendance_qr); toast('Attendance QR payload copied'); }));
+      ${canViewTeam ? `<h3>${t('teamAttendance')}</h3><div class="grid cols">${data.rows.map((row) => `<div class="card"><div class="row"><b class="grow">${esc(row.full_name)}</b><span class="pill ${row.clock_out_at ? 'done' : row.clock_in_at ? 'working' : 'idle'}">${stateText(row)}</span></div>${details(row)}<div class="row end" style="margin-top:8px;flex-wrap:wrap">${canManage || row.user_id === state.user.id ? actionButton(row) : ''}</div></div>`).join('') || `<div class="card muted">${t('noActiveEmployees')}</div>`}</div>` : ''}`;
+    $('#copy-attend-qr', root)?.addEventListener('click', guard(async () => { await navigator.clipboard.writeText(data.attendance_qr); toast(t('attendanceQrCopied')); }));
     root.onclick = guard(async (event) => {
       const qrBtn = event.target.closest('[data-attend-qr]');
       if (qrBtn) {
         const action = qrBtn.dataset.attendQr;
-        const qr = await scanTextQr('Attendance QR', `QR payload: ${data.attendance_qr}`, /^EMS-ATTEND:/i, `Enter attendance QR (${data.attendance_qr}):`);
+        const qr = await scanTextQr(t('attendanceQrTitle'), t('attendanceQrPayload').replace('{payload}', data.attendance_qr), /^EMS-ATTEND:/i, t('enterAttendanceQr').replace('{payload}', data.attendance_qr));
         if (!qr) return;
         await api('POST', '/attendance/clock', { action, method: 'qr', qr_code: qr });
-        toast(`${action === 'in' ? t('clockIn') : t('clockOut')} (QR) saved`);
+        toast(`${action === 'in' ? t('clockIn') : t('clockOut')} (QR) ${t('saved')}`);
         await load(); return;
       }
       const gpsBtn = event.target.closest('[data-attend-gps]');
@@ -1818,17 +2697,17 @@ views.attendance = async (root) => {
         const action = gpsBtn.dataset.attendGps;
         const pos = await readPosition();
         await api('POST', '/attendance/clock', { action, method: 'gps', lat: pos.lat, lng: pos.lng });
-        toast(`${action === 'in' ? t('clockIn') : t('clockOut')} (GPS) saved`);
+        toast(`${action === 'in' ? t('clockIn') : t('clockOut')} (GPS) ${t('saved')}`);
         await load(); return;
       }
       const button = event.target.closest('[data-attend]'); if (!button) return;
       const userId = Number(button.dataset.user); const action = button.dataset.attend;
       if (canManage && userId !== state.user.id) {
-        const note = prompt('Reason for recording attendance on behalf of this employee:');
+        const note = prompt(t('reasonAttendanceFor'));
         if (!note || !note.trim()) return;
         await api('POST', '/attendance/mark', { user_id: userId, action, note: note.trim() });
       } else await api('POST', '/attendance/clock', { action });
-      toast(action === 'in' ? t('clockIn') + ' saved' : t('clockOut') + ' saved');
+      toast(action === 'in' ? `${t('clockIn')} ${t('saved')}` : `${t('clockOut')} ${t('saved')}`);
       await load();
     });
   }
@@ -1918,7 +2797,7 @@ views.notifications = async (root) => {
       <div class="card" style="margin-bottom:14px">
         <p>${esc(t('notificationMockOnly'))}</p>
         <p class="muted">${status.configured ? esc(t('notificationConfigured')) : esc(t('notificationUnavailable'))}
-          · ${esc(status.adapter || 'off')} · ${esc(JSON.stringify(status.counts || {}))}</p>
+          · ${esc(status.adapter || t('off'))} · ${esc(JSON.stringify(status.counts || {}))}</p>
         ${isOwner ? `<p class="muted">${esc(t('notificationDisabled'))}</p>
           <label class="check"><input id="notification-enabled" type="checkbox" ${status.settings_enabled ? 'checked' : ''}> ${esc(t('notificationEnable'))}</label>` : ''}
       </div>
@@ -1926,9 +2805,9 @@ views.notifications = async (root) => {
         ${['en', 'ur'].map((language) => {
           const template = templateFor(language) || { title: '', body: '' };
           return `<form class="card notification-template" data-language="${language}">
-            <h3>${language === 'ur' ? 'اردو' : 'English'} test_notice</h3>
-            <input name="title" maxlength="100" required value="${esc(template.title)}" aria-label="Template title">
-            <textarea name="body" maxlength="500" required aria-label="Template body" ${language === 'ur' ? 'dir="rtl"' : ''}>${esc(template.body)}</textarea>
+            <h3>${language === 'ur' ? 'اردو' : t('english')} test_notice</h3>
+            <input name="title" maxlength="100" required value="${esc(template.title)}" aria-label="${t('templateTitle')}">
+            <textarea name="body" maxlength="500" required aria-label="${t('templateBody')}" ${language === 'ur' ? 'dir="rtl"' : ''}>${esc(template.body)}</textarea>
             <button class="btn sec sm">${esc(t('notificationSaveTemplate'))}</button>
           </form>`;
         }).join('')}
@@ -1943,8 +2822,8 @@ views.notifications = async (root) => {
           <button class="btn sec sm">${esc(t('notificationConsent'))}</button>
         </form>
         ${recipients.length ? '' : `<p class="muted">${esc(t('notificationNoRecipients'))}</p>`}
-        <div class="tablewrap"><table><tr><th>Employee</th><th>Channel</th><th>${esc(t('notificationContact'))}</th><th>Status</th></tr>
-          ${consents.map((item) => `<tr><td>${esc(item.full_name)}</td><td>${esc(item.channel)}</td><td>${esc(item.contact)}</td><td>${esc(item.status)}</td></tr>`).join('') || `<tr><td colspan="4" class="muted">${esc(t('notificationNoRows'))}</td></tr>`}
+        <div class="tablewrap"><table><tr><th>${t('employee')}</th><th>${t('channel')}</th><th>${esc(t('notificationContact'))}</th><th>${t('statusLabel')}</th></tr>
+          ${consents.map((item) => `<tr><td>${esc(item.full_name)}</td><td>${esc(item.channel.toUpperCase())}</td><td>${esc(item.contact)}</td><td>${esc(notificationStatusLabel(item.status))}</td></tr>`).join('') || `<tr><td colspan="4" class="muted">${esc(t('notificationNoRows'))}</td></tr>`}
         </table></div>
       </div>
       <div class="card" style="margin-top:14px"><h3>${esc(t('notificationSendTest'))}</h3>
@@ -1952,13 +2831,13 @@ views.notifications = async (root) => {
           <select name="recipient_id" required><option value="">${esc(t('selectEmployee'))}</option>
             ${recipients.map((item) => `<option value="${item.id}">${esc(item.department_name || '')} · ${esc(item.full_name)}</option>`).join('')}</select>
           <select name="channel"><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option></select>
-          <select name="language"><option value="en">English</option><option value="ur">اردو</option></select>
+          <select name="language"><option value="en">${t('english')}</option><option value="ur">${t('urduLanguage')}</option></select>
           <button class="btn green sm">${esc(t('notificationSendTest'))}</button>
         </form>
       </div>` : ''}
       <div class="card" style="margin-top:14px"><h3>${esc(t('notificationOutbox'))}</h3>
-        <div class="tablewrap"><table><tr>${isOwner ? '<th>Employee</th>' : ''}<th>Channel</th><th>Template</th><th>Status</th><th>Attempts</th><th>Error</th><th>Updated</th>${isOwner ? '<th></th>' : ''}</tr>
-          ${outbox.rows.map((item) => `<tr>${isOwner ? `<td>${esc(item.full_name)}</td>` : ''}<td>${esc(item.channel)}</td><td>${esc(item.template_key)} · ${esc(item.language)}</td><td>${esc(item.status)}</td><td>${esc(item.attempts)}</td><td>${esc(item.last_error_code || '—')}</td><td>${esc(item.updated_at)}</td>${isOwner ? `<td>${['dead', 'retry'].includes(item.status) ? `<button class="btn sec sm" data-notification-retry="${esc(item.id)}">${esc(t('notificationRetry'))}</button>` : ''}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${isOwner ? 8 : 6}" class="muted">${esc(t('notificationNoRows'))}</td></tr>`}
+        <div class="tablewrap"><table><tr>${isOwner ? `<th>${t('employee')}</th>` : ''}<th>${t('channel')}</th><th>${t('template')}</th><th>${t('statusLabel')}</th><th>${t('attempts')}</th><th>${t('error')}</th><th>${t('updated')}</th>${isOwner ? '<th></th>' : ''}</tr>
+          ${outbox.rows.map((item) => `<tr>${isOwner ? `<td>${esc(item.full_name)}</td>` : ''}<td>${esc(item.channel.toUpperCase())}</td><td>${esc(item.template_key)} · ${item.language === 'ur' ? t('urduLanguage') : t('english')}</td><td>${esc(notificationStatusLabel(item.status))}</td><td>${esc(item.attempts)}</td><td>${esc(item.last_error_code || '—')}</td><td>${esc(item.updated_at)}</td>${isOwner ? `<td>${['dead', 'retry'].includes(item.status) ? `<button class="btn sec sm" data-notification-retry="${esc(item.id)}">${esc(t('notificationRetry'))}</button>` : ''}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${isOwner ? 8 : 6}" class="muted">${esc(t('notificationNoRows'))}</td></tr>`}
         </table></div>
       </div>`;
     $('#notification-enabled', root)?.addEventListener('change', guard(async (event) => {
@@ -2029,13 +2908,13 @@ views.roster = async (root) => {
     ]);
     const rows = data.rows || [];
     root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('roster')}</h2><input id="roster-date" type="date" value="${esc(date)}"></div>
-      ${canManage ? `<div class="card" style="margin-bottom:14px"><h3>Create shift</h3><form id="shift-form" class="row"><input name="name" placeholder="Shift name" required maxlength="80"><input name="starts_at" type="time" required><input name="ends_at" type="time" required><button class="btn green">Add shift</button></form></div>
-      ${shifts.length ? `<div class="card" style="margin-bottom:14px"><h3>Assign a post</h3><form id="roster-form" class="form-grid"><label>Employee<select name="user_id" required>${state.users.filter((u) => u.role !== 'auditor').map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label><label>Shift<select name="shift_id" required>${shifts.map((s) => `<option value="${s.id}">${esc(s.name)} · ${esc(s.starts_at)}–${esc(s.ends_at)}</option>`).join('')}</select></label><label>Post<input name="post" required maxlength="120" placeholder="e.g. Gate A"></label><label>Note<input name="note" maxlength="500"></label><button class="btn green">Assign</button></form></div>` : '<div class="card muted" style="margin-bottom:14px">Create a shift before assigning posts.</div>'}` : ''}
-      <div class="grid cols">${rows.map((row) => `<div class="card"><div class="row"><b class="grow">${esc(row.full_name)}</b><span class="pill">${row.shift_name ? esc(row.shift_name) : 'Unassigned'}</span></div>${row.shift_name ? `<div>${esc(row.starts_at)}–${esc(row.ends_at)} · <b>${esc(row.post)}</b></div><div class="small muted">${esc(row.note || '')}</div>${canManage && row.id ? `<button class="btn sec sm" data-remove-roster="${row.id}">Remove</button>` : ''}` : '<div class="muted">No post assigned</div>'}</div>`).join('') || '<div class="card muted">No employees found.</div>'}</div>`;
+      ${canManage ? `<div class="card" style="margin-bottom:14px"><h3>${t('createShift')}</h3><form id="shift-form" class="row"><input name="name" placeholder="${t('shiftName')}" required maxlength="80"><input name="starts_at" type="time" required><input name="ends_at" type="time" required><button class="btn green">${t('addShift')}</button></form></div>
+      ${shifts.length ? `<div class="card" style="margin-bottom:14px"><h3>${t('assignPost')}</h3><form id="roster-form" class="form-grid"><label>${t('employee')}<select name="user_id" required>${state.users.filter((u) => u.role !== 'auditor').map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label><label>${t('shift')}<select name="shift_id" required>${shifts.map((s) => `<option value="${s.id}">${esc(s.name)} · ${esc(s.starts_at)}–${esc(s.ends_at)}</option>`).join('')}</select></label><label>${t('rosterPost')}<input name="post" required maxlength="120" placeholder="e.g. Gate A"></label><label>${t('note')}<input name="note" maxlength="500"></label><button class="btn green">${t('assign')}</button></form></div>` : `<div class="card muted" style="margin-bottom:14px">${t('createShiftBeforePosts')}</div>`}` : ''}
+      <div class="grid cols">${rows.map((row) => `<div class="card"><div class="row"><b class="grow">${esc(row.full_name)}</b><span class="pill">${row.shift_name ? esc(row.shift_name) : t('unassigned')}</span></div>${row.shift_name ? `<div>${esc(row.starts_at)}–${esc(row.ends_at)} · <b>${esc(row.post)}</b></div><div class="small muted">${esc(row.note || '')}</div>${canManage && row.id ? `<button class="btn sec sm" data-remove-roster="${row.id}">${t('remove')}</button>` : ''}` : `<div class="muted">${t('noPostAssigned')}</div>`}</div>`).join('') || `<div class="card muted">${t('noEmployeesFound')}</div>`}</div>`;
     $('#roster-date', root).onchange = guard(async (e) => { date = e.target.value || localDate(); await load(); });
-    $('#shift-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/shifts', { ...f, department_id: state.deptId }); toast('Shift created'); await load(); }));
-    $('#roster-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/roster', { ...f, shift_date: date }); toast('Roster assigned'); await load(); }));
-    root.onclick = guard(async (e) => { const btn = e.target.closest('[data-remove-roster]'); if (!btn) return; await api('DELETE', `/roster/${btn.dataset.removeRoster}`); toast('Roster assignment removed'); await load(); });
+    $('#shift-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/shifts', { ...f, department_id: state.deptId }); toast(t('shiftCreated')); await load(); }));
+    $('#roster-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/roster', { ...f, shift_date: date }); toast(t('rosterAssigned')); await load(); }));
+    root.onclick = guard(async (e) => { const btn = e.target.closest('[data-remove-roster]'); if (!btn) return; await api('DELETE', `/roster/${btn.dataset.removeRoster}`); toast(t('rosterRemoved')); await load(); });
   }
   state.onEvent = (event) => { if (event === 'roster:update') guard(load)(); };
   await load();
@@ -2045,24 +2924,24 @@ views.roster = async (root) => {
 views.leave = async (root) => {
   const canReview = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);
   const canApply = state.user.role !== 'auditor' && state.user.department_id === state.deptId;
-  const typeLabels = { annual: 'Annual', sick: 'Sick', personal: 'Personal', unpaid: 'Unpaid', other: 'Other' };
+  const typeLabels = { annual: t('annual'), sick: t('sick'), personal: t('personal'), unpaid: t('unpaid'), other: t('other') };
   async function load() {
     const data = await api('GET', `/leave?dept=${state.deptId}`);
     const rows = data.rows || [];
     root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('leave')}</h2></div>
-      ${canApply ? `<div class="card" style="margin-bottom:14px"><h3>Request leave</h3><form id="leave-form" class="form-grid"><label>Type<select name="leave_type" required>${Object.entries(typeLabels).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label>From<input name="starts_on" type="date" required></label><label>Through<input name="ends_on" type="date" required></label><label class="full">Reason<textarea name="reason" required maxlength="1000" placeholder="Add a short reason for your request"></textarea></label><button class="btn green">Submit request</button></form></div>` : ''}
-      <div class="grid cols">${rows.map((row) => `<div class="card"><div class="row"><b class="grow">${esc(row.full_name)}</b><span class="pill ${esc(row.status)}">${esc(row.status)}</span></div><div><b>${esc(typeLabels[row.leave_type] || row.leave_type)}</b> · ${esc(row.starts_on)} – ${esc(row.ends_on)}</div><div style="white-space:pre-wrap;margin-top:6px">${esc(row.reason)}</div>${row.decision_note ? `<div class="small muted" style="margin-top:6px">${row.status === 'approved' ? 'Reviewer note' : 'Decision reason'}: ${esc(row.decision_note)}</div>` : ''}${row.decided_by_name ? `<div class="small muted">Reviewed by ${esc(row.decided_by_name)}</div>` : ''}${row.status === 'pending' ? `<div class="row end" style="margin-top:10px">${canReview && row.user_id !== state.user.id ? `<button class="btn green sm" data-leave-decision="approved" data-leave-id="${row.id}">Approve</button><button class="btn amber sm" data-leave-decision="rejected" data-leave-id="${row.id}">Reject</button>` : ''}${row.user_id === state.user.id ? `<button class="btn sec sm" data-leave-cancel="${row.id}">Cancel request</button>` : ''}</div>` : ''}</div>`).join('') || '<div class="card muted">No leave requests yet.</div>'}</div>`;
-    $('#leave-form', root)?.addEventListener('submit', guard(async (event) => { event.preventDefault(); const values = Object.fromEntries(new FormData(event.currentTarget)); await api('POST', '/leave', { ...values, department_id: state.deptId }); toast('Leave request submitted'); await load(); }));
+      ${canApply ? `<div class="card" style="margin-bottom:14px"><h3>${t('requestLeave')}</h3><form id="leave-form" class="form-grid"><label>${t('type')}<select name="leave_type" required>${Object.entries(typeLabels).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label>${t('from')}<input name="starts_on" type="date" required></label><label>${t('through')}<input name="ends_on" type="date" required></label><label class="full">${t('reason')}<textarea name="reason" required maxlength="1000" placeholder="${t('leaveReasonPlaceholder')}"></textarea></label><button class="btn green">${t('submitRequest')}</button></form></div>` : ''}
+      <div class="grid cols">${rows.map((row) => `<div class="card"><div class="row"><b class="grow">${esc(row.full_name)}</b><span class="pill ${esc(row.status)}">${esc(row.status === 'approved' ? t('approved') : row.status === 'rejected' ? t('reject') : t('statusPending'))}</span></div><div><b>${esc(typeLabels[row.leave_type] || row.leave_type)}</b> · ${esc(row.starts_on)} – ${esc(row.ends_on)}</div><div style="white-space:pre-wrap;margin-top:6px">${esc(row.reason)}</div>${row.decision_note ? `<div class="small muted" style="margin-top:6px">${row.status === 'approved' ? t('reviewerNote') : t('decisionReason')}: ${esc(row.decision_note)}</div>` : ''}${row.decided_by_name ? `<div class="small muted">${t('reviewedBy')} ${esc(row.decided_by_name)}</div>` : ''}${row.status === 'pending' ? `<div class="row end" style="margin-top:10px">${canReview && row.user_id !== state.user.id ? `<button class="btn green sm" data-leave-decision="approved" data-leave-id="${row.id}">${t('approve')}</button><button class="btn amber sm" data-leave-decision="rejected" data-leave-id="${row.id}">${t('reject')}</button>` : ''}${row.user_id === state.user.id ? `<button class="btn sec sm" data-leave-cancel="${row.id}">${t('cancelRequest')}</button>` : ''}</div>` : ''}</div>`).join('') || `<div class="card muted">${t('noLeaveRequests')}</div>`}</div>`;
+    $('#leave-form', root)?.addEventListener('submit', guard(async (event) => { event.preventDefault(); const values = Object.fromEntries(new FormData(event.currentTarget)); await api('POST', '/leave', { ...values, department_id: state.deptId }); toast(t('leaveSubmitted')); await load(); }));
     root.onclick = guard(async (event) => {
       const decision = event.target.closest('[data-leave-decision]');
       if (decision) {
-        const note = decision.dataset.leaveDecision === 'rejected' ? prompt('Reason for rejecting this leave request:') : (prompt('Optional reviewer note:') || '');
+        const note = decision.dataset.leaveDecision === 'rejected' ? prompt(t('rejectLeavePrompt')) : (prompt(t('optionalReviewerNote')) || '');
         if (decision.dataset.leaveDecision === 'rejected' && !note?.trim()) return;
         await api('POST', `/leave/${decision.dataset.leaveId}/decision`, { decision: decision.dataset.leaveDecision, note: (note || '').trim() });
-        toast(decision.dataset.leaveDecision === 'approved' ? 'Leave approved' : 'Leave rejected'); await load(); return;
+        toast(decision.dataset.leaveDecision === 'approved' ? t('leaveApproved') : t('leaveRejected')); await load(); return;
       }
       const cancel = event.target.closest('[data-leave-cancel]');
-      if (cancel) { await api('POST', `/leave/${cancel.dataset.leaveCancel}/cancel`); toast('Leave request cancelled'); await load(); }
+      if (cancel) { await api('POST', `/leave/${cancel.dataset.leaveCancel}/cancel`); toast(t('leaveCancelled')); await load(); }
     });
   }
   state.onEvent = (event) => { if (event === 'leave:update') guard(load)(); };
@@ -2183,7 +3062,7 @@ views.secops = async (root) => {
         <button class="btn red">Report incident</button></form></div>` : ''}
         <div class="grid cols">${(data.rows || []).map((i) => `<div class="card"><div class="row"><b class="grow">${esc(i.incident_type.toUpperCase())} · ${esc(i.location)}</b><span class="pill ${esc(i.severity)}">${esc(i.severity)}</span><span class="pill ${esc(i.status)}">${esc(i.status)}</span></div>
           <div style="white-space:pre-wrap;margin-top:6px">${esc(i.description)}</div>
-          ${i.task_id ? `<div class="small" style="margin-top:6px">📌 Auto Task #${i.task_id}: <span class="pill ${esc(i.task_status || '')}">${STATUS[i.task_status] || esc(i.task_status || '')}</span> (${i.task_progress ?? 0}% · ${esc(i.task_assignee_name || '')})</div>` : ''}
+          ${i.task_id ? `<div class="small" style="margin-top:6px">📌 Auto Task #${i.task_id}: <span class="pill ${esc(i.task_status || '')}">${esc(taskStatusLabel(i.task_status))}</span> (${i.task_progress ?? 0}% · ${esc(i.task_assignee_name || '')})</div>` : ''}
           <div class="small muted">Reported by ${esc(i.reported_by_name)} · ${dt(i.created_at)}</div>
           ${i.resolution_note ? `<div class="small muted">Resolution: ${esc(i.resolution_note)} (${esc(i.resolved_by_name || '')})</div>` : ''}
           ${canManage && i.status === 'open' ? `<button class="btn green sm" style="margin-top:8px" data-resolve-incident="${i.id}">Resolve incident</button>` : ''}</div>`).join('') || '<div class="card muted">No incidents reported.</div>'}</div>`;
@@ -2285,17 +3164,17 @@ async function taskModal(id, reload) {
   const can = (mgr || mine) && state.user.role !== 'auditor';
   const show = (x) => {
     const proof = x.type === 'photo_proof' && x.note && x.note.match(/^photo-proof:([0-9a-f-]{36})$/i);
-    return `<li><span class="time">${dt(x.created_at)}</span> <b>${proof ? 'Photo proof' : esc(x.type)}</b> ${x.to_status ? `→ <span class="pill ${x.to_status}">${STATUS[x.to_status]}</span>` : ''} ${esc(x.user_name || '')}${proof ? `<div><button class="btn sec sm" data-proof="${proof[1]}">View photo</button></div>` : x.note ? `<div class="muted small">${esc(x.note)}</div>` : ''}</li>`;
+    return `<li><span class="time">${dt(x.created_at)}</span> <b>${proof ? 'Photo proof' : esc(x.type)}</b> ${x.to_status ? `→ <span class="pill ${x.to_status}">${taskStatusLabel(x.to_status)}</span>` : ''} ${esc(x.user_name || '')}${proof ? `<div><button class="btn sec sm" data-proof="${proof[1]}">View photo</button></div>` : x.note ? `<div class="muted small">${esc(x.note)}</div>` : ''}</li>`;
   };
   modal(esc(tk.title), `
-    <div class="row"><span class="pill ${tk.status}">${STATUS[tk.status]}</span><span class="pill ${tk.priority}">${tk.priority}</span>${tk.trade_name ? `<span class="muted small">🔧 ${esc(tk.trade_name)}</span>` : ''}<span class="grow"></span><span class="muted small">Assigned to <b>${esc(tk.assignee_name)}</b> by ${esc(tk.assigner_name || '-')}</span></div>
+    <div class="row"><span class="pill ${tk.status}">${taskStatusLabel(tk.status)}</span><span class="pill ${tk.priority}">${taskPriorityLabel(tk.priority)}</span>${tk.trade_name ? `<span class="muted small">🔧 ${esc(tk.trade_name)}</span>` : ''}<span class="grow"></span><span class="muted small">${t('assignedTo')} <b>${esc(tk.assignee_name)}</b> ${t('by')} ${esc(tk.assigner_name || '-')}</span></div>
     ${tk.description ? `<p>${esc(tk.description)}</p>` : ''}
     <div class="bar"><i style="width:${tk.progress}%"></i></div>
     <div class="row small muted"><span>${tk.progress}% complete</span><span>Time spent: <b id="tspent" data-s="${tk.live_seconds}">${dur(tk.live_seconds)}</b></span>${tk.est_minutes ? `<span>Estimate: ${tk.est_minutes}m</span>` : ''}${tk.due_at ? `<span>Due: ${dt(tk.due_at)}</span>` : ''}</div>
     ${tk.blocked_reason && tk.status === 'blocked' ? `<div class="alert">⛔ ${esc(tk.blocked_reason)}</div>` : ''}
     ${defs.length ? `<h3>Details</h3><div class="small">${defs.map((f) => `<div><span class="muted">${esc(fieldLabel(f))}:</span> ${showValue(f, tk.custom[f.key]) || '-'}</div>`).join('')}</div>` : ''}
     ${can && tk.status !== 'done' ? `<h3>Update</h3><div class="row" id="acts">
-      ${['not_started', 'paused', 'blocked'].includes(tk.status) ? '<button class="btn green" data-a="start">▶ Start</button>' : ''}
+      ${['not_started', 'paused', 'blocked'].includes(tk.status) ? `<button class="btn green" data-a="start">▶ ${t('start')}</button>` : ''}
       ${tk.status === 'in_progress' ? '<button class="btn amber" data-a="pause">⏸ Pause</button>' : ''}
       ${tk.status !== 'review' ? '<button class="btn red" data-a="block">⛔ Blocked</button>' : ''}
       <button class="btn" data-a="done">${mgr ? '✔ Mark done' : '✔ Send for review'}</button></div>
@@ -2496,7 +3375,7 @@ views.chat = async (root) => {
       <div><span class="who">${esc(m.user_name)}</span><span class="when">${KIND_ICON[m.kind]} ${esc(m.kind)} · ${dt(m.created_at)}${syncControls}</span></div>
       ${voice ? `<div>${m.pending ? '<span class="muted small">Voice note is stored on this device</span>' : voiceUnavailable ? `<button class="btn sec sm" type="button" disabled title="${esc(t('voiceOfflineReason'))}">▶ ${esc(t('playVoiceNote'))}</button><span class="muted small">${esc(t('voiceOfflineReason'))}</span>` : `<button class="btn sec sm" data-voice="${voice[1]}">▶ ${esc(t('playVoiceNote'))}</button>`}</div>` : m.body ? `<div dir="auto" style="white-space:pre-wrap">${esc(m.body)}</div>` : ''}
       ${(m.attachments || []).map((attachment) => `<div class="chat-attachment">${voiceUnavailable ? `<span class="btn sec sm" title="${esc(t('attachmentOfflineReason'))}">🖼 ${esc(attachment.original_name)}</span><span class="small muted">${esc(t('attachmentOfflineReason'))}</span>` : `<button class="btn sec sm" type="button" data-attachment="${esc(attachment.id)}">🖼 ${esc(attachment.original_name || t('attachmentView'))}</button>`}</div>`).join('')}
-      ${m.task_id ? `<div class="small" style="margin-top:4px">📌 Task #${m.task_id}: <span class="pill ${m.task_status}">${STATUS[m.task_status] || ''}</span> ${m.task_progress ?? 0}%</div>` : ''}
+      ${m.task_id ? `<div class="small" style="margin-top:4px">📌 Task #${m.task_id}: <span class="pill ${m.task_status}">${esc(taskStatusLabel(m.task_status))}</span> ${m.task_progress ?? 0}%</div>` : ''}
       ${m.kind === 'notice' ? `<div class="row small" style="margin-top:4px"><span class="muted">👁 ${m.acks || 0} seen</span>${m.acked ? `<span class="muted">✓ ${m.ack_pending ? 'Acknowledgement queued' : 'You acknowledged'}</span>` : state.user.role === 'auditor' ? '' : `<button class="btn sm" data-ack="${m.id}">Got it ✓</button>`}${!state.offlineMode && (Number(m.user_id) === Number(state.user.id) || mgrHere()) ? `<button class="btn sec sm" data-who="${m.id}">Who?</button>` : ''}</div>` : ''}
       ${!state.offlineMode && !m.task_id && ['query', 'discussion', 'suggestion', 'status'].includes(m.kind) && isMgr() ? `<div class="row end"><button class="btn sec sm" data-totask="${m.id}">→ Make task</button></div>` : ''}</div>`;
   }
@@ -2775,33 +3654,33 @@ views.eod = async (root) => {
   async function load() {
     const r = await api('GET', `/eod?dept=${state.deptId}&date=${date}`);
     const T = r.totals;
-    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">End-of-Day review ${r.closed ? '<span class="pill done">Closed</span>' : '<span class="pill paused">Open</span>'}</h2>
-      <input type="date" id="dt" value="${date}" class="inline"><button class="btn sec" id="print-eod">🖨 Print</button>
-      ${isMgr() && !r.closed ? '<button class="btn red" id="close">Close day &amp; carry forward</button>' : ''}</div>
+    root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('endOfDayReview')} ${r.closed ? `<span class="pill done">${t('closed')}</span>` : `<span class="pill paused">${t('open')}</span>`}</h2>
+      <input type="date" id="dt" value="${date}" class="inline"><button class="btn sec" id="print-eod">🖨 ${t('print')}</button>
+      ${isMgr() && !r.closed ? `<button class="btn red" id="close">${t('closeDayCarryForward')}</button>` : ''}</div>
       <div class="tiles">
-        <div class="tile"><b>${T.planned}</b><span>Tasks in play</span></div>
-        <div class="tile"><b style="color:var(--green)">${T.done}</b><span>Completed</span></div>
-        <div class="tile"><b>${T.completion_rate}%</b><span>Completion rate</span></div>
-        <div class="tile"><b>${T.in_progress + T.paused + T.not_started}</b><span>Pending</span></div>
-        <div class="tile"><b style="color:var(--red)">${T.blocked}</b><span>Blocked</span></div>
-        <div class="tile"><b style="color:var(--purple)">${T.review}</b><span>Waiting review</span></div>
-        <div class="tile"><b>${dur(T.worked_seconds)}</b><span>Time worked</span></div></div>
-      <h3>By employee</h3><div class="tablewrap"><table><tr><th>Employee</th><th>Assigned</th><th>Done</th><th>Open</th><th>Blocked</th><th>Overdue</th><th>Avg progress</th><th>Time worked</th></tr>
-      ${r.per_employee.map((p) => `<tr><td>${esc(p.name)}</td><td>${p.assigned}</td><td>${p.done}</td><td>${p.open}</td><td>${p.blocked}</td><td>${p.overdue}</td><td>${p.avg_progress}%</td><td>${dur(p.worked_seconds)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No data for this day.</td></tr>'}</table></div>
-      <h3>By trade</h3><div class="tablewrap"><table><tr><th>Trade</th><th>Assigned</th><th>Done</th><th>Open</th><th>Blocked</th><th>Overdue</th><th>Time worked</th></tr>
-      ${(r.per_trade || []).map((trade) => `<tr><td>${esc(trade.name)}</td><td>${trade.assigned}</td><td>${trade.done}</td><td>${trade.open}</td><td>${trade.blocked}</td><td>${trade.overdue}</td><td>${dur(trade.worked_seconds)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No trade data for this day.</td></tr>'}</table></div>
-      ${r.blockers.length ? `<h3>⛔ Blockers needing a decision</h3><div class="tablewrap"><table><tr><th>Task</th><th>Who</th><th>Reason</th></tr>${r.blockers.map((b) => `<tr><td>${esc(b.title)}</td><td>${esc(b.assignee)}</td><td>${esc(b.reason)}</td></tr>`).join('')}</table></div>` : ''}
-      ${r.overdue.length ? `<h3>⏰ Overdue</h3><div class="tablewrap"><table><tr><th>Task</th><th>Who</th><th>Was due</th></tr>${r.overdue.map((b) => `<tr><td>${esc(b.title)}</td><td>${esc(b.assignee)}</td><td>${dt(b.due_at)}</td></tr>`).join('')}</table></div>` : ''}
-      <h3>🗓 Suggested plan for ${r.tomorrow.date}</h3>
-      ${r.tomorrow.suggestions.map((s) => `<div class="card small" style="margin-bottom:6px">${s.type === 'reassign' ? `🔀 Move <b>${esc(s.title)}</b> from ${esc(s.from)} to ${esc(s.to)}. ` : s.type === 'capacity' ? '🟢 ' : '⚠ '}${esc(s.why)}</div>`).join('')}
-      <div class="tablewrap"><table><tr><th>#</th><th>Task</th><th>Owner</th><th>Status</th><th>Why it is ranked here</th></tr>
-      ${r.tomorrow.plan.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.title)}</td><td>${esc(p.assignee)}</td><td><span class="pill ${p.status}">${STATUS[p.status]}</span> ${p.progress}%</td><td class="small muted">${esc(p.reasons.join(', '))}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing pending. 🎉</td></tr>'}</table></div>`;
+        <div class="tile"><b>${T.planned}</b><span>${t('tasksInPlay')}</span></div>
+        <div class="tile"><b style="color:var(--green)">${T.done}</b><span>${t('completed')}</span></div>
+        <div class="tile"><b>${T.completion_rate}%</b><span>${t('completionRate')}</span></div>
+        <div class="tile"><b>${T.in_progress + T.paused + T.not_started}</b><span>${t('pending')}</span></div>
+        <div class="tile"><b style="color:var(--red)">${T.blocked}</b><span>${t('blocked')}</span></div>
+        <div class="tile"><b style="color:var(--purple)">${T.review}</b><span>${t('waitingReview')}</span></div>
+        <div class="tile"><b>${dur(T.worked_seconds)}</b><span>${t('timeWorked')}</span></div></div>
+      <h3>${t('byEmployee')}</h3><div class="tablewrap"><table><tr><th>${t('employee')}</th><th>${t('assigned')}</th><th>${t('done')}</th><th>${t('open')}</th><th>${t('blocked')}</th><th>${t('overdueHeader')}</th><th>${t('averageProgress')}</th><th>${t('timeWorked')}</th></tr>
+      ${r.per_employee.map((p) => `<tr><td>${esc(p.name)}</td><td>${p.assigned}</td><td>${p.done}</td><td>${p.open}</td><td>${p.blocked}</td><td>${p.overdue}</td><td>${p.avg_progress}%</td><td>${dur(p.worked_seconds)}</td></tr>`).join('') || `<tr><td colspan="8" class="muted">${t('noDataForDay')}</td></tr>`}</table></div>
+      <h3>${t('byTrade')}</h3><div class="tablewrap"><table><tr><th>${t('trades')}</th><th>${t('assigned')}</th><th>${t('done')}</th><th>${t('open')}</th><th>${t('blocked')}</th><th>${t('overdueHeader')}</th><th>${t('timeWorked')}</th></tr>
+      ${(r.per_trade || []).map((trade) => `<tr><td>${esc(trade.name)}</td><td>${trade.assigned}</td><td>${trade.done}</td><td>${trade.open}</td><td>${trade.blocked}</td><td>${trade.overdue}</td><td>${dur(trade.worked_seconds)}</td></tr>`).join('') || `<tr><td colspan="7" class="muted">${t('noTradeData')}</td></tr>`}</table></div>
+      ${r.blockers.length ? `<h3>⛔ ${t('blockersDecision')}</h3><div class="tablewrap"><table><tr><th>${t('task')}</th><th>${t('who')}</th><th>${t('reason')}</th></tr>${r.blockers.map((b) => `<tr><td>${esc(b.title)}</td><td>${esc(b.assignee)}</td><td>${esc(b.reason)}</td></tr>`).join('')}</table></div>` : ''}
+      ${r.overdue.length ? `<h3>⏰ ${t('overdueHeader')}</h3><div class="tablewrap"><table><tr><th>${t('task')}</th><th>${t('who')}</th><th>${t('wasDue')}</th></tr>${r.overdue.map((b) => `<tr><td>${esc(b.title)}</td><td>${esc(b.assignee)}</td><td>${dt(b.due_at)}</td></tr>`).join('')}</table></div>` : ''}
+      <h3>🗓 ${t('suggestedPlan')} ${r.tomorrow.date}</h3>
+      ${r.tomorrow.suggestions.map((s) => `<div class="card small" style="margin-bottom:6px">${s.type === 'reassign' ? `🔀 ${t('move')} <b>${esc(s.title)}</b> ${t('from')} ${esc(s.from)} ${t('to')} ${esc(s.to)}. ` : s.type === 'capacity' ? '🟢 ' : '⚠ '}${esc(s.why)}</div>`).join('')}
+      <div class="tablewrap"><table><tr><th>#</th><th>${t('task')}</th><th>${t('owner')}</th><th>${t('statusLabel')}</th><th>${t('whyRanked')}</th></tr>
+      ${r.tomorrow.plan.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.title)}</td><td>${esc(p.assignee)}</td><td><span class="pill ${p.status}">${taskStatusLabel(p.status)}</span> ${p.progress}%</td><td class="small muted">${esc(p.reasons.join(', '))}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">${t('nothingPending')}</td></tr>`}</table></div>`;
     $('#dt', root).onchange = (e) => { date = e.target.value; guard(load)(); };
     $('#print-eod', root).onclick = () => window.print();
     const c = $('#close', root);
     if (c) c.onclick = guard(async () => {
-      if (!confirm('Close this day? Running timers are paused and every unfinished task is carried forward.')) return;
-      const res = await api('POST', '/eod/close', { dept: state.deptId, date }); toast(`Day closed. ${res.carried} task(s) carried forward.`); load();
+      if (!confirm(t('closeDayConfirm'))) return;
+      const res = await api('POST', '/eod/close', { dept: state.deptId, date }); toast(t('dayClosed').replace('{count}', res.carried)); load();
     });
   }
   await load();
@@ -2995,64 +3874,64 @@ views.tickets = async (root) => {
 
     let bodyHtml = '';
     if (tab === 'tickets') {
-      bodyHtml = `${canSubmit ? `<div class="card" style="margin-bottom:14px"><h3>Report fault (20-second request)</h3><form id="ticket-form" class="form-grid">
-        <label>Fault / problem *<input name="title" required maxlength="200" placeholder="e.g. Corridor lights flickering"></label>
-        <label>Location *<input name="location" required maxlength="120" placeholder="e.g. Block A, Room 204"></label>
-        <label>Asset code / QR<div class="row"><input name="asset_code" id="ticket-asset" maxlength="80" class="grow" placeholder="Optional asset tag"><button class="btn sec sm" type="button" id="scan-asset">📷 QR</button></div></label>
-        <label>Priority<select name="priority"><option value="normal">normal (8h SLA)</option><option value="high">high (4h SLA)</option><option value="urgent">urgent (1h SLA)</option><option value="low">low (24h SLA)</option></select></label>
-        ${canManageTech && techUsers.length ? `<label>Assign technician<select name="assigned_to"><option value="">Auto (Supervisor)</option>${techUsers.map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label>` : ''}
-        <label class="full">Details<textarea name="description" maxlength="2000" placeholder="Short description of the fault"></textarea></label>
-        <button class="btn green">Submit fault ticket</button></form></div>` : ''}
-        ${canManageTech ? `<div class="row" style="margin-bottom:10px"><button class="btn amber sm" id="check-sla">Check SLA &amp; escalate overdue</button></div>` : ''}
+      bodyHtml = `${canSubmit ? `<div class="card" style="margin-bottom:14px"><h3>${t('reportFault')}</h3><form id="ticket-form" class="form-grid">
+        <label>${t('faultProblem')} *<input name="title" required maxlength="200" placeholder="e.g. Corridor lights flickering"></label>
+        <label>${t('location')} *<input name="location" required maxlength="120" placeholder="e.g. Block A, Room 204"></label>
+        <label>${t('assetCodeQr')}<div class="row"><input name="asset_code" id="ticket-asset" maxlength="80" class="grow" placeholder="${t('optionalAssetTag')}"><button class="btn sec sm" type="button" id="scan-asset">📷 QR</button></div></label>
+        <label>${t('priority')}<select name="priority"><option value="normal">${taskPriorityLabel('normal')} (8h SLA)</option><option value="high">${taskPriorityLabel('high')} (4h SLA)</option><option value="urgent">${taskPriorityLabel('urgent')} (1h SLA)</option><option value="low">${taskPriorityLabel('low')} (24h SLA)</option></select></label>
+        ${canManageTech && techUsers.length ? `<label>${t('assignTechnician')}<select name="assigned_to"><option value="">${t('autoSupervisor')}</option>${techUsers.map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label>` : ''}
+        <label class="full">${t('details')}<textarea name="description" maxlength="2000" placeholder="${t('faultDescription')}"></textarea></label>
+        <button class="btn green">${t('submitFaultTicket')}</button></form></div>` : ''}
+        ${canManageTech ? `<div class="row" style="margin-bottom:10px"><button class="btn amber sm" id="check-sla">${t('checkSlaEscalate')}</button></div>` : ''}
         <div class="grid cols">${tickets.map((tk) => {
           const isTechnician = tk.assigned_to === state.user.id || canManageTech;
           const canRate = tk.requester_id === state.user.id && ['fixed', 'closed'].includes(tk.status) && state.user.role !== 'auditor';
           const breached = !['fixed', 'closed'].includes(tk.status) && Date.parse(tk.sla_due_at) < Date.now();
-          return `<div class="card"><div class="row"><b class="grow">#${tk.id} ${esc(tk.title)}</b><span class="pill ${ticketPill[tk.status] || ''}">${esc(tk.status.replace(/_/g, ' '))}</span><span class="pill ${esc(tk.priority)}">${esc(tk.priority)}</span></div>
-            <div class="small">📍 ${esc(tk.location)}${tk.asset_code ? ` · Tag: <code>${esc(tk.asset_code)}</code>` : ''}</div>
+          return `<div class="card"><div class="row"><b class="grow">#${tk.id} ${esc(tk.title)}</b><span class="pill ${ticketPill[tk.status] || ''}">${ticketStatusLabel(tk.status)}</span><span class="pill ${esc(tk.priority)}">${taskPriorityLabel(tk.priority)}</span></div>
+            <div class="small">📍 ${esc(tk.location)}${tk.asset_code ? ` · ${t('tag')}: <code>${esc(tk.asset_code)}</code>` : ''}</div>
             ${tk.description ? `<div class="small muted" style="white-space:pre-wrap;margin-top:4px">${esc(tk.description)}</div>` : ''}
-            <div class="small muted" style="margin-top:4px">By ${esc(tk.requester_name)}${tk.assigned_to_name ? ` · Tech: <b>${esc(tk.assigned_to_name)}</b>` : ''} · SLA: ${dt(tk.sla_due_at)}${tk.escalated_at ? ' <b style="color:var(--red)">(Escalated)</b>' : breached ? ' <b style="color:var(--red)">(SLA Overdue)</b>' : ''}</div>
-            ${tk.rating ? `<div class="small" style="margin-top:4px">⭐ Rating: <b>${tk.rating}/5</b>${tk.feedback_comment ? ` — ${esc(tk.feedback_comment)}` : ''}</div>` : ''}
-            ${isTechnician && tk.status !== 'closed' ? `<div class="row" style="margin-top:8px">${['received', 'assigned', 'reopened'].includes(tk.status) ? `<button class="btn sm" data-tstat="on_the_way" data-tid="${tk.id}">On the way</button>` : ''}${['received', 'assigned', 'on_the_way', 'reopened'].includes(tk.status) ? `<button class="btn green sm" data-tstat="working" data-tid="${tk.id}">Working</button>` : ''}${tk.status !== 'fixed' ? `<button class="btn amber sm" data-tstat="fixed" data-tid="${tk.id}">Mark fixed</button>` : ''}${canManageTech ? `<button class="btn sec sm" data-tstat="closed" data-tid="${tk.id}">Close</button>` : ''}</div>` : ''}
-            ${canRate ? `<div class="row" style="margin-top:8px"><button class="btn green sm" data-rate-ticket="${tk.id}">Rate fix (1–5 ★)</button></div>` : ''}</div>`;
-        }).join('') || '<div class="card muted">No fault tickets yet.</div>'}</div>`;
+            <div class="small muted" style="margin-top:4px">${t('by')} ${esc(tk.requester_name)}${tk.assigned_to_name ? ` · ${t('tech')}: <b>${esc(tk.assigned_to_name)}</b>` : ''} · ${t('sla')}: ${dt(tk.sla_due_at)}${tk.escalated_at ? ` <b style="color:var(--red)">(${t('escalated')})</b>` : breached ? ` <b style="color:var(--red)">(${t('slaOverdue')})</b>` : ''}</div>
+            ${tk.rating ? `<div class="small" style="margin-top:4px">⭐ ${t('rating')}: <b>${tk.rating}/5</b>${tk.feedback_comment ? ` — ${esc(tk.feedback_comment)}` : ''}</div>` : ''}
+            ${isTechnician && tk.status !== 'closed' ? `<div class="row" style="margin-top:8px">${['received', 'assigned', 'reopened'].includes(tk.status) ? `<button class="btn sm" data-tstat="on_the_way" data-tid="${tk.id}">${t('onTheWay')}</button>` : ''}${['received', 'assigned', 'on_the_way', 'reopened'].includes(tk.status) ? `<button class="btn green sm" data-tstat="working" data-tid="${tk.id}">${t('working')}</button>` : ''}${tk.status !== 'fixed' ? `<button class="btn amber sm" data-tstat="fixed" data-tid="${tk.id}">${t('markFixed')}</button>` : ''}${canManageTech ? `<button class="btn sec sm" data-tstat="closed" data-tid="${tk.id}">${t('close')}</button>` : ''}</div>` : ''}
+            ${canRate ? `<div class="row" style="margin-top:8px"><button class="btn green sm" data-rate-ticket="${tk.id}">${t('rateFix')}</button></div>` : ''}</div>`;
+        }).join('') || `<div class="card muted">${t('noFaultTickets')}</div>`}</div>`;
     } else if (tab === 'pm') {
-      bodyHtml = `${canManageTech ? `<div class="card" style="margin-bottom:14px"><div class="row"><h3 class="grow" style="margin:0">Preventive maintenance schedules</h3><button class="btn amber sm" id="run-pm">Run due PM tasks</button></div>
-        <form id="pm-form" class="form-grid" style="margin-top:8px"><label>Asset name *<input name="asset_name" required maxlength="120" placeholder="e.g. Main Generator 250kVA"></label>
-        <label>Asset code<input name="asset_code" maxlength="60"></label><label>Location<input name="location" maxlength="120"></label>
-        <label>Frequency *<select name="frequency"><option value="daily">daily</option><option value="weekly" selected>weekly</option><option value="monthly">monthly</option></select></label>
-        <label>Next run date *<input name="next_run_date" type="date" value="${localDate()}" required></label>
-        <label>Assign to<select name="assignee_id"><option value="">Supervisor / self</option>${techUsers.map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label>
-        <label class="full">Checklist<textarea name="checklist" maxlength="1000" placeholder="Oil level, coolant, battery voltage..."></textarea></label>
-        <button class="btn green">Add schedule</button></form></div>` : ''}
+      bodyHtml = `${canManageTech ? `<div class="card" style="margin-bottom:14px"><div class="row"><h3 class="grow" style="margin:0">${t('preventiveMaintenanceSchedules')}</h3><button class="btn amber sm" id="run-pm">${t('runDuePmTasks')}</button></div>
+        <form id="pm-form" class="form-grid" style="margin-top:8px"><label>${t('assetName')} *<input name="asset_name" required maxlength="120" placeholder="e.g. Main Generator 250kVA"></label>
+        <label>${t('assetCode')}<input name="asset_code" maxlength="60"></label><label>${t('location')}<input name="location" maxlength="120"></label>
+        <label>${t('frequency')} *<select name="frequency"><option value="daily">${t('daily')}</option><option value="weekly" selected>${t('weekly')}</option><option value="monthly">${t('monthly')}</option></select></label>
+        <label>${t('nextRunDate')} *<input name="next_run_date" type="date" value="${localDate()}" required></label>
+        <label>${t('assignTo')}<select name="assignee_id"><option value="">${t('supervisorSelf')}</option>${techUsers.map((u) => `<option value="${u.id}">${esc(u.full_name)}</option>`).join('')}</select></label>
+        <label class="full">${t('checklist')}<textarea name="checklist" maxlength="1000" placeholder="Oil level, coolant, battery voltage..."></textarea></label>
+        <button class="btn green">${t('addSchedule')}</button></form></div>` : ''}
         <div class="grid cols">${pmRows.map((p) => `<div class="card"><div class="row"><b class="grow">${esc(p.asset_name)}</b><span class="pill normal">${esc(p.frequency)}</span></div>
-          <div class="small muted">${p.location ? esc(p.location) + ' · ' : ''}Next due: <b>${esc(p.next_run_date)}</b>${p.assignee_name ? ` · ${esc(p.assignee_name)}` : ''}</div>
-          ${p.checklist ? `<div class="small" style="white-space:pre-wrap;margin-top:4px">${esc(p.checklist)}</div>` : ''}</div>`).join('') || '<div class="card muted">No PM schedules yet.</div>'}</div>`;
+          <div class="small muted">${p.location ? esc(p.location) + ' · ' : ''}${t('nextDue')}: <b>${esc(p.next_run_date)}</b>${p.assignee_name ? ` · ${esc(p.assignee_name)}` : ''}</div>
+          ${p.checklist ? `<div class="small" style="white-space:pre-wrap;margin-top:4px">${esc(p.checklist)}</div>` : ''}</div>`).join('') || `<div class="card muted">${t('noPmSchedules')}</div>`}</div>`;
     } else {
-      bodyHtml = `<div class="card" style="margin-bottom:14px"><input id="ext-q" placeholder="Search telephone extensions (name, office, number, department)..."></div>
-        <div class="tablewrap"><table id="ext-table"><tr><th>Extension</th><th>Name / Office</th><th>Department</th><th>Type</th><th>Location</th></tr>
-        ${exts.map((e) => `<tr><td><b>${esc(e.extension_no || '')}</b></td><td>${esc(e.name_office || '')}</td><td>${esc(e.department || '')}</td><td>${esc(e.line_type || '')}</td><td>${esc(e.location || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No extensions registered.</td></tr>'}</table></div>`;
+      bodyHtml = `<div class="card" style="margin-bottom:14px"><input id="ext-q" placeholder="${t('searchExtensions')}"></div>
+        <div class="tablewrap"><table id="ext-table"><tr><th>${t('extension')}</th><th>${t('nameOffice')}</th><th>${t('department')}</th><th>${t('type')}</th><th>${t('location')}</th></tr>
+        ${exts.map((e) => `<tr><td><b>${esc(e.extension_no || '')}</b></td><td>${esc(e.name_office || '')}</td><td>${esc(e.department || '')}</td><td>${esc(e.line_type || '')}</td><td>${esc(e.location || '')}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">${t('noExtensions')}</td></tr>`}</table></div>`;
     }
 
     root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('tickets')}</h2></div>
-      <div class="tabs"><button data-tk-tab="tickets" class="${tab === 'tickets' ? 'active' : ''}">🎫 Fault Tickets</button>${isTechDept ? `<button data-tk-tab="pm" class="${tab === 'pm' ? 'active' : ''}">🗓 Preventive Maintenance</button>` : ''}<button data-tk-tab="dir" class="${tab === 'dir' ? 'active' : ''}">☎️ Extensions</button></div>${bodyHtml}`;
+      <div class="tabs"><button data-tk-tab="tickets" class="${tab === 'tickets' ? 'active' : ''}">${t('faultTicketsTab')}</button>${isTechDept ? `<button data-tk-tab="pm" class="${tab === 'pm' ? 'active' : ''}">${t('preventiveMaintenanceTab')}</button>` : ''}<button data-tk-tab="dir" class="${tab === 'dir' ? 'active' : ''}">${t('extensionsTab')}</button></div>${bodyHtml}`;
     $$('[data-tk-tab]', root).forEach((b) => (b.onclick = guard(() => { tab = b.dataset.tkTab; return load(); })));
-    $('#scan-asset', root)?.addEventListener('click', guard(async () => { const code = await scanTextQr('Scan Asset QR', 'Point camera at equipment QR or enter tag', null, 'Enter asset tag:'); if (code) $('#ticket-asset', root).value = code; }));
-    $('#ticket-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/tech/tickets', f); toast('Fault ticket submitted'); await load(); }));
-    $('#check-sla', root)?.addEventListener('click', guard(async () => { const r = await api('POST', '/tech/tickets/check-sla'); toast(`SLA check complete: ${r.escalated_count} escalated`); await load(); }));
-    $('#pm-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/tech/pm', f); toast('PM schedule added'); await load(); }));
-    $('#run-pm', root)?.addEventListener('click', guard(async () => { const r = await api('POST', '/tech/pm/run'); toast(`Created ${r.created_count} PM task(s)`); await load(); }));
+    $('#scan-asset', root)?.addEventListener('click', guard(async () => { const code = await scanTextQr(t('scanAssetQr'), t('scanAssetHint'), null, t('enterAssetTag')); if (code) $('#ticket-asset', root).value = code; }));
+    $('#ticket-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/tech/tickets', f); toast(t('faultTicketSubmitted')); await load(); }));
+    $('#check-sla', root)?.addEventListener('click', guard(async () => { const r = await api('POST', '/tech/tickets/check-sla'); toast(t('slaCheckComplete').replace('{count}', r.escalated_count)); await load(); }));
+    $('#pm-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); await api('POST', '/tech/pm', f); toast(t('pmScheduleAdded')); await load(); }));
+    $('#run-pm', root)?.addEventListener('click', guard(async () => { const r = await api('POST', '/tech/pm/run'); toast(t('pmTasksCreated').replace('{count}', r.created_count)); await load(); }));
     $('#ext-q', root)?.addEventListener('input', (e) => { const v = e.target.value.toLowerCase(); $$('#ext-table tr:not(:first-child)', root).forEach((tr) => { tr.style.display = tr.textContent.toLowerCase().includes(v) ? '' : 'none'; }); });
     root.onclick = guard(async (ev) => {
       const st = ev.target.closest('[data-tstat]');
-      if (st) { await api('POST', `/tech/tickets/${st.dataset.tid}/status`, { status: st.dataset.tstat }); toast('Ticket updated'); await load(); return; }
+      if (st) { await api('POST', `/tech/tickets/${st.dataset.tid}/status`, { status: st.dataset.tstat }); toast(t('ticketUpdated')); await load(); return; }
       const rate = ev.target.closest('[data-rate-ticket]');
       if (rate) {
-        const rating = Number(prompt('Rate the fix from 1 (poor, reopens ticket) to 5 (excellent):'));
+        const rating = Number(prompt(t('rateFixPrompt')));
         if (!rating) return;
-        const comment = prompt('Optional feedback comment:') || '';
+        const comment = prompt(t('optionalFeedbackComment')) || '';
         const res = await api('POST', `/tech/tickets/${rate.dataset.rateTicket}/feedback`, { rating, comment });
-        toast(res.status === 'reopened' ? 'Low rating reopened ticket for review' : 'Thank you for your feedback');
+        toast(res.status === 'reopened' ? t('lowRatingReopened') : t('thankFeedback'));
         await load();
       }
     });
@@ -3243,8 +4122,8 @@ views.supply = async (root) => {
   const canIssue = state.user.role !== 'auditor' && (isSupStaff || state.user.role === 'owner');
   let tab = isSupView ? 'items' : 'indents';
   const tabs = isSupView
-    ? [['items', '📦 Items & Alerts'], ['indents', '📝 Indents'], ['ledger', '📒 GRN & Ledger'], ['stocktake', '📋 Stock-Take']]
-    : [['indents', '📝 Request & My Indents']];
+    ? [['items', 'tabsItemsAlerts'], ['indents', 'tabsIndents'], ['ledger', 'tabsGrnLedger'], ['stocktake', 'tabsStockTake']]
+    : [['indents', 'tabRequestMyIndents']];
 
   async function load() {
     const [itemsRes, indentsRes, alertsRes, ledgerRes, stRes] = await Promise.all([
@@ -3260,74 +4139,74 @@ views.supply = async (root) => {
     let bodyHtml = '';
 
     if (tab === 'items') {
-      bodyHtml = `${alerts.length ? `<div class="alert" style="margin-bottom:12px">⚠ Low-stock reorder alert: ${alerts.map((a) => `${esc(a.name)} (${a.current_qty}/${a.min_qty} ${esc(a.unit)})`).join(', ')}</div>` : ''}
-        ${canManageSup ? `<div class="card" style="margin-bottom:14px"><h3>Add store item</h3><form id="sup-item-form" class="form-grid">
-          <label>Item code *<input name="item_code" required maxlength="40" placeholder="e.g. EL-101"></label>
-          <label>Item name *<input name="name" required maxlength="120" placeholder="e.g. LED Bulb 12W"></label>
-          <label>Category<input name="category" maxlength="80"></label>
-          <label>Unit<input name="unit" value="Piece" maxlength="30"></label>
-          <label>Minimum stock<input name="min_qty" type="number" step="any" min="0" value="5"></label>
-          <label>Opening stock<input name="opening_qty" type="number" step="any" min="0" value="0"></label>
-          <label class="full">Rack / location<input name="location" maxlength="100"></label>
-          <button class="btn green">Add item</button></form></div>` : ''}
-        <div class="tablewrap"><table><tr><th>Code</th><th>Name</th><th>Unit</th><th>In Stock</th><th>Min</th><th>Location</th></tr>
-        ${items.map((i) => `<tr class="${Number(i.current_qty) <= Number(i.min_qty) ? 'low' : ''}"><td><b>${esc(i.item_code)}</b></td><td>${esc(i.name)}${i.category ? ` <span class="muted small">(${esc(i.category)})</span>` : ''}</td><td>${esc(i.unit)}</td><td><b>${i.current_qty}</b></td><td>${i.min_qty}</td><td class="small muted">${esc(i.location || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No store items yet.</td></tr>'}</table></div>`;
+      bodyHtml = `${alerts.length ? `<div class="alert" style="margin-bottom:12px">⚠ ${t('lowStockAlert')} ${alerts.map((a) => `${esc(a.name)} (${a.current_qty}/${a.min_qty} ${esc(a.unit)})`).join(', ')}</div>` : ''}
+        ${canManageSup ? `<div class="card" style="margin-bottom:14px"><h3>${t('addStoreItem')}</h3><form id="sup-item-form" class="form-grid">
+          <label>${t('itemCode')} *<input name="item_code" required maxlength="40" placeholder="e.g. EL-101"></label>
+          <label>${t('itemName')} *<input name="name" required maxlength="120" placeholder="e.g. LED Bulb 12W"></label>
+          <label>${t('category')}<input name="category" maxlength="80"></label>
+          <label>${t('unit')}<input name="unit" value="Piece" maxlength="30"></label>
+          <label>${t('minimumStock')}<input name="min_qty" type="number" step="any" min="0" value="5"></label>
+          <label>${t('openingStock')}<input name="opening_qty" type="number" step="any" min="0" value="0"></label>
+          <label class="full">${t('rackLocation')}<input name="location" maxlength="100"></label>
+          <button class="btn green">${t('addItem')}</button></form></div>` : ''}
+        <div class="tablewrap"><table><tr><th>${t('code')}</th><th>${t('nameHeader')}</th><th>${t('unit')}</th><th>${t('inStock')}</th><th>${t('min')}</th><th>${t('location')}</th></tr>
+        ${items.map((i) => `<tr class="${Number(i.current_qty) <= Number(i.min_qty) ? 'low' : ''}"><td><b>${esc(i.item_code)}</b></td><td>${esc(i.name)}${i.category ? ` <span class="muted small">(${esc(i.category)})</span>` : ''}</td><td>${esc(i.unit)}</td><td><b>${i.current_qty}</b></td><td>${i.min_qty}</td><td class="small muted">${esc(i.location || '')}</td></tr>`).join('') || `<tr><td colspan="6" class="muted">${t('noStoreItems')}</td></tr>`}</table></div>`;
     } else if (tab === 'indents') {
-      bodyHtml = `${state.user.role !== 'auditor' ? `<div class="card" style="margin-bottom:14px"><h3>Request store indent</h3><form id="indent-form" class="form-grid">
-        <label>Item *<select name="item_id" required>${items.map((i) => `<option value="${i.id}">${esc(i.item_code)} · ${esc(i.name)} (${i.current_qty} ${esc(i.unit)})</option>`).join('')}</select></label>
-        <label>Quantity *<input name="qty_requested" type="number" step="any" min="0.01" required></label>
-        <label class="full">Purpose *<input name="purpose" required maxlength="500" placeholder="Where/why this item is needed"></label>
-        <button class="btn green">Submit indent</button></form></div>` : ''}
-        <div class="grid cols">${indents.map((ind) => `<div class="card"><div class="row"><b class="grow">#${ind.id} ${esc(ind.item_name)} (${ind.qty_requested} ${esc(ind.unit)})</b><span class="pill ${ind.status === 'issued' ? 'done' : ind.status === 'approved' ? 'working' : ind.status === 'rejected' ? 'blocked' : 'paused'}">${esc(ind.status)}</span></div>
-          <div class="small">${esc(ind.requesting_dept_name)} · By ${esc(ind.requested_by_name)}</div>
+      bodyHtml = `${state.user.role !== 'auditor' ? `<div class="card" style="margin-bottom:14px"><h3>${t('requestStoreIndent')}</h3><form id="indent-form" class="form-grid">
+        <label>${t('itemName')} *<select name="item_id" required>${items.map((i) => `<option value="${i.id}">${esc(i.item_code)} · ${esc(i.name)} (${i.current_qty} ${esc(i.unit)})</option>`).join('')}</select></label>
+        <label>${t('quantity')} *<input name="qty_requested" type="number" step="any" min="0.01" required></label>
+        <label class="full">${t('purpose')} *<input name="purpose" required maxlength="500" placeholder="${t('purposePlaceholder')}"></label>
+        <button class="btn green">${t('submitIndent')}</button></form></div>` : ''}
+        <div class="grid cols">${indents.map((ind) => `<div class="card"><div class="row"><b class="grow">#${ind.id} ${esc(ind.item_name)} (${ind.qty_requested} ${esc(ind.unit)})</b><span class="pill ${ind.status === 'issued' ? 'done' : ind.status === 'approved' ? 'working' : ind.status === 'rejected' ? 'blocked' : 'paused'}">${esc(supplyStatusLabel(ind.status))}</span></div>
+          <div class="small">${esc(ind.requesting_dept_name)} · ${t('requestedBy')} ${esc(ind.requested_by_name)}</div>
           <div class="small muted">${esc(ind.purpose)}</div>
-          ${ind.decision_note ? `<div class="small muted">Note: ${esc(ind.decision_note)}</div>` : ''}
-          ${ind.status === 'issued' ? `<div class="small muted">Issued: ${ind.qty_issued} ${esc(ind.unit)} by ${esc(ind.issued_by_name || '')}</div>` : ''}
+          ${ind.decision_note ? `<div class="small muted">${t('note')}: ${esc(ind.decision_note)}</div>` : ''}
+          ${ind.status === 'issued' ? `<div class="small muted">${t('issued')}: ${ind.qty_issued} ${esc(ind.unit)} ${t('by')} ${esc(ind.issued_by_name || '')}</div>` : ''}
           <div class="row end" style="margin-top:8px">
-            ${canManageSup && ind.status === 'requested' ? `<button class="btn green sm" data-ind-dec="approved" data-ind-id="${ind.id}">Approve</button><button class="btn amber sm" data-ind-dec="rejected" data-ind-id="${ind.id}">Reject</button>` : ''}
-            ${canIssue && ind.status === 'approved' ? `<button class="btn green sm" data-ind-issue="${ind.id}">Issue stock</button>` : ''}
-          </div></div>`).join('') || '<div class="card muted">No indents yet.</div>'}</div>`;
+            ${canManageSup && ind.status === 'requested' ? `<button class="btn green sm" data-ind-dec="approved" data-ind-id="${ind.id}">${t('approve')}</button><button class="btn amber sm" data-ind-dec="rejected" data-ind-id="${ind.id}">${t('reject')}</button>` : ''}
+            ${canIssue && ind.status === 'approved' ? `<button class="btn green sm" data-ind-issue="${ind.id}">${t('issueStock')}</button>` : ''}
+          </div></div>`).join('') || `<div class="card muted">${t('noIndents')}</div>`}</div>`;
     } else if (tab === 'ledger') {
-      bodyHtml = `${canIssue ? `<div class="card" style="margin-bottom:14px"><h3>Record GRN (Goods Received)</h3><form id="grn-form" class="form-grid">
-        <label>Item *<select name="item_id" required>${items.map((i) => `<option value="${i.id}">${esc(i.item_code)} · ${esc(i.name)}</option>`).join('')}</select></label>
-        <label>Qty received *<input name="qty" type="number" step="any" min="0.01" required></label>
-        <label>GRN Ref No *<input name="ref_no" required maxlength="80" placeholder="e.g. GRN-2026-01"></label>
-        <label>Vendor<input name="vendor_name" maxlength="120"></label>
-        <label class="full">Note<input name="note" maxlength="500"></label>
-        <button class="btn green">Post GRN</button></form></div>` : ''}
-        <div class="tablewrap"><table><tr><th>Time</th><th>Item</th><th>Type</th><th>Delta</th><th>Balance</th><th>Ref / Note</th></tr>
-        ${(ledgerRes.rows || []).map((l) => `<tr><td class="small">${dt(l.created_at)}</td><td>${esc(l.item_code)} · ${esc(l.item_name)}</td><td><span class="pill normal">${esc(l.movement_type)}</span></td><td><b>${l.qty_delta > 0 ? '+' + l.qty_delta : l.qty_delta}</b></td><td><b>${l.balance_after}</b></td><td class="small muted">${esc(l.ref_no || '')} ${esc(l.vendor_name || '')} ${esc(l.note || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No stock movements yet.</td></tr>'}</table></div>`;
+      bodyHtml = `${canIssue ? `<div class="card" style="margin-bottom:14px"><h3>${t('recordGrn')}</h3><form id="grn-form" class="form-grid">
+        <label>${t('itemName')} *<select name="item_id" required>${items.map((i) => `<option value="${i.id}">${esc(i.item_code)} · ${esc(i.name)}</option>`).join('')}</select></label>
+        <label>${t('quantityReceived')} *<input name="qty" type="number" step="any" min="0.01" required></label>
+        <label>${t('grnRefNo')} *<input name="ref_no" required maxlength="80" placeholder="e.g. GRN-2026-01"></label>
+        <label>${t('vendor')}<input name="vendor_name" maxlength="120"></label>
+        <label class="full">${t('note')}<input name="note" maxlength="500"></label>
+        <button class="btn green">${t('postGrn')}</button></form></div>` : ''}
+        <div class="tablewrap"><table><tr><th>${t('time')}</th><th>${t('itemName')}</th><th>${t('movementType')}</th><th>${t('delta')}</th><th>${t('balance')}</th><th>${t('refNote')}</th></tr>
+        ${(ledgerRes.rows || []).map((l) => `<tr><td class="small">${dt(l.created_at)}</td><td>${esc(l.item_code)} · ${esc(l.item_name)}</td><td><span class="pill normal">${esc(l.movement_type)}</span></td><td><b>${l.qty_delta > 0 ? '+' + l.qty_delta : l.qty_delta}</b></td><td><b>${l.balance_after}</b></td><td class="small muted">${esc(l.ref_no || '')} ${esc(l.vendor_name || '')} ${esc(l.note || '')}</td></tr>`).join('') || `<tr><td colspan="6" class="muted">${t('noStockMovements')}</td></tr>`}</table></div>`;
     } else {
-      bodyHtml = `${canIssue ? `<div class="card" style="margin-bottom:14px"><h3>Submit physical stock count</h3><form id="st-form" class="form-grid">
-        <label>Item *<select name="item_id" required>${items.map((i) => `<option value="${i.id}">${esc(i.item_code)} · ${esc(i.name)} (sys: ${i.current_qty})</option>`).join('')}</select></label>
-        <label>Physical qty *<input name="physical_qty" type="number" step="any" min="0" required></label>
-        <label class="full">Note<input name="note" maxlength="500"></label>
-        <button class="btn green">Record count</button></form></div>` : ''}
-        <div class="grid cols">${(stRes.rows || []).map((st) => `<div class="card"><div class="row"><b class="grow">${esc(st.item_code)} · ${esc(st.item_name)}</b><span class="pill ${st.status === 'approved' ? 'done' : st.status === 'rejected' ? 'blocked' : 'paused'}">${esc(st.status)}</span></div>
-          <div class="small">System: ${st.system_qty} · Physical: ${st.physical_qty} · Variance: <b>${st.variance > 0 ? '+' + st.variance : st.variance}</b></div>
-          <div class="small muted">Counted by ${esc(st.counted_by_name)} · ${dt(st.counted_at)}</div>
-          ${canManageSup && st.status === 'pending' ? `<div class="row end" style="margin-top:8px"><button class="btn green sm" data-st-dec="approved" data-st-id="${st.id}">Approve adjustment</button><button class="btn amber sm" data-st-dec="rejected" data-st-id="${st.id}">Reject</button></div>` : ''}</div>`).join('') || '<div class="card muted">No stock-take counts yet.</div>'}</div>`;
+      bodyHtml = `${canIssue ? `<div class="card" style="margin-bottom:14px"><h3>${t('submitPhysicalCount')}</h3><form id="st-form" class="form-grid">
+        <label>${t('itemName')} *<select name="item_id" required>${items.map((i) => `<option value="${i.id}">${esc(i.item_code)} · ${esc(i.name)} (${t('system')}: ${i.current_qty})</option>`).join('')}</select></label>
+        <label>${t('physicalQuantity')} *<input name="physical_qty" type="number" step="any" min="0" required></label>
+        <label class="full">${t('note')}<input name="note" maxlength="500"></label>
+        <button class="btn green">${t('recordCount')}</button></form></div>` : ''}
+        <div class="grid cols">${(stRes.rows || []).map((st) => `<div class="card"><div class="row"><b class="grow">${esc(st.item_code)} · ${esc(st.item_name)}</b><span class="pill ${st.status === 'approved' ? 'done' : st.status === 'rejected' ? 'blocked' : 'paused'}">${esc(supplyStatusLabel(st.status))}</span></div>
+          <div class="small">${t('system')}: ${st.system_qty} · ${t('physical')}: ${st.physical_qty} · ${t('variance')}: <b>${st.variance > 0 ? '+' + st.variance : st.variance}</b></div>
+          <div class="small muted">${t('countedBy')} ${esc(st.counted_by_name)} · ${dt(st.counted_at)}</div>
+          ${canManageSup && st.status === 'pending' ? `<div class="row end" style="margin-top:8px"><button class="btn green sm" data-st-dec="approved" data-st-id="${st.id}">${t('approveAdjustment')}</button><button class="btn amber sm" data-st-dec="rejected" data-st-id="${st.id}">${t('reject')}</button></div>` : ''}</div>`).join('') || `<div class="card muted">${t('noStockTakeCounts')}</div>`}</div>`;
     }
 
     root.innerHTML = `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">${t('supply')}</h2></div>
-      <div class="tabs">${tabs.map(([k, l]) => `<button data-sup-tab="${k}" class="${k === tab ? 'active' : ''}">${esc(l)}</button>`).join('')}</div>${bodyHtml}`;
+      <div class="tabs">${tabs.map(([k, labelKey]) => `<button data-sup-tab="${k}" class="${k === tab ? 'active' : ''}">${t(labelKey)}</button>`).join('')}</div>${bodyHtml}`;
     $$('[data-sup-tab]', root).forEach((b) => (b.onclick = guard(() => { tab = b.dataset.supTab; return load(); })));
-    $('#sup-item-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/supply/items', Object.fromEntries(new FormData(e.currentTarget))); toast('Store item added'); await load(); }));
-    $('#indent-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/supply/indents', Object.fromEntries(new FormData(e.currentTarget))); toast('Indent submitted'); await load(); }));
-    $('#grn-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/supply/grn', Object.fromEntries(new FormData(e.currentTarget))); toast('GRN posted'); await load(); }));
-    $('#st-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/supply/stock-take', Object.fromEntries(new FormData(e.currentTarget))); toast('Stock count recorded'); await load(); }));
+    $('#sup-item-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/supply/items', Object.fromEntries(new FormData(e.currentTarget))); toast(t('storeItemAdded')); await load(); }));
+    $('#indent-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/supply/indents', Object.fromEntries(new FormData(e.currentTarget))); toast(t('indentSubmitted')); await load(); }));
+    $('#grn-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/supply/grn', Object.fromEntries(new FormData(e.currentTarget))); toast(t('grnPosted')); await load(); }));
+    $('#st-form', root)?.addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('POST', '/supply/stock-take', Object.fromEntries(new FormData(e.currentTarget))); toast(t('stockCountRecorded')); await load(); }));
     root.onclick = guard(async (ev) => {
       const dec = ev.target.closest('[data-ind-dec]');
       if (dec) {
-        const note = dec.dataset.indDec === 'rejected' ? prompt('Reason for rejecting indent:') : (prompt('Optional note:') || '');
+        const note = dec.dataset.indDec === 'rejected' ? prompt(t('rejectIndentPrompt')) : (prompt(t('optionalNote')) || '');
         if (dec.dataset.indDec === 'rejected' && !note?.trim()) return;
         await api('POST', `/supply/indents/${dec.dataset.indId}/decide`, { decision: dec.dataset.indDec, note: (note || '').trim() });
-        toast('Indent updated'); await load(); return;
+        toast(t('indentUpdated')); await load(); return;
       }
       const iss = ev.target.closest('[data-ind-issue]');
-      if (iss) { await api('POST', `/supply/indents/${iss.dataset.indIssue}/issue`, {}); toast('Stock issued'); await load(); return; }
+      if (iss) { await api('POST', `/supply/indents/${iss.dataset.indIssue}/issue`, {}); toast(t('stockIssued')); await load(); return; }
       const stDec = ev.target.closest('[data-st-dec]');
-      if (stDec) { await api('POST', `/supply/stock-take/${stDec.dataset.stId}/decide`, { decision: stDec.dataset.stDec }); toast('Stock-take updated'); await load(); }
+      if (stDec) { await api('POST', `/supply/stock-take/${stDec.dataset.stId}/decide`, { decision: stDec.dataset.stDec }); toast(t('stockTakeUpdated')); await load(); }
     });
   }
   state.onEvent = (ev) => { if (ev === 'supply:update') guard(load)(); };
@@ -4057,7 +4936,7 @@ views.admin = async (root, panel) => {
     await loadConfig();
     const d = dept();
     const availableModules = DEPARTMENT_MODULES.filter((module) => moduleAvailableForDepartment(module, d));
-    root.innerHTML = `<h2>Setup: ${esc(d.name)}</h2><section class="card" id="department-module-settings">
+    root.innerHTML = `<h2>${t('setupTitle')}: ${esc(displayDepartmentName(d))}</h2><section class="card" id="department-module-settings">
       <h3>${t('moduleAssignments')}</h3><p class="muted small">${t('moduleReadOnly')}</p>
       <div class="grid cols">${availableModules.map((module) => `<div class="card"><b>${t(module.label)}</b>
         <span class="pill ${d.modules?.[module.key] ? 'done' : 'idle'}">${t(d.modules?.[module.key] ? 'moduleEnabled' : 'moduleDisabled')}</span>
@@ -4103,28 +4982,28 @@ views.admin = async (root, panel) => {
     const initialStatusFields = ruleFields(initialRuleType, (field) => ['select', 'text'].includes(field.type));
     const initialDateFields = ruleFields(initialRuleType, (field) => ['date', 'datetime'].includes(field.type));
     const fieldForm = (scope, rtId) => `    <form class="row addfield" data-scope="${scope}" data-rt="${rtId || ''}" style="margin-top:8px">
-    <input name="label" aria-label="Field name" placeholder="e.g. Camera Name" required class="inline"><div class="small muted">Enter the label users will see.</div>
+    <input name="label" aria-label="${t('fieldName')}" placeholder="${t('fieldNamePlaceholder')}" required class="inline"><div class="small muted">${t('fieldLabelHelp')}</div>
     <input name="label_ur" aria-label="${t('urduLabel')}" dir="rtl" placeholder="${t('urduLabelPlaceholder')}" class="inline">
-    <select name="type" aria-label="Field type" class="inline">${FT.map((x) => `<option>${x}</option>`).join('')}</select><div class="small muted">Choose the data type.</div>
-    <input name="options" data-field-type-specific="select,multiselect" aria-label="Field options" placeholder="Options (a, b, c)" class="inline"><div class="small muted" data-field-type-specific="select,multiselect">For select fields, enter comma-separated choices.</div>
-    <select name="lookup_register" data-field-type-specific="lookup_record" aria-label="Lookup register" class="inline"><option value="">Lookup register</option>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select>
-    <input name="formula" data-field-type-specific="calculated" aria-label="Field formula" placeholder="e.g. hours*rate" class="inline"><div class="small muted" data-field-type-specific="calculated">Use field keys and basic arithmetic.</div>
-      ${scope === 'employee' ? '<label class="inline" for="employee-expiry-alert-days">Expiry alert days (date fields)</label><input id="employee-expiry-alert-days" name="expiry_alert_days" value="30" placeholder="30, 7, 1" class="inline">' : ''}
-      <label class="check" for="field-required-${scope}-${rtId || 'new'}" style="margin:0"><input id="field-required-${scope}-${rtId || 'new'}" type="checkbox" name="required"> required</label><button class="btn sm" type="submit">Add field</button></form>`;
+    <select name="type" aria-label="${t('fieldType')}" class="inline">${FT.map((x) => `<option value="${x}">${fieldTypeLabel(x)}</option>`).join('')}</select><div class="small muted">${t('chooseDataType')}</div>
+    <input name="options" data-field-type-specific="select,multiselect" aria-label="${t('fieldOptions')}" placeholder="${t('optionsPlaceholder')}" class="inline"><div class="small muted" data-field-type-specific="select,multiselect">${t('selectOptionsHelp')}</div>
+    <select name="lookup_register" data-field-type-specific="lookup_record" aria-label="${t('lookupRegister')}" class="inline"><option value="">${t('lookupRegister')}</option>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select>
+    <input name="formula" data-field-type-specific="calculated" aria-label="${t('fieldFormula')}" placeholder="${t('formulaPlaceholder')}" class="inline"><div class="small muted" data-field-type-specific="calculated">${t('formulaHelp')}</div>
+      ${scope === 'employee' ? `<label class="inline" for="employee-expiry-alert-days">${t('expiryAlertDays')}</label><input id="employee-expiry-alert-days" name="expiry_alert_days" value="30" placeholder="30, 7, 1" class="inline">` : ''}
+      <label class="check" for="field-required-${scope}-${rtId || 'new'}" style="margin:0"><input id="field-required-${scope}-${rtId || 'new'}" type="checkbox" name="required"> ${t('required')}</label><button class="btn sm" type="submit">${t('addField')}</button></form>`;
     const fieldList = (defs, scope, rtId) => `${defs.length
-      ? `<div class="field-list" data-field-list="${esc(scope)}" data-field-rt="${esc(rtId || '')}" draggable="true">${defs.map((f) => `<button type="button" class="field-row" draggable="true" data-field-edit="${f.id}" data-field-key="${esc(f.key)}"><span class="grow"><b>${esc(fieldLabel(f))}</b> <span class="muted small">${esc(f.type)}${f.required ? ' · required' : ''}</span></span><span class="muted small">⋮⋮</span></button>`).join('')}</div>`
-      : '<span class="muted small">No fields yet. Add the first field below.</span>'}<div class="field-ribbon" data-field-ribbon="${esc(scope)}" data-field-rt="${esc(rtId || '')}" hidden></div>`;
+      ? `<div class="field-list" data-field-list="${esc(scope)}" data-field-rt="${esc(rtId || '')}" draggable="true">${defs.map((f) => `<button type="button" class="field-row" draggable="true" data-field-edit="${f.id}" data-field-key="${esc(f.key)}"><span class="grow"><b>${esc(fieldLabel(f))}</b> <span class="muted small">${fieldTypeLabel(f.type)}${f.required ? ` · ${t('required')}` : ''}</span></span><span class="muted small">⋮⋮</span></button>`).join('')}</div>`
+      : `<span class="muted small">${t('noFieldsYet')}</span>`}<div class="field-ribbon" data-field-ribbon="${esc(scope)}" data-field-rt="${esc(rtId || '')}" hidden></div>`;
     const expiryBadge = (row) => {
-      if (row.status === 'expired') return `<span class="pill blocked">Expired ${Math.abs(row.days_until)}d ago</span>`;
-      if (row.status === 'due') return '<span class="pill high">Due today</span>';
-      if (row.status === 'expiring') return `<span class="pill high">${row.days_until}d left</span>`;
-      if (row.status === 'valid') return `<span class="pill done">${row.days_until}d left</span>`;
-      if (row.status === 'invalid') return '<span class="pill blocked">Invalid date</span>';
-      return '<span class="pill idle">Not set</span>';
+      if (row.status === 'expired') return `<span class="pill blocked">${t('expiredDaysAgo').replace('{days}', Math.abs(row.days_until))}</span>`;
+      if (row.status === 'due') return `<span class="pill high">${t('dueToday')}</span>`;
+      if (row.status === 'expiring') return `<span class="pill high">${t('daysLeft').replace('{days}', row.days_until)}</span>`;
+      if (row.status === 'valid') return `<span class="pill done">${t('daysLeft').replace('{days}', row.days_until)}</span>`;
+      if (row.status === 'invalid') return `<span class="pill blocked">${t('invalidDate')}</span>`;
+      return `<span class="pill idle">${t('notSet')}</span>`;
     };
-    const expiryList = state.user.role === 'head' ? `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">Employee expiry dates</h3>
-      <div class="tablewrap"><table><tr><th>Employee</th><th>Field</th><th>Expiry date</th><th>Alert thresholds</th><th>Status</th></tr>
-      ${expiryRows.map((row) => `<tr><td>${esc(row.employee_name)}</td><td>${esc(state.lang === 'ur' && row.field_label_ur ? row.field_label_ur : row.field_label)}</td><td>${esc(row.expiry_date || '—')}</td><td>${esc(row.alert_thresholds.join(', '))} days</td><td>${expiryBadge(row)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No employee date fields.</td></tr>'}</table></div></div>` : '';
+    const expiryList = state.user.role === 'head' ? `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">${t('employeeExpiryDates')}</h3>
+      <div class="tablewrap"><table><tr><th>${t('employee')}</th><th>${t('field')}</th><th>${t('expiryDate')}</th><th>${t('alertThresholds')}</th><th>${t('statusLabel')}</th></tr>
+      ${expiryRows.map((row) => `<tr><td>${esc(row.employee_name)}</td><td>${esc(state.lang === 'ur' && row.field_label_ur ? row.field_label_ur : row.field_label)}</td><td>${esc(row.expiry_date || '—')}</td><td>${esc(row.alert_thresholds.join(', '))} ${t('days')}</td><td>${expiryBadge(row)}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">${t('noEmployeeDateFields')}</td></tr>`}</table></div></div>` : '';
     let cameraCount = 0;
     const cameraRegister = cfg.recordTypes.find((rt) => rt.code === 'camera');
     if (cameraRegister) {
@@ -4149,8 +5028,8 @@ views.admin = async (root, panel) => {
       stream_type: 'cameraFieldStreamType',
       stream_url: 'cameraFieldStreamUrl',
     };
-    root.innerHTML = `<h2>Setup: ${esc(d.name)}</h2>
-      <div class="muted small" style="margin-bottom:12px">Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.</div>
+    root.innerHTML = `<h2>${t('setupTitle')}: ${esc(displayDepartmentName(d))}</h2>
+      <div class="muted small" style="margin-bottom:12px">${t('setupIntro')}</div>
       <section class="card" id="department-module-settings" style="margin-bottom:14px">
         <h3 style="margin-top:0">${t('moduleAssignments')}</h3><p class="muted small">${t('moduleAssignmentsDescription')}</p>
         <div class="form-grid">${availableDepartmentModules.map((module) => `<label class="check">
@@ -4182,58 +5061,58 @@ views.admin = async (root, panel) => {
       <div class="row" style="margin-bottom:12px"><button class="btn sec sm" id="toggle-setup-sections" type="button" aria-expanded="false">${t('showAllSections')}</button></div>
       ${state.user.role === 'owner' ? `<div class="card" id="industry-template-card" data-setup-section="advanced" style="margin-bottom:14px"><h3 style="margin-top:0">${t('templatePickerTitle')}</h3><div class="industry-template-list">${industryTemplates.map((template) => `<article class="industry-template" data-template="${esc(template.id)}"><b>${esc(template.name)}</b><p class="muted small">${esc(template.description)}</p><button class="btn sec sm" type="button" data-template-preview="${esc(template.id)}">${t('templatePreview')}</button></article>`).join('')}</div></div>` : ''}
       ${state.user.role === 'owner' ? `<div class="card setup-checklist" data-setup-section="essential" style="margin-bottom:14px"><h3 style="margin-top:0">${t('setupChecklist')}</h3>${checklistItems.map((item) => `<a href="${item.hash}" class="setup-checklist-item"><span class="pill ${item.done ? 'done' : 'idle'}">${item.done ? '✓' : '○'}</span><span class="grow">${esc(item.label)}</span><span>→</span></a>`).join('')}</div>` : ''}
-      ${canConfigure ? '<div class="row" data-setup-section="advanced" style="margin-bottom:10px"><button class="btn sec sm" data-config-export>Export configuration</button><button class="btn sec sm" data-config-import>Import configuration</button><button class="btn sec sm" data-config-history>History / restore</button></div>' : ''}
-      <div class="card" data-setup-section="trades" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 Trades / tradesman types</h3>
-        <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} ${canConfigure ? `<button class="btn sec sm" data-et="${x.id}">Edit</button><button class="btn sec sm" data-mt="${x.id}">Merge</button>` : ''} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || '<span class="muted">none</span>'}</div>
-        <form class="row" id="tf" style="margin-top:8px"><input name="name" aria-label="New trade name" placeholder="New trade (e.g. Welder, Painter, Mason)" required class="inline" style="min-width:260px"><button class="btn sm">Add trade</button></form></div>
-      ${state.user.role === 'owner' ? `<div class="row" style="margin-bottom:10px"><b>Field mode</b><div class="tabs" id="field-mode-toggle"><button type="button" data-field-mode="simple" class="active">${t('simpleMode')}</button><button type="button" data-field-mode="advanced">${t('advancedMode')}</button></div></div>` : ''}
-      <div class="card" data-setup-section="task-fields" style="margin-bottom:14px"><h3 style="margin-top:0">🗂 Extra fields on every task</h3><div>${fieldList(cfg.taskFields, 'task', '')}</div>${fieldForm('task')}</div>
-      <div class="card" data-setup-section="essential" style="margin-bottom:14px"><h3 style="margin-top:0">🧾 Employee custom fields</h3><div>${fieldList(employeeFields, 'employee', '')}</div>${fieldForm('employee')}</div>
-      <div class="card" data-setup-section="essential" style="margin-bottom:14px"><h3 style="margin-top:0">📋 Registers (your own functionalities)</h3>
-        ${cfg.recordTypes.length ? cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b>${canConfigure ? `<button class="btn sec sm" data-clone="${rt.id}">Clone</button>` : ''}<button class="btn sec sm" data-drt="${rt.id}">Archive</button></div><div>${fieldList(rt.fields, 'record', rt.id)}</div>${fieldForm('record', rt.id)}</div>`).join('') : `<div class="muted">${t('noRegisters')}</div><button class="btn sec sm" type="button" data-focus-register>Create the first register</button>`}
-        <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" aria-label="New register icon" value="📋" class="inline" style="width:60px"><input name="name" aria-label="New register name" placeholder="New register name (e.g. Tradesman Job Card, Garden Log)" required class="inline" style="min-width:300px"><button class="btn sm">Create register</button></form>
-        <form class="row" id="presetForm" style="border-top:1px solid var(--line);padding-top:10px"><select name="preset" aria-label="Register preset" class="inline">${presets.map((p) => `<option value="${esc(p.id)}">${esc(p.category || '')} · ${esc(p.name)} (${p.fields} fields)</option>`).join('')}</select><button class="btn sec sm">Apply preset</button></form>
-        <div class="muted small">After creating a register, add its fields above, then use it from the Registers menu.</div></div>
+      ${canConfigure ? `<div class="row" data-setup-section="advanced" style="margin-bottom:10px"><button class="btn sec sm" data-config-export>${t('exportConfiguration')}</button><button class="btn sec sm" data-config-import>${t('importConfiguration')}</button><button class="btn sec sm" data-config-history>${t('historyRestore')}</button></div>` : ''}
+      <div class="card" data-setup-section="trades" style="margin-bottom:14px"><h3 style="margin-top:0">🔧 ${t('tradesTypes')}</h3>
+        <div>${cfg.trades.map((x) => `<span class="pill review" style="margin:2px">${esc(x.name)} ${canConfigure ? `<button class="btn sec sm" data-et="${x.id}">${t('edit')}</button><button class="btn sec sm" data-mt="${x.id}">${t('merge')}</button>` : ''} <a data-dt="${x.id}" style="cursor:pointer;color:#fff">✕</a></span>`).join('') || `<span class="muted">${t('noItems')}</span>`}</div>
+        <form class="row" id="tf" style="margin-top:8px"><input name="name" aria-label="${t('newTradeName')}" placeholder="${t('newTradePlaceholder')}" required class="inline" style="min-width:260px"><button class="btn sm">${t('addTrade')}</button></form></div>
+      ${state.user.role === 'owner' ? `<div class="row" style="margin-bottom:10px"><b>${t('fieldMode')}</b><div class="tabs" id="field-mode-toggle"><button type="button" data-field-mode="simple" class="active">${t('simpleMode')}</button><button type="button" data-field-mode="advanced">${t('advancedMode')}</button></div></div>` : ''}
+      <div class="card" data-setup-section="task-fields" style="margin-bottom:14px"><h3 style="margin-top:0">🗂 ${t('extraTaskFields')}</h3><div>${fieldList(cfg.taskFields, 'task', '')}</div>${fieldForm('task')}</div>
+      <div class="card" data-setup-section="essential" style="margin-bottom:14px"><h3 style="margin-top:0">🧾 ${t('employeeCustomFields')}</h3><div>${fieldList(employeeFields, 'employee', '')}</div>${fieldForm('employee')}</div>
+      <div class="card" data-setup-section="essential" style="margin-bottom:14px"><h3 style="margin-top:0">📋 ${t('registersOwnFunctions')}</h3>
+        ${cfg.recordTypes.length ? cfg.recordTypes.map((rt) => `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="row"><b class="grow">${esc(rt.icon || '')} ${esc(rt.name)}</b>${canConfigure ? `<button class="btn sec sm" data-clone="${rt.id}">${t('clone')}</button>` : ''}<button class="btn sec sm" data-drt="${rt.id}">${t('archive')}</button></div><div>${fieldList(rt.fields, 'record', rt.id)}</div>${fieldForm('record', rt.id)}</div>`).join('') : `<div class="muted">${t('noRegisters')}</div><button class="btn sec sm" type="button" data-focus-register>${t('createFirstRegister')}</button>`}
+        <form class="row" id="rtf" style="border-top:1px solid var(--line);padding-top:10px"><input name="icon" aria-label="${t('newRegisterIcon')}" value="📋" class="inline" style="width:60px"><input name="name" aria-label="${t('newRegisterName')}" placeholder="${t('newRegisterPlaceholder')}" required class="inline" style="min-width:300px"><button class="btn sm">${t('createRegister')}</button></form>
+        <form class="row" id="presetForm" style="border-top:1px solid var(--line);padding-top:10px"><select name="preset" aria-label="${t('registerPreset')}" class="inline">${presets.map((p) => `<option value="${esc(p.id)}">${esc(p.category || '')} · ${esc(p.name)} (${p.fields} ${t('fields')})</option>`).join('')}</select><button class="btn sec sm">${t('applyPreset')}</button></form>
+        <div class="muted small">${t('registerHelp')}</div></div>
       ${canConfigure ? `<div class="card" data-setup-section="advanced" style="margin-bottom:14px"><h3 style="margin-top:0">⚙️ Register rules</h3>
         <form id="ruleBuilder" class="form-grid" style="margin-bottom:12px">
-          <label>Rule name<input name="name" maxlength="120" required></label>
-          <label>Register<select name="record_type_id" required>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select></label>
-          <label>Trigger<select name="trigger"><option value="status_for">Status stays unchanged</option><option value="date_within">Date is within a window</option></select></label>
-          <fieldset data-rule-group="status"><legend>Status trigger</legend>
-            <label>Status field<select name="status_field">${ruleFieldOptions(initialRuleType, (field) => ['select', 'text'].includes(field.type))}</select></label>
-            <label>Status value<input name="status_value" maxlength="120" required></label>
-            <label>Days unchanged<input name="days" type="number" min="1" max="3650" value="3" required></label>
+          <label>${t('ruleName')}<input name="name" maxlength="120" required></label>
+          <label>${t('register')}<select name="record_type_id" required>${cfg.recordTypes.map((rt) => `<option value="${rt.id}">${esc(rt.name)}</option>`).join('')}</select></label>
+          <label>${t('trigger')}<select name="trigger"><option value="status_for">${t('statusStaysUnchanged')}</option><option value="date_within">${t('dateWithinWindow')}</option></select></label>
+          <fieldset data-rule-group="status"><legend>${t('statusTrigger')}</legend>
+            <label>${t('statusField')}<select name="status_field">${ruleFieldOptions(initialRuleType, (field) => ['select', 'text'].includes(field.type))}</select></label>
+            <label>${t('statusValue')}<input name="status_value" maxlength="120" required></label>
+            <label>${t('daysUnchanged')}<input name="days" type="number" min="1" max="3650" value="3" required></label>
           </fieldset>
-          <fieldset data-rule-group="date" disabled hidden><legend>Date window</legend>
-            <label>Date field<select name="date_field">${ruleFieldOptions(initialRuleType, (field) => ['date', 'datetime'].includes(field.type))}</select></label>
-            <label>Days before<input name="days_before" type="number" min="0" max="3650" value="30" required></label>
+          <fieldset data-rule-group="date" disabled hidden><legend>${t('dateWindow')}</legend>
+            <label>${t('dateField')}<select name="date_field">${ruleFieldOptions(initialRuleType, (field) => ['date', 'datetime'].includes(field.type))}</select></label>
+            <label>${t('daysBefore')}<input name="days_before" type="number" min="0" max="3650" value="30" required></label>
           </fieldset>
-          <fieldset data-rule-group="condition"><legend>Additional condition (optional)</legend>
-            <label>Field<select name="condition_field"><option value="">None</option>${ruleFieldOptions(initialRuleType, (field) => !['section', 'calculated'].includes(field.type))}</select></label>
-            <label>Operator<select name="condition_op"><option value="eq">equals</option><option value="ne">does not equal</option><option value="contains">contains</option><option value="not_empty">is not empty</option><option value="empty">is empty</option></select></label>
-            <label>Value<input name="condition_value" maxlength="200"></label>
+          <fieldset data-rule-group="condition"><legend>${t('additionalCondition')}</legend>
+            <label>${t('field')}<select name="condition_field"><option value="">${t('none')}</option>${ruleFieldOptions(initialRuleType, (field) => !['section', 'calculated'].includes(field.type))}</select></label>
+            <label>${t('operator')}<select name="condition_op"><option value="eq">${t('equals')}</option><option value="ne">${t('doesNotEqual')}</option><option value="contains">${t('contains')}</option><option value="not_empty">${t('isNotEmpty')}</option><option value="empty">${t('isEmpty')}</option></select></label>
+            <label>${t('value')}<input name="condition_value" maxlength="200"></label>
           </fieldset>
-          <label>Action<select name="action"><option value="create_task">Create follow-up task</option><option value="alert">Send in-app alert</option></select></label>
-          <label>Task title / alert message<input name="action_text" maxlength="300" required placeholder="Use {{field_key}} to include a record value"></label>
-          <button class="btn" type="submit">Save rule</button>
+          <label>${t('action')}<select name="action"><option value="create_task">${t('createFollowUpTask')}</option><option value="alert">${t('sendInAppAlert')}</option></select></label>
+          <label>${t('taskTitleAlertMessage')}<input name="action_text" maxlength="300" required placeholder="${t('recordValuePlaceholder')}"></label>
+          <button class="btn" type="submit">${t('saveRule')}</button>
         </form>
-        ${rules.map((rule) => `<div class="row" style="padding:5px 0"><span class="grow">${esc(rule.name)} · ${esc(rule.trigger)}</span><button class="btn sec sm" data-rule-toggle="${rule.id}" data-active="${rule.active ? '1' : '0'}">${rule.active ? 'Disable' : 'Enable'}</button><button class="btn sec sm" data-rule-delete="${rule.id}">Archive</button></div>`).join('')}</div>` : ''}
-      <div class="card" data-setup-section="essential"><h3 style="margin-top:0">👥 Employees</h3>
-        ${state.users.length ? `<div class="tablewrap"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Trades</th>${employeeExpiryBadges.length ? '<th>Expiry</th>' : ''}${canConfigure ? '<th>Direct supervisor</th><th>Employee data</th>' : ''}${canResetUsers ? '<th>Account</th>' : ''}</tr>${state.users.map((u) => {
+        ${rules.map((rule) => `<div class="row" style="padding:5px 0"><span class="grow">${esc(rule.name)} · ${esc(rule.trigger)}</span><button class="btn sec sm" data-rule-toggle="${rule.id}" data-active="${rule.active ? '1' : '0'}">${rule.active ? t('disable') : t('enable')}</button><button class="btn sec sm" data-rule-delete="${rule.id}">${t('archive')}</button></div>`).join('')}</div>` : ''}
+      <div class="card" data-setup-section="essential"><h3 style="margin-top:0">👥 ${t('employee')}</h3>
+        ${state.users.length ? `<div class="tablewrap"><table><tr><th>${t('nameHeader')}</th><th>${t('usernameHeader')}</th><th>${t('roleHeader')}</th><th>${t('tradesHeader')}</th>${employeeExpiryBadges.length ? `<th>${t('expiry')}</th>` : ''}${canConfigure ? `<th>${t('directSupervisor')}</th><th>${t('employeeData')}</th>` : ''}${canResetUsers ? `<th>${t('account')}</th>` : ''}</tr>${state.users.map((u) => {
         const supervisors = state.users.filter((candidate) => candidate.role === 'supervisor'
           && Number(candidate.department_id) === Number(u.department_id) && candidate.id !== u.id);
         const currentIsAvailable = supervisors.some((candidate) => Number(candidate.id) === Number(u.supervisor_id));
         const unavailableAssignment = u.supervisor_id && !currentIsAvailable
-          ? `<option value="${u.supervisor_id}" selected disabled>Unavailable assignment</option>` : '';
+          ? `<option value="${u.supervisor_id}" selected disabled>${t('unavailableAssignment')}</option>` : '';
         const badges = expiryBadgesByEmployee.get(Number(u.id)) || [];
         const expiryBadgeCells = employeeExpiryBadges.length
-          ? `<td>${badges.map((badge) => `<span class="pill ${badge.status === 'expired' ? 'blocked' : 'high'}">${badge.status === 'expired' ? 'Expired' : 'Expiring soon'} · ${esc(state.lang === 'ur' && badge.field_label_ur ? badge.field_label_ur : badge.field_label)}</span>`).join(' ') || '<span class="muted">—</span>'}</td>`
+          ? `<td>${badges.map((badge) => `<span class="pill ${badge.status === 'expired' ? 'blocked' : 'high'}">${badge.status === 'expired' ? t('expired') : t('expiringSoon')} · ${esc(state.lang === 'ur' && badge.field_label_ur ? badge.field_label_ur : badge.field_label)}</span>`).join(' ') || '<span class="muted">—</span>'}</td>`
           : '';
-        return `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${esc(u.role)}</td><td>${esc((u.trades || []).map((trade) => trade.name).join(', ') || u.trade || '')}${canConfigure ? ` <button class="btn sec sm" data-trades="${u.id}">Edit trades</button>` : ''}</td>${expiryBadgeCells}${canConfigure ? `<td><select class="inline" data-supervisor="${u.id}" data-current-supervisor="${u.supervisor_id || ''}" aria-label="Direct supervisor for ${esc(u.full_name)}"><option value="">None</option>${unavailableAssignment}${supervisors.map((candidate) => `<option value="${candidate.id}" ${Number(candidate.id) === Number(u.supervisor_id) ? 'selected' : ''}>${esc(candidate.full_name)}</option>`).join('')}</select></td><td><button class="btn sec sm" data-ec="${u.id}">Edit fields</button></td>` : ''}${canResetUsers ? `<td>${u.id === state.user.id ? '<span class="muted">—</span>' : `<button class="btn sec sm" data-reset="${u.id}">Reset password</button>`}</td>` : ''}</tr>`;
+        return `<tr><td>${esc(u.full_name)}</td><td>${esc(u.username)}</td><td>${roleLabel(u.role)}</td><td>${esc((u.trades || []).map((trade) => trade.name).join(', ') || u.trade || '')}${canConfigure ? ` <button class="btn sec sm" data-trades="${u.id}">${t('editTrades')}</button>` : ''}</td>${expiryBadgeCells}${canConfigure ? `<td><select class="inline" data-supervisor="${u.id}" data-current-supervisor="${u.supervisor_id || ''}" aria-label="${t('directSupervisor')} ${esc(u.full_name)}"><option value="">${t('none')}</option>${unavailableAssignment}${supervisors.map((candidate) => `<option value="${candidate.id}" ${Number(candidate.id) === Number(u.supervisor_id) ? 'selected' : ''}>${esc(candidate.full_name)}</option>`).join('')}</select></td><td><button class="btn sec sm" data-ec="${u.id}">${t('editFields')}</button></td>` : ''}${canResetUsers ? `<td>${u.id === state.user.id ? '<span class="muted">—</span>' : `<button class="btn sec sm" data-reset="${u.id}">${t('resetPassword')}</button>`}</td>` : ''}</tr>`;
       }).join('')}</table></div>` : `<div class="muted">${t('noEmployees')}</div><button class="btn sec sm" type="button" data-focus-employee>${t('addFirstEmployee')}</button>`}
-        <form class="row" id="uf" style="margin-top:10px"><input name="full_name" aria-label="Employee full name" placeholder="e.g. Ahmed Khan" maxlength="120" required class="inline"><input name="username" aria-label="Employee username" placeholder="e.g. ahmed.staff" maxlength="80" required class="inline"><input name="password" aria-label="Employee password" type="password" minlength="12" maxlength="128" placeholder="At least 12 characters" required class="inline">
-          <select name="role" aria-label="Employee role" class="inline"><option value="field">Field worker</option><option value="staff">Staff</option><option value="supervisor">Supervisor</option>${state.user.role !== 'supervisor' ? '<option value="head">Head</option>' : ''}</select>
-          <select name="trade_id" aria-label="Employee trade" class="inline"><option value="">No trade</option>${cfg.trades.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn sm">Add employee</button></form></div>${expiryList}`;
+        <form class="row" id="uf" style="margin-top:10px"><input name="full_name" aria-label="${t('employeeFullName')}" placeholder="e.g. Ahmed Khan" maxlength="120" required class="inline"><input name="username" aria-label="${t('employeeUsername')}" placeholder="e.g. ahmed.staff" maxlength="80" required class="inline"><input name="password" aria-label="${t('employeePassword')}" type="password" minlength="12" maxlength="128" placeholder="${t('atLeast12Characters')}" required class="inline">
+          <select name="role" aria-label="${t('role')}" class="inline"><option value="field">${t('fieldWorker')}</option><option value="staff">${t('staff')}</option><option value="supervisor">${t('supervisor')}</option>${state.user.role !== 'supervisor' ? `<option value="head">${t('head')}</option>` : ''}</select>
+          <select name="trade_id" aria-label="${t('trades')}" class="inline"><option value="">${t('noTrade')}</option>${cfg.trades.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn sm">${t('addEmployee')}</button></form></div>${expiryList}`;
     $('#setup-camera-wall', root)?.addEventListener('click', guard(async () => { await setupCameraWall(); await load(); }));
     $('[data-focus-register]', root)?.addEventListener('click', () => $('#rtf input[name="name"]', root)?.focus());
     $('[data-focus-employee]', root)?.addEventListener('click', () => $('#uf input[name="full_name"]', root)?.focus());
@@ -4414,18 +5293,18 @@ views.admin = async (root, panel) => {
         siblings.sort((left, right) => Number(left.sort || 0) - Number(right.sort || 0));
         const index = siblings.findIndex((item) => item.id === field.id);
         ribbon.hidden = false;
-        ribbon.innerHTML = `<div class="field-ribbon-head"><div><b>${esc(fieldLabel(field))}</b><span class="muted small"> · key: <code>${esc(field.key)}</code></span></div><span class="muted small">${usage.count ? `${usage.count} saved value(s); type change locked` : 'No saved values; type change available'}</span></div>
+        ribbon.innerHTML = `        <div class="field-ribbon-head"><div><b>${esc(fieldLabel(field))}</b><span class="muted small"> · key: <code>${esc(field.key)}</code></span></div><span class="muted small">${usage.count ? `${usage.count} ${t('savedValuesTypeLocked')}` : t('noSavedValuesTypeAvailable')}</span></div>
           <div class="form-grid field-ribbon-form">
-            <div><label>Field label</label><input name="ribbon-label" value="${esc(field.label)}" placeholder="Enter a field label"></div>
+          <div><label>${t('fieldLabel')}</label><input name="ribbon-label" value="${esc(field.label)}" placeholder="${t('fieldLabelHelp')}"></div>
             <div><label>${t('urduLabel')}</label><input name="ribbon-label-ur" dir="rtl" value="${esc(field.label_ur || '')}" placeholder="${t('urduLabelPlaceholder')}"></div>
-            <div><label>Field type</label><select name="ribbon-type"${usage.count ? ' disabled' : ''}>${FT.map((type) => `<option value="${type}" ${type === field.type ? 'selected' : ''}>${type}</option>`).join('')}</select>${usage.count ? '<div class="small muted">Changing type could alter existing records.</div>' : ''}</div>
-            <label class="check"><input name="ribbon-required" type="checkbox" ${field.required ? 'checked' : ''}> Required</label>
-            <div><label>Hint / placeholder</label><input name="ribbon-placeholder" value="${esc(field.placeholder || '')}" placeholder="e.g. Main Gate"></div>
-            <div><label>Help line</label><input name="ribbon-help" value="${esc(field.help_text || '')}" placeholder="Explain how to fill this field"></div>
-            <div><label>Default value</label><input name="ribbon-default" value="${esc(field.default_value || '')}" placeholder="Optional default"></div>
-            <div data-field-advanced ${fieldMode === 'simple' ? 'hidden' : ''}><label>Options (comma-separated)</label><input name="ribbon-options" value="${esc(options)}" placeholder="Open,Closed" ${['select', 'multiselect'].includes(field.type) ? '' : 'disabled'}></div>
-            <div data-field-advanced ${fieldMode === 'simple' ? 'hidden' : ''}><label>Formula</label><input name="ribbon-formula" value="${esc(field.formula || '')}" placeholder="hours*rate" ${field.type === 'calculated' ? '' : 'disabled'}></div>
-            <div class="full"><label>${t('fieldPreview')}</label><div id="field-live-preview" class="card muted">${esc(field.placeholder || fieldLabel(field))} preview</div></div>
+          <div><label>${t('fieldType')}</label><select name="ribbon-type"${usage.count ? ' disabled' : ''}>${FT.map((type) => `<option value="${type}" ${type === field.type ? 'selected' : ''}>${fieldTypeLabel(type)}</option>`).join('')}</select>${usage.count ? `<div class="small muted">${t('changingTypeWarning')}</div>` : ''}</div>
+          <label class="check"><input name="ribbon-required" type="checkbox" ${field.required ? 'checked' : ''}> ${t('required')}</label>
+          <div><label>${t('hintPlaceholder')}</label><input name="ribbon-placeholder" value="${esc(field.placeholder || '')}" placeholder="e.g. Main Gate"></div>
+          <div><label>${t('helpLine')}</label><input name="ribbon-help" value="${esc(field.help_text || '')}" placeholder="${t('fieldLabelHelp')}"></div>
+          <div><label>${t('defaultValue')}</label><input name="ribbon-default" value="${esc(field.default_value || '')}" placeholder="${t('optional')}"></div>
+          <div data-field-advanced ${fieldMode === 'simple' ? 'hidden' : ''}><label>${t('optionsComma')}</label><input name="ribbon-options" value="${esc(options)}" placeholder="Open,Closed" ${['select', 'multiselect'].includes(field.type) ? '' : 'disabled'}></div>
+          <div data-field-advanced ${fieldMode === 'simple' ? 'hidden' : ''}><label>${t('formula')}</label><input name="ribbon-formula" value="${esc(field.formula || '')}" placeholder="hours*rate" ${field.type === 'calculated' ? '' : 'disabled'}></div>
+          <div class="full"><label>${t('fieldPreview')}</label><div id="field-live-preview" class="card muted">${esc(field.placeholder || fieldLabel(field))} ${t('preview')}</div></div>
           </div>
           <div class="field-ribbon-actions"><button class="btn" type="button" data-ribbon-save>${t('fieldSaved')}</button><span id="field-ribbon-status" class="small muted"></span><button class="btn sec sm" type="button" data-ribbon-up ${index <= 0 ? 'disabled' : ''}>${t('moveUp')}</button><button class="btn sec sm" type="button" data-ribbon-down ${index >= siblings.length - 1 ? 'disabled' : ''}>${t('moveDown')}</button><button class="btn sec sm" type="button" data-ribbon-duplicate>${t('duplicateField')}</button><button class="btn red sm" type="button" data-ribbon-archive>${t('hideField')}</button></div>`;
         const labelInput = $('[name="ribbon-label"]', ribbon);
@@ -4446,7 +5325,7 @@ views.admin = async (root, panel) => {
           preview.innerHTML = type === 'checkbox'
             ? `<label class="check"><input type="checkbox" disabled> ${esc(previewLabel)}</label><div class="small muted">${esc(helpInput.value)}</div>`
             : type === 'select'
-              ? `<label>${esc(previewLabel)}${requiredInput.checked ? ' *' : ''}</label><select disabled><option>${esc((optionsInput.value || 'Choose an option').split(',')[0].trim())}</option></select><div class="small muted">${esc(helpInput.value)}</div>`
+              ? `<label>${esc(previewLabel)}${requiredInput.checked ? ' *' : ''}</label><select disabled><option>${esc((optionsInput.value || t('chooseOption')).split(',')[0].trim())}</option></select><div class="small muted">${esc(helpInput.value)}</div>`
               : `<label>${esc(previewLabel)}${requiredInput.checked ? ' *' : ''}</label><input disabled value="${esc(defaultInput.value)}" placeholder="${esc(placeholderInput.value)}"><div class="small muted">${esc(helpInput.value)}</div>`;
           optionsInput.disabled = !['select', 'multiselect'].includes(type);
           formulaInput.disabled = type !== 'calculated';
@@ -4474,11 +5353,11 @@ views.admin = async (root, panel) => {
           };
           if (nextType !== field.type) {
             const previewResult = await api('POST', `/fields/${field.id}/type-change/preview`, { type: nextType });
-            if (previewResult.failures?.length || previewResult.convertible !== previewResult.total) throw new Error('Existing values cannot be converted safely');
+            if (previewResult.failures?.length || previewResult.convertible !== previewResult.total) throw new Error(t('typeChangeUnsafe'));
             await api('POST', `/fields/${field.id}/type-change/apply`, { type: nextType, confirm: true });
           }
           await api('PUT', `/fields/${field.id}`, payload);
-          toast('Saved ✓ · Undo available in configuration history');
+          toast(t('fieldSavedUndo'));
           await refreshAll();
         });
         const reorder = guard(async (nextIndex) => {
@@ -4499,13 +5378,13 @@ views.admin = async (root, panel) => {
             default_value: field.default_value, formula: field.formula,
           });
           await refreshAll();
-          toast('Field duplicated');
+          toast(t('fieldDuplicated'));
         });
         $('[data-ribbon-archive]', ribbon).onclick = guard(async () => {
-          if (!confirm(`Archive field "${fieldLabel(field)}"? Existing record values are kept but hidden.`)) return;
+          if (!confirm(t('fieldArchivedConfirm').replace('{field}', fieldLabel(field)))) return;
           await api('POST', `/fields/${field.id}/archive`);
           await refreshAll();
-          toast('Field hidden');
+          toast(t('fieldHidden'));
         });
       });
     });
@@ -4534,7 +5413,7 @@ views.admin = async (root, panel) => {
         ruleBuilder.querySelector('[data-rule-group="date"]').hidden = useStatus;
         ruleBuilder.querySelector('[data-rule-group="date"]').disabled = useStatus;
         ruleBuilder.elements.action_text.placeholder = ruleBuilder.elements.action.value === 'create_task'
-          ? 'Use {{field_key}} to include a record value' : 'A short in-app notification';
+          ? t('recordValuePlaceholder') : t('useInAppNotification');
       };
       ruleBuilder.addEventListener('change', syncRuleBuilder); syncRuleBuilder();
       ruleBuilder.onsubmit = guard(async (event) => {
@@ -4563,7 +5442,7 @@ views.admin = async (root, panel) => {
           department_id: state.deptId, record_type_id: Number(form.elements.record_type_id.value),
           name: form.elements.name.value, trigger: form.elements.trigger.value, conditions, actions: [action],
         });
-        await refreshAll(); toast('Rule saved');
+        await refreshAll(); toast(t('ruleSaved'));
       });
     }
     $$('.addfield', root).forEach((f) => {

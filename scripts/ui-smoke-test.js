@@ -220,6 +220,16 @@ async function main() {
     const unauthorizedResponses = [];
     let activeScreen = 'startup';
     let expectedVoiceUnavailablePath = null;
+    async function openMobileMenu(targetPage) {
+      await targetPage.locator('#menu').click();
+      await targetPage.locator('#side.open').waitFor({ state: 'visible' });
+      await targetPage.waitForFunction(() => {
+        const menu = document.querySelector('#side');
+        const bounds = menu?.getBoundingClientRect();
+        return Boolean(menu?.classList.contains('open') && bounds
+          && bounds.left >= 0 && bounds.right <= window.innerWidth);
+      });
+    }
     const issuesFor = (screen) => {
       if (!browserIssues.has(screen)) browserIssues.set(screen, []);
       return browserIssues.get(screen);
@@ -263,6 +273,28 @@ async function main() {
         return Boolean(first && first.classList.contains('card') && first.textContent.trim().startsWith('⚠️'));
       }).catch(() => false);
       if (routeError) throw new Error(`${label} rendered an application error card.`);
+    }
+
+    async function checkMobileLayout(label, expectedHeading) {
+      const layout = await page.evaluate(() => ({
+        viewport: window.innerWidth,
+        document: document.documentElement.scrollWidth,
+        direction: document.body.dir,
+        clipped: [...document.querySelectorAll('#view *')].filter((element) => {
+          if (element.children.length || !element.textContent.trim()) return false;
+          const style = getComputedStyle(element);
+          if (!['hidden', 'clip'].includes(style.overflowX) && !['hidden', 'clip'].includes(style.overflowY)
+            && style.textOverflow !== 'ellipsis') return false;
+          return element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1;
+        }).map((element) => element.textContent.trim().slice(0, 80)),
+      }));
+      assert.equal(layout.viewport, 380, `${label} was not measured at 380px.`);
+      assert.ok(layout.document <= layout.viewport, `${label} overflows horizontally at 380px.`);
+      assert.deepEqual(layout.clipped, [], `${label} has clipped text: ${layout.clipped.join(' | ')}`);
+      if (expectedHeading) {
+        assert.ok(await page.locator('#view').innerText().then((text) => text.includes(expectedHeading)),
+          `${label} did not render the expected Urdu label "${expectedHeading}".`);
+      }
     }
 
     async function waitForView(href) {
@@ -548,6 +580,61 @@ async function main() {
       }
       if (href === '#/supply') await switchDepartment('Administration & Support Workforce');
     }
+    const mobileAuditRoutes = [
+      ['Departments', '#/departments', 'شعبے'],
+      ...ownerRoutes.map(([label, href]) => [label, href, ({
+        '#/admin': 'شعبے کے ماڈیول',
+        '#/attendance': 'حاضری',
+        '#/notifications': 'اطلاعات',
+        '#/biometric': 'حاضری کے آلات',
+      })[href] || null]),
+    ];
+    const mobileAdminDepartmentId = await page.locator('#deptsel option').filter({ hasText: 'Administration & Support Workforce' }).getAttribute('value');
+    const mobileSupplyDepartmentId = await page.locator('#deptsel option').filter({ hasText: 'Supply, Store & Logistics' }).getAttribute('value');
+    const selectDepartmentId = async (id) => {
+      if (!id || await page.locator('#deptsel').inputValue() === id) return;
+      const response = page.waitForResponse((item) =>
+        new URL(item.url()).pathname === `/api/departments/${id}/config` && item.status() === 200);
+      await page.locator('#deptsel').selectOption(id);
+      await response;
+      await page.waitForFunction((value) => document.querySelector('#deptsel')?.value === value, id);
+    };
+    await page.setViewportSize({ width: 380, height: 800 });
+    for (const language of ['en', 'ur']) {
+      if (language === 'ur') {
+        await openMobileMenu(page);
+        await page.locator('#side').evaluate((menu) => { menu.scrollTop = menu.scrollHeight; });
+        await page.locator('#langbtn').click();
+        await page.waitForFunction(() => localStorage.getItem('ecmsLang') === 'ur' && document.body.dir === 'rtl');
+        await openMobileMenu(page);
+        const rtlDrawerBounds = await page.locator('#side').evaluate((menu) => {
+          const bounds = menu.getBoundingClientRect();
+          return { left: bounds.left, right: bounds.right };
+        });
+        assert.ok(rtlDrawerBounds.left >= 0 && rtlDrawerBounds.right <= 380,
+          `Urdu drawer is outside the viewport: ${JSON.stringify(rtlDrawerBounds)}`);
+        await page.locator('#side a[href="#/tasks"]').click();
+        await waitForView('#/tasks');
+        await page.waitForFunction(() => {
+          const menu = document.querySelector('#side');
+          const bounds = menu?.getBoundingClientRect();
+          return Boolean(menu && !menu.classList.contains('open') && bounds && bounds.left >= window.innerWidth);
+        });
+      }
+      for (const [label, href, expectedHeading] of mobileAuditRoutes) {
+        await selectDepartmentId(href === '#/supply' ? mobileSupplyDepartmentId : mobileAdminDepartmentId);
+        await page.evaluate((nextHash) => { window.location.hash = nextHash; }, href);
+        await waitForView(href);
+        await checkMobileLayout(`${language} owner ${label}`, language === 'ur' ? expectedHeading : null);
+      }
+    }
+    await openMobileMenu(page);
+    await page.locator('#side').evaluate((menu) => { menu.scrollTop = menu.scrollHeight; });
+    await page.locator('#langbtn').click();
+    await page.waitForFunction(() => localStorage.getItem('ecmsLang') === 'en' && document.body.dir === 'ltr');
+    assert.equal(await page.locator('#side.open').count(), 0, 'Changing back to English should close the mobile drawer.');
+    await page.setViewportSize({ width: 1360, height: 900 });
+    await selectDepartmentId(mobileAdminDepartmentId);
     activeScreen = 'owner custom field files';
     const fieldFileIssueStart = issuesFor(activeScreen).length;
     const fileRegister = await page.evaluate(async () => {
@@ -884,6 +971,19 @@ async function main() {
     await adminPage.setViewportSize({ width: 380, height: 844 });
     assert.equal(await adminPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
       'Department module Setup overflows horizontally at 380px.');
+    await openMobileMenu(adminPage);
+    await adminPage.locator('#side').evaluate((menu) => { menu.scrollTop = menu.scrollHeight; });
+    await adminPage.locator('#langbtn').click();
+    await adminPage.waitForFunction(() => localStorage.getItem('ecmsLang') === 'ur' && document.body.dir === 'rtl');
+    await adminPage.locator('#department-module-settings').getByText('شعبے کے ماڈیول').waitFor({ state: 'visible' });
+    assert.equal(await adminPage.locator(`#department-module-settings [data-module-toggle="fleet_gps"][data-dept-id="${qualityDepartmentId}"]`).isVisible(),
+      true, 'Custom module toggles are not visible in Urdu Setup.');
+    assert.equal(await adminPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
+      'Urdu department module Setup overflows horizontally at 380px.');
+    await openMobileMenu(adminPage);
+    await adminPage.locator('#side').evaluate((menu) => { menu.scrollTop = menu.scrollHeight; });
+    await adminPage.locator('#langbtn').click();
+    await adminPage.waitForFunction(() => localStorage.getItem('ecmsLang') === 'en' && document.body.dir === 'ltr');
     await adminPage.setViewportSize({ width: 1360, height: 900 });
     const enableCustomFleet = adminPage.waitForResponse((response) =>
       new URL(response.url()).pathname === `/api/departments/${qualityDepartmentId}/modules`
