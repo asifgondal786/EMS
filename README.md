@@ -217,18 +217,30 @@ The root `index.js` exports the Express app for Vercel. Use a separate staging S
 
 The current roadmap and deployment status are summarized in [docs/PROMPT.md](./docs/PROMPT.md); configuration names are listed in [docs/environment-variables.md](./docs/environment-variables.md).
 
-**VPS-dependent / blocked:**
-- Chat image/PDF attachments: the application code is fail-closed; durable storage and a reachable internal malware scanner are required before enabling publication.
-- ClamAV-compatible asynchronous scan worker and quarantine lifecycle.
-- Persistent SSR camera-health and Traccar workers. Their code and local fake-backed tests are complete; the processes must run on a persistent host, not Vercel.
+**ROADMAP-1 delivered (PR #43–#50):**
+- #43 adds the default-off offline PIN policy and server-side device/session metadata foundation; it does not provide offline unlock or enrollment.
+- #44 completes the offline PIN threat-model/design document; design completion is not implementation approval.
+- #45 completes the OnlyOffice/editor integration design; no editor service is hosted or integrated.
+- #46 adds a default-off, mock-only biometric attendance adapter; real hardware and provider decisions remain open.
+- #47 adds a default-off, mock-only notification adapter; real delivery and production consent decisions remain open.
+- #48 and #49 complete scoring/AI and multi-tenant design proposals only; neither feature is implemented.
+- #50 adds owner-managed module assignment for custom departments with server-side enforcement.
 
-**Implemented without a VPS:** custom-field file/photo storage and download use the private `ecms-field-files` Supabase Storage bucket when configured. The PostgreSQL migration must be applied through the approved deployment process first; this work has not changed production. Files are not malware-scanned and must be treated as internal-use-only until a scanner and quarantine workflow are approved. See [Custom Fields](./docs/CUSTOM-FIELDS.md).
+**Pending / Blocked (VPS ka intezar; VPS milne par kaam shuru hoga):**
+- Chat image/PDF attachments: publication stays fail-closed until durable private storage and the scanner workflow are ready.
+- ClamAV-compatible asynchronous scan worker, quarantine, and clean-file release lifecycle.
+- Persistent SSR camera-health and Traccar sync workers. Their code and local fake-backed tests are complete; the processes need a persistent host, not Vercel.
+- OnlyOffice Document Server hosting. Editor/protocol and license decisions must be settled separately before integration.
 
-**Offline PIN vault (in progress):** the first policy/schema phase adds a default-off owner setting and server-only device/session metadata. It does not enable offline unlock or enrollment; encryption, enrollment, and unlock remain planned. See the [offline login PIN design](./docs/design/offline-login-pin.md).
+**Implemented without VPS:** private custom-field file/photo storage and downloads use the `ecms-field-files` Supabase Storage bucket when configured. Its PostgreSQL migration still requires the approved deployment process; production has not been changed. Files are not malware-scanned and remain internal-use-only until scanning and quarantine are approved. See [Custom Fields](./docs/CUSTOM-FIELDS.md).
 
-**Awaiting design/product decisions (ROADMAP-1):** OnlyOffice/Collabora and spreadsheet editor choice; real biometric device/vendor protocol; SMS/WhatsApp provider, production consent capture, notification event triggers and worker host; employee scoring policy and AI provider/data policy ([design proposal](./docs/scoring-ai-design.md)); and multi-tenant isolation, organization roles and white-label approach ([design proposal](./docs/multitenant-design.md)).
+**NEEDS DECISION (implementation remains gated):**
+- Offline PIN: eligible roles, replacement-device policy, and clock rollback/retention behavior ([design](./docs/design/offline-login-pin.md), section 13). The policy foundation is not an offline vault.
+- OnlyOffice/Collabora editor protocol and license, canonical editable format, and spreadsheet integration ([design](./docs/onlyoffice-design.md)).
+- Real biometric hardware/provider protocol; SMS/WhatsApp provider, production consent capture, notification triggers and worker model ([mock adapter guides](./docs/biometric-adapter.md), [notifications](./docs/notification-adapter.md)).
+- Employee scoring rules and AI provider/data policy ([design](./docs/scoring-ai-design.md)); multi-tenant isolation, roles and white-label approach ([design](./docs/multitenant-design.md)).
 
-**Other known future work:** actual biometric hardware integration, richer document editing, WhatsApp/SMS delivery, performance scoring and AI summaries, and multi-tenant SaaS. PostgreSQL support is already implemented; the old SQLite-to-PostgreSQL roadmap wording is historical.
+**ROADMAP-2 scope:** offline PIN device/session management remains decision-gated; the planned field-file orphan report is dry-run only and must never delete files. No decision-pending provider or tenant feature is implicitly approved.
 
 ## Structure
 
