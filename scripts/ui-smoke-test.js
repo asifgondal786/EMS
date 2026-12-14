@@ -1056,6 +1056,11 @@ async function main() {
     assert.equal((await disableCustomFleet).status(), 200, 'Owner could not disable Fleet from Setup for a custom department.');
     await adminPage.locator('#side a[href="#/fleet"]').waitFor({ state: 'detached' });
     await adminPage.locator('#side a[href="#/departments"]').click();
+    await adminPage.waitForFunction(() => window.location.hash === '#/departments');
+    await adminPage.locator('#department-page-form').waitFor({ state: 'visible' });
+    await adminPage.locator('#side a[href="#/admin"]').click();
+    await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+    await adminPage.locator('#department-module-settings').waitFor({ state: 'visible' });
     const cameraModuleToggle = adminPage.locator(`[data-module-toggle="camera_wall"][data-dept-id="${qualityDepartmentId}"]`);
     await cameraModuleToggle.waitFor({ state: 'visible' });
     assert.equal(await cameraModuleToggle.isVisible(), true, 'Owner cannot see the custom department Camera Wall toggle.');
