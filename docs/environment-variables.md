@@ -17,6 +17,7 @@ This file documents configuration **names only**. Never put secret values in doc
 | `BACKUP_DIR`, `BACKUP_KEEP_DAYS` | SQLite backup destination and age-based retention period. |
 | `BACKUP_KEEP_COUNT` | Number of retained PostgreSQL custom-format dumps created by the `pg_dump` backup scripts. |
 | `ECMS_BIOMETRIC_ADAPTER` | Optional local/test-only mock attendance adapter (`mock`); unset/other values disable ingestion, and production/Vercel always disable it. |
+| `ECMS_NOTIFICATION_ADAPTER` | Optional local/test-only notification adapter (`mock`); unset/other values disable it, and production/Vercel always disable it. It never sends real messages. |
 | `RESTORE_ADMIN_URL`, `RESTORE_DATABASE_URL`, `RESTORE_DB_NAME`, `DUMP_FILE` | Local PostgreSQL restore-drill inputs documented in the README. |
 | `ASTERISK_AMI_HOST`, `ASTERISK_AMI_PORT`, `ASTERISK_AMI_USERNAME`, `ASTERISK_AMI_SECRET`, `ASTERISK_AMI_TIMEOUT_MS` | Optional read-only Asterisk/FreePBX AMI connection. Keep the secret protected. |
 | `ALLOW_LOCAL_CAMERA_PROBE`, `SSR_CAMERA_HEALTH_WORKER_ENABLED`, `SSR_CAMERA_HEALTH_WORKER_INTERVAL_MS` | Private-network camera-probe opt-in and separate persistent SSR worker controls. Do not enable private-network probing without an approved target network. |

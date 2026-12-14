@@ -399,6 +399,83 @@ const migrations = [
       `);
     },
   },
+  {
+    name: '017-notification-adapter',
+    up(db) {
+      const seededAt = new Date().toISOString();
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS notification_settings (
+          id INTEGER PRIMARY KEY CHECK (id=1),
+          enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
+          updated_by INTEGER REFERENCES users(id),
+          updated_at TEXT
+        );
+        INSERT OR IGNORE INTO notification_settings (id,enabled) VALUES (1,0);
+
+        CREATE TABLE IF NOT EXISTS notification_templates (
+          template_key TEXT NOT NULL,
+          language TEXT NOT NULL CHECK (language IN ('en','ur')),
+          version INTEGER NOT NULL CHECK (version > 0),
+          title TEXT NOT NULL,
+          body TEXT NOT NULL,
+          is_current INTEGER NOT NULL DEFAULT 1 CHECK (is_current IN (0,1)),
+          updated_by INTEGER REFERENCES users(id),
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY(template_key,language,version)
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_notification_templates_current
+          ON notification_templates(template_key,language) WHERE is_current=1;
+        INSERT OR IGNORE INTO notification_templates
+          (template_key,language,version,title,body,is_current,updated_at)
+          VALUES
+          ('test_notice','en',1,'Test notice','This is a synthetic test notice for {{first_name}}.',1,'${seededAt}'),
+          ('test_notice','ur',1,'آزمائشی اطلاع','یہ {{first_name}} کے لیے ایک مصنوعی آزمائشی اطلاع ہے۔',1,'${seededAt}');
+
+        CREATE TABLE IF NOT EXISTS notification_consents (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          channel TEXT NOT NULL CHECK (channel IN ('sms','whatsapp')),
+          contact TEXT NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('opted_in','opted_out')),
+          recorded_by INTEGER NOT NULL REFERENCES users(id),
+          consent_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          UNIQUE(user_id,channel,contact)
+        );
+        CREATE INDEX IF NOT EXISTS idx_notification_consents_user
+          ON notification_consents(user_id,channel,status,updated_at);
+
+        CREATE TABLE IF NOT EXISTS notification_outbox (
+          id TEXT PRIMARY KEY,
+          idempotency_key TEXT NOT NULL UNIQUE,
+          recipient_id INTEGER NOT NULL REFERENCES users(id),
+          channel TEXT NOT NULL CHECK (channel IN ('sms','whatsapp')),
+          consent_id INTEGER NOT NULL REFERENCES notification_consents(id),
+          template_key TEXT NOT NULL,
+          language TEXT NOT NULL CHECK (language IN ('en','ur')),
+          template_version INTEGER NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('queued','processing','retry','delivered','dead')),
+          attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+          next_attempt_at TEXT,
+          last_error_code TEXT,
+          created_by INTEGER NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          delivered_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_notification_outbox_due
+          ON notification_outbox(status,next_attempt_at,created_at);
+        CREATE INDEX IF NOT EXISTS idx_notification_outbox_recipient
+          ON notification_outbox(recipient_id,created_at);
+
+        CREATE TABLE IF NOT EXISTS notification_rate_limits (
+          window_key TEXT PRIMARY KEY,
+          count INTEGER NOT NULL CHECK (count >= 0),
+          updated_at TEXT NOT NULL
+        );
+      `);
+    },
+  },
 ];
 
 function run(db, file) {

@@ -81,6 +81,7 @@ function serverEnvironment(databasePath = dbFile, serverPort = port) {
     PRIVATE_MEDIA_DIR: privateMediaDir,
     PRIVATE_DOCUMENT_DIR: privateDocumentDir,
     PRIVATE_FIELD_FILE_DIR: privateFieldFileDir,
+    ECMS_NOTIFICATION_ADAPTER: 'mock',
     ECMS_TEST_VOICE_STORAGE: process.env.ECMS_TEST_VOICE_STORAGE === 'memory' ? 'memory' : '',
     ECMS_TEST_FIELD_FILE_STORAGE: process.env.ECMS_TEST_FIELD_FILE_STORAGE === 'memory' ? 'memory' : '',
   };
@@ -338,6 +339,7 @@ async function main() {
       ['Supply & Indents', '#/supply'],
       ['Chat Boards', '#/chat'],
       ['Attendance', '#/attendance'],
+      ['Notifications', '#/notifications'],
       ['Biometric devices', '#/biometric'],
       ['Shift roster', '#/roster'],
       ['Leave requests', '#/leave'],
@@ -353,6 +355,17 @@ async function main() {
       await link.click();
       await waitForView(href);
       await checkScreen(`owner ${label}`, before);
+      if (href === '#/notifications') {
+        await page.getByText('Local/test-only mock. No SMS or WhatsApp messages are sent.').waitFor({ state: 'visible' });
+        assert.equal(await page.locator('#notification-enabled').isChecked(), false,
+          'Notifications should remain off by default.');
+        assert.equal(await page.locator('.notification-template').count(), 2,
+          'Owner cannot manage both localized test templates.');
+        await page.setViewportSize({ width: 380, height: 800 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
+          'Notification management overflows at 380px.');
+        await page.setViewportSize({ width: 1360, height: 900 });
+      }
       if (href === '#/biometric') {
         await page.getByText('Mock adapter only. It accepts synthetic attendance events; no fingerprint or face data is collected or stored.').waitFor({ state: 'visible' });
         assert.equal(await page.getByRole('button', { name: 'Add mock device' }).count(), 1,
@@ -681,6 +694,8 @@ async function main() {
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
     await page.locator('#side').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#side a[href="#/admin"]').count(), 0, 'Auditor unexpectedly sees Setup.');
+    assert.equal(await page.locator('#side a[href="#/notifications"]').count(), 1,
+      'Auditor cannot access the notification metadata view.');
     await checkScreen('auditor login', issueStart);
 
     await openRoute('auditor Attendance', '#/attendance');
@@ -694,13 +709,18 @@ async function main() {
     await composer.waitFor({ state: 'visible' });
     assert.match(await composer.innerText(), /Read-only \(auditor\)/, 'Auditor chat is not marked read-only.');
     assert.equal(await page.locator('#cf, [data-ack]').count(), 0, 'Auditor sees chat mutation controls.');
+    await openRoute('auditor Notifications', '#/notifications');
+    assert.equal(await page.locator('#notification-enabled, .notification-template, #notification-consent-form, #notification-test-form').count(), 0,
+      'Auditor sees notification management controls.');
+    assert.equal(await page.locator('table tr th').allTextContents().then((headers) => headers.join(' ')).then((text) => /Employee|contact/i.test(text)), false,
+      'Auditor sees recipient names or contact data in notification metadata.');
 
     for (const href of ['#/tasks', '#/my']) {
       await openRoute(`auditor ${href}`, href);
       const createTask = page.getByRole('button', { name: /New task/ });
       assert.equal(await createTask.count(), 0, `Auditor sees a task creation control on ${href}.`);
     }
-    console.log('PASS auditor sees no task creation controls; Attendance, Leave, Chat, and Setup remain read-only');
+    console.log('PASS auditor sees no task creation controls; Attendance, Leave, Chat, and Notifications remain read-only');
 
     activeScreen = 'pending logout retry';
     await context.setOffline(true);
