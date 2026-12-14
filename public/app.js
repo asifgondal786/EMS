@@ -77,6 +77,20 @@ Object.assign(I18N.en, {
   offlinePinSaved: 'Offline PIN policy saved',
   offlinePinConfirmEnable: 'Enable the offline PIN policy for future device enrollment?',
   offlinePinConfirmDisable: 'Disable the offline PIN policy?',
+  offlinePinDevices: 'Offline PIN devices',
+  offlinePinDevicesDescription: 'Manage registered device records. Revoking a device immediately ends its bound server sessions; an offline device cannot be remotely wiped.',
+  offlinePinDevicesRedacted: 'Auditor view is redacted and read-only.',
+  offlinePinDeviceUser: 'User',
+  offlinePinDeviceName: 'Device name',
+  offlinePinDeviceCreated: 'Enrolled',
+  offlinePinDeviceLastSeen: 'Last seen',
+  offlinePinDeviceStatus: 'Status',
+  offlinePinDeviceActive: 'Active',
+  offlinePinDeviceRevoked: 'Revoked',
+  offlinePinDeviceRevoke: 'Revoke',
+  offlinePinDeviceNoRecords: 'No device records.',
+  offlinePinDeviceConfirmRevoke: 'Revoke {name} and immediately end its bound sessions?',
+  offlinePinDevicePasswordPrompt: 'Enter your current password to confirm device revocation:',
   addFirstCamera: 'Add your first camera', noRegisters: 'No registers yet.', createFirstRegister: 'Create your first register',
   noEmployees: 'No employees in this department yet.', addFirstEmployee: 'Add your first employee',
   clerical: 'Documents & Dispatch', documents: 'Documents', templates: 'Templates', dispatch: 'Diary / Dispatch',
@@ -628,6 +642,20 @@ Object.assign(I18N.ur, {
   offlinePinSaved: 'آف لائن پن پالیسی محفوظ ہو گئی',
   offlinePinConfirmEnable: 'آئندہ ڈیوائس اندراج کے لیے آف لائن پن پالیسی فعال کریں؟',
   offlinePinConfirmDisable: 'آف لائن پن پالیسی بند کریں؟',
+  offlinePinDevices: 'آف لائن پن ڈیوائسز',
+  offlinePinDevicesDescription: 'درج شدہ ڈیوائسز کا انتظام کریں۔ ڈیوائس منسوخ کرنے سے اس کے منسلک سرور سیشن فوراً ختم ہوں گے؛ آف لائن ڈیوائس کو دور سے مٹایا نہیں جا سکتا۔',
+  offlinePinDevicesRedacted: 'آڈیٹر کا منظر محدود اور صرف مطالعے کے لیے ہے۔',
+  offlinePinDeviceUser: 'صارف',
+  offlinePinDeviceName: 'ڈیوائس کا نام',
+  offlinePinDeviceCreated: 'اندراج',
+  offlinePinDeviceLastSeen: 'آخری بار دیکھی گئی',
+  offlinePinDeviceStatus: 'حالت',
+  offlinePinDeviceActive: 'فعال',
+  offlinePinDeviceRevoked: 'منسوخ',
+  offlinePinDeviceRevoke: 'منسوخ کریں',
+  offlinePinDeviceNoRecords: 'کوئی ڈیوائس درج نہیں۔',
+  offlinePinDeviceConfirmRevoke: '{name} کو منسوخ کر کے اس کے منسلک سیشن فوراً ختم کریں؟',
+  offlinePinDevicePasswordPrompt: 'ڈیوائس منسوخ کرنے کی تصدیق کے لیے اپنا موجودہ پاس ورڈ درج کریں:',
   addFirstCamera: 'پہلا کیمرہ شامل کریں', noRegisters: 'ابھی کوئی رجسٹر نہیں۔', createFirstRegister: 'پہلا رجسٹر بنائیں',
   noEmployees: 'اس شعبے میں ابھی کوئی ملازم نہیں۔', addFirstEmployee: 'پہلا ملازم شامل کریں',
   clerical: 'دستاویزات و ڈاک', documents: 'دستاویزات', templates: 'نمونے', dispatch: 'ڈائری / ڈاک',
@@ -4931,9 +4959,35 @@ views.accounts = async (root) => {
 };
 
 // ===== Setup: custom fields, record types, trades, employees =====
+function offlineDevicePanelMarkup(devices, role) {
+  if (!['owner', 'auditor'].includes(role)) return '';
+  return `<section class="card" id="offline-pin-devices-panel" style="margin-bottom:14px">
+    <h3 style="margin-top:0">${t('offlinePinDevices')}</h3>
+    <p class="muted small">${role === 'auditor' ? t('offlinePinDevicesRedacted') : t('offlinePinDevicesDescription')}</p>
+    ${devices.length ? `<div class="tablewrap"><table><tr>
+      <th>${t(role === 'auditor' ? 'offlinePinDeviceCreated' : 'offlinePinDeviceUser')}</th>
+      ${role === 'owner' ? `<th>${t('offlinePinDeviceName')}</th>` : ''}
+      <th>${t('offlinePinDeviceCreated')}</th><th>${t('offlinePinDeviceLastSeen')}</th><th>${t('offlinePinDeviceStatus')}</th>
+      ${role === 'owner' ? '<th></th>' : ''}
+    </tr>${devices.map((device, index) => {
+      const revoked = Boolean(device.revoked_at);
+      const label = role === 'auditor'
+        ? `${t('offlinePinDeviceCreated')} ${index + 1}`
+        : `${device.full_name} (${device.username})`;
+      return `<tr><td>${esc(label)}</td>
+        ${role === 'owner' ? `<td>${esc(device.name)}</td>` : ''}
+        <td>${esc(device.created_at || '—')}</td><td>${esc(device.last_seen_at || '—')}</td>
+        <td>${t(revoked ? 'offlinePinDeviceRevoked' : 'offlinePinDeviceActive')}</td>
+        ${role === 'owner' ? `<td>${revoked ? '' : `<button class="btn sec sm" type="button" data-offline-device-revoke="${esc(device.id)}" data-device-name="${esc(device.name)}">${t('offlinePinDeviceRevoke')}</button>`}</td>` : ''}
+      </tr>`;
+    }).join('')}</table></div>` : `<p class="muted small">${t('offlinePinDeviceNoRecords')}</p>`}
+  </section>`;
+}
+
 views.admin = async (root, panel) => {
   if (state.user.role === 'auditor') {
     await loadConfig();
+    const deviceData = await api('GET', '/auth/offline-devices');
     const d = dept();
     const availableModules = DEPARTMENT_MODULES.filter((module) => moduleAvailableForDepartment(module, d));
     root.innerHTML = `<h2>${t('setupTitle')}: ${esc(displayDepartmentName(d))}</h2><section class="card" id="department-module-settings">
@@ -4942,7 +4996,8 @@ views.admin = async (root, panel) => {
         <span class="pill ${d.modules?.[module.key] ? 'done' : 'idle'}">${t(d.modules?.[module.key] ? 'moduleEnabled' : 'moduleDisabled')}</span>
         ${module.key === 'fleet_gps' && d.modules?.fleet_gps ? `<p class="muted small">${t('moduleFleetWorkerHint')}</p>` : ''}
         ${module.key === 'camera_wall' && d.modules?.camera_wall ? `<p class="muted small">${t('moduleCameraWorkerHint')}</p>` : ''}</div>`).join('')}</div>
-      ${!DEPARTMENT_CHOICES.some((choice) => choice.code === d.code) ? `<p class="muted small">${t('moduleTelephoneCustomHint')}</p>` : ''}</section>`;
+      ${!DEPARTMENT_CHOICES.some((choice) => choice.code === d.code) ? `<p class="muted small">${t('moduleTelephoneCustomHint')}</p>` : ''}</section>
+      ${offlineDevicePanelMarkup(deviceData.devices || [], 'auditor')}`;
     return;
   }
   const FT = ['text', 'textarea', 'number', 'date', 'datetime', 'time', 'select', 'multiselect', 'checkbox', 'phone', 'url', 'email', 'currency', 'percent', 'rating', 'lookup_user', 'lookup_trade', 'lookup_record', 'calculated', 'section', 'signature_text', 'geo', 'qr_code'];
@@ -4957,7 +5012,7 @@ views.admin = async (root, panel) => {
     let industryTemplates = [];
     try { industryTemplates = await fetch('/templates/industry.json', { credentials: 'same-origin' }).then((response) => response.ok ? response.json() : []); }
     catch { industryTemplates = []; }
-    const [employeeFields, presets, rules, expiryData, employeeExpiryData, fleetStatus, offlinePolicy] = await Promise.all([
+    const [employeeFields, presets, rules, expiryData, employeeExpiryData, fleetStatus, offlinePolicy, offlineDeviceData] = await Promise.all([
       api('GET', `/fields?dept=${state.deptId}&scope=employee`),
       api('GET', '/register-presets'),
       ['owner', 'head'].includes(state.user.role) ? api('GET', `/rules?dept=${state.deptId}`) : Promise.resolve([]),
@@ -4965,6 +5020,7 @@ views.admin = async (root, panel) => {
       api('GET', `/employee-expiry/badges?dept=${state.deptId}`),
       d?.modules?.fleet_gps ? api('GET', '/vehicles') : Promise.resolve(null),
       state.user.role === 'owner' ? api('GET', '/auth/offline-policy') : Promise.resolve(null),
+      ['owner', 'auditor'].includes(state.user.role) ? api('GET', '/auth/offline-devices') : Promise.resolve(null),
     ]);
     const expiryRows = expiryData.rows || [];
     const employeeExpiryBadges = employeeExpiryData.badges || [];
@@ -5020,6 +5076,7 @@ views.admin = async (root, panel) => {
       { done: otherEmployees > 0, label: t('firstEmployeeReady'), hash: '#/admin' },
     ];
     const availableDepartmentModules = DEPARTMENT_MODULES.filter((module) => moduleAvailableForDepartment(module, d));
+    const offlineDevicePanel = offlineDevicePanelMarkup(offlineDeviceData?.devices || [], state.user.role);
     const cameraWallEnabled = Boolean(d?.modules?.camera_wall);
     const cameraSetupReady = cameraWallSetupComplete(cfg.recordTypes);
     const cameraFields = new Set((cameraRegister?.fields || []).map((field) => field.key));
@@ -5049,6 +5106,7 @@ views.admin = async (root, panel) => {
           <div class="muted small full">${t('offlinePinAllowedRoles')}</div>
           <button class="btn" type="submit">${t('offlinePinSave')}</button>
         </form></section>` : ''}
+      ${offlineDevicePanel}
       ${cameraWallEnabled ? `<section class="card" id="camera-setup-panel" style="margin-bottom:14px"><div class="row"><h3 class="grow" style="margin:0">${t('cameraSetup')}</h3><span class="pill ${cameraSetupReady ? 'done' : 'idle'}">${t(cameraSetupReady ? 'setupComplete' : 'setupIncomplete')}</span></div>
         <p class="small">${t('cameraRegisterStatus')}: ${cameraRegister ? esc(cameraRegister.name) : t('setupIncomplete')}</p>
         <div class="small muted">${t('requiredCameraFields')}</div><ul>${CAMERA_WALL_REQUIRED_FIELDS.map((key) => `<li>${cameraFields.has(key) ? '✓' : '○'} ${t(cameraFieldLabels[key])}</li>`).join('')}</ul>
@@ -5266,6 +5324,19 @@ views.admin = async (root, panel) => {
       toast(t('offlinePinSaved'));
       await load();
     }));
+    $$('[data-offline-device-revoke]', root).forEach((button) => {
+      button.onclick = guard(async () => {
+        const deviceName = button.dataset.deviceName || '';
+        if (!confirm(t('offlinePinDeviceConfirmRevoke').replace('{name}', deviceName))) return;
+        const currentPassword = window.prompt(t('offlinePinDevicePasswordPrompt'));
+        if (currentPassword === null || !currentPassword) return;
+        await api('POST', `/auth/offline-devices/${encodeURIComponent(button.dataset.offlineDeviceRevoke)}/revoke`, {
+          current_password: currentPassword,
+        });
+        toast(t('offlinePinDeviceRevoked'));
+        await load();
+      });
+    });
     const setFieldMode = (mode) => {
       fieldMode = mode;
       $$('[data-field-mode]', root).forEach((button) => button.classList.toggle('active', button.dataset.fieldMode === mode));

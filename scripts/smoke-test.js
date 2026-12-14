@@ -193,6 +193,19 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('PUT', '/api/auth/offline-policy', {
       enabled: true, max_age_days: 0,
     }, 'owner')).status, 400);
+    const techHeadId = Number((await db.prepare("SELECT id FROM users WHERE username='tech.head'").get()).id);
+    const disabledDeviceEnrollment = await api('POST', '/api/auth/offline-devices', {
+      user_id: techHeadId, name: 'Test device', current_password: 'owner123',
+    }, 'owner');
+    assert.equal(disabledDeviceEnrollment.status, 409, JSON.stringify(disabledDeviceEnrollment.data));
+    assert.equal((await api('POST', '/api/auth/offline-devices', {
+      user_id: techHeadId, name: 'Test device', current_password: 'wrong',
+    }, 'owner')).status, 400);
+    assert.equal((await api('GET', '/api/auth/offline-devices', null, 'tech.head')).status, 403);
+    assert.equal((await api('GET', '/api/auth/offline-devices', null, 'auditor')).status, 200);
+    assert.equal((await api('POST', '/api/auth/offline-devices', {
+      user_id: techHeadId, name: 'Test device', current_password: 'owner123',
+    }, 'tech.head')).status, 403);
     const enabledOfflinePolicy = await api('PUT', '/api/auth/offline-policy', {
       enabled: true, max_age_days: 3,
     }, 'owner');
@@ -206,10 +219,70 @@ const ok = (name) => console.log('  PASS', name);
       max_age_days: 3,
       allowed_roles: ['head', 'supervisor', 'staff', 'field'],
     });
+    const enrollment = await api('POST', '/api/auth/offline-devices', {
+      user_id: techHeadId, name: 'Shared office phone', current_password: 'owner123',
+    }, 'owner');
+    assert.equal(enrollment.status, 201);
+    const firstDevice = enrollment.data.device;
+    assert.equal(firstDevice.user_id, techHeadId);
+    assert.deepEqual(Object.keys(firstDevice).sort(),
+      ['created_at', 'full_name', 'id', 'last_seen_at', 'name', 'revoked_at', 'user_id', 'username'].sort());
+    assert.equal((await api('POST', '/api/auth/offline-devices', {
+      user_id: techHeadId, name: 'Duplicate phone', current_password: 'owner123',
+    }, 'owner')).status, 409);
+    assert.equal((await db.prepare('SELECT device_id FROM auth_sessions WHERE user_id=? AND revoked_at IS NULL').get(techHeadId)).device_id,
+      firstDevice.id);
+    const ownerDeviceList = await api('GET', '/api/auth/offline-devices', null, 'owner');
+    assert.equal(ownerDeviceList.data.devices[0].id, firstDevice.id);
+    const auditorDeviceList = await api('GET', '/api/auth/offline-devices', null, 'auditor');
+    assert.deepEqual(Object.keys(auditorDeviceList.data.devices[0]).sort(),
+      ['created_at', 'last_seen_at', 'revoked_at'].sort());
+    for (const key of ['id', 'user_id', 'username', 'full_name', 'name']) {
+      assert.equal(Object.hasOwn(auditorDeviceList.data.devices[0], key), false, `Auditor device list exposes ${key}.`);
+    }
+
+    const replacement = await api('POST', `/api/auth/offline-devices/${firstDevice.id}/replace`, {
+      name: 'Replacement phone', current_password: 'owner123',
+    }, 'owner');
+    assert.equal(replacement.status, 201);
+    const secondDevice = replacement.data.device;
+    assert.equal(secondDevice.user_id, techHeadId);
+    assert.equal((await api('GET', '/api/me', null, 'tech.head')).status, 401,
+      'Replacing a device must immediately invalidate its bound access session.');
+    const replacementLogin = await api('POST', '/api/auth/login', {
+      username: 'tech.head', password: 'ecms123',
+    });
+    assert.equal(replacementLogin.status, 200);
+    tokens['tech.head'] = replacementLogin.data.token;
+    const replacementCookie = replacementLogin.setCookie.split(';', 1)[0];
+    assert.equal((await db.prepare('SELECT device_id FROM auth_sessions WHERE user_id=? AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1')
+      .get(techHeadId)).device_id, secondDevice.id, 'New login was not bound to the active device.');
+    assert.equal((await api('POST', `/api/auth/offline-devices/${secondDevice.id}/revoke`, {
+      current_password: 'owner123',
+    }, 'tech.head')).status, 403);
+    assert.equal((await api('POST', `/api/auth/offline-devices/${secondDevice.id}/revoke`, {
+      current_password: 'owner123',
+    }, 'owner')).status, 200);
+    assert.equal((await api('GET', '/api/me', null, 'tech.head')).status, 401,
+      'Revoking a device must immediately invalidate its bound access session.');
+    assert.equal((await api('POST', '/api/auth/refresh', null, null, { Cookie: replacementCookie })).status, 401,
+      'Revoking a device must invalidate its bound refresh session.');
+    const reauthenticatedTechHead = await api('POST', '/api/auth/login', {
+      username: 'tech.head', password: 'ecms123',
+    });
+    assert.equal(reauthenticatedTechHead.status, 200);
+    tokens['tech.head'] = reauthenticatedTechHead.data.token;
+    assert.equal((await db.prepare('SELECT device_id FROM auth_sessions WHERE user_id=? AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1')
+      .get(techHeadId)).device_id, null, 'A session must not remain bound after the device is revoked.');
+    assert.equal((await db.prepare(`SELECT COUNT(*) AS count FROM audit_log
+      WHERE entity='offline_login_device' AND action IN ('enroll','replace','revoke')`).get()).count, 3);
     assert.equal((await api('PUT', '/api/auth/offline-policy', {
       enabled: false, max_age_days: 7,
     }, 'owner')).status, 200);
-    ok('offline PIN policy defaults off, enforces owner access and retention bounds, and audits changes');
+    assert.equal((await api('POST', `/api/auth/offline-devices/${secondDevice.id}/replace`, {
+      name: 'Disabled-policy phone', current_password: 'owner123',
+    }, 'owner')).status, 409);
+    ok('offline PIN device enrollment, redaction, policy, audit, replacement and immediate session revocation');
     const cookiePair = (response) => response.setCookie && response.setCookie.split(';', 1)[0];
     const originalLogin = await api('POST', '/api/auth/login', { username: 'tech.sup', password: 'ecms123' });
     const staleCookie = cookiePair(originalLogin);

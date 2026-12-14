@@ -789,6 +789,10 @@ async function main() {
     await page.getByText('Module settings are read-only.').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#department-module-settings [data-module-toggle]').count(), 0,
       'Auditor sees module mutation controls in Setup.');
+    await page.locator('#offline-pin-devices-panel').waitFor({ state: 'visible' });
+    await page.getByText('Auditor view is redacted and read-only.').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#offline-pin-devices-panel [data-offline-device-revoke]').count(), 0,
+      'Auditor sees offline device mutation controls.');
     await checkScreen('auditor login', issueStart);
 
     await openRoute('auditor Attendance', '#/attendance');
@@ -881,8 +885,11 @@ async function main() {
     await adminPage.locator('#department-page-form').waitFor({ state: 'visible' });
     adminPage.on('dialog', async (dialog) => {
       if (dialog.type() === 'prompt') {
-        const code = dialog.message().match(/Type (\S+) or/);
-        await dialog.accept(code ? code[1] : 'QC');
+        if (/current password/i.test(dialog.message())) await dialog.accept(owner.password);
+        else {
+          const code = dialog.message().match(/Type (\S+) or/);
+          await dialog.accept(code ? code[1] : 'QC');
+        }
       } else {
         await dialog.accept();
       }
@@ -900,17 +907,50 @@ async function main() {
     const adminFixtureDb = new Database(dbFile);
     let adminDepartmentId;
     let inactiveSupplyId;
+    let setupHeadId;
     try {
       adminDepartmentId = adminFixtureDb.prepare("SELECT id FROM departments WHERE name='Admin'").get().id;
       inactiveSupplyId = adminFixtureDb.prepare("INSERT INTO departments (code,name,active) VALUES ('OLD_SUP','Supply, Store & Logistics',0)").run().lastInsertRowid;
-      adminFixtureDb.prepare(`INSERT INTO users (username,password_hash,full_name,role,department_id,created_at)
-        VALUES (?,?,?,?,?,?)`).run('setup.head', bcrypt.hashSync(headPassword, 10), 'Setup Head', 'head', adminDepartmentId, new Date().toISOString());
+      setupHeadId = Number(adminFixtureDb.prepare(`INSERT INTO users (username,password_hash,full_name,role,department_id,created_at)
+        VALUES (?,?,?,?,?,?)`).run('setup.head', bcrypt.hashSync(headPassword, 10), 'Setup Head', 'head', adminDepartmentId, new Date().toISOString()).lastInsertRowid);
       assert.equal(adminFixtureDb.prepare('SELECT role FROM users WHERE username=?').get('setup.head')?.role,
         'head', 'The non-owner UI fixture was not created in the disposable database.');
     } finally { adminFixtureDb.close(); }
 
     await adminPage.reload({ waitUntil: 'domcontentloaded' });
     await adminPage.locator('#side').waitFor({ state: 'visible' });
+    const enrolledDevice = await adminPage.evaluate(async ({ userId, password }) => {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${state.token}` };
+      const policy = await fetch('/api/auth/offline-policy', {
+        method: 'PUT', headers, body: JSON.stringify({ enabled: true, max_age_days: 7 }),
+      });
+      const result = await fetch('/api/auth/offline-devices', {
+        method: 'POST', headers,
+        body: JSON.stringify({ user_id: userId, name: 'Owner managed phone', current_password: password }),
+      });
+      return { policyStatus: policy.status, status: result.status, body: await result.json() };
+    }, { userId: setupHeadId, password: owner.password });
+    assert.equal(enrolledDevice.policyStatus, 200);
+    assert.equal(enrolledDevice.status, 201, 'Owner could not enroll an offline device through the management API.');
+    await adminPage.locator('#side a[href="#/admin"]').click();
+    await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+    await adminPage.locator('#offline-pin-devices-panel').waitFor({ state: 'visible' });
+    const managedDevice = adminPage.locator(`#offline-pin-devices-panel [data-offline-device-revoke="${enrolledDevice.body.device.id}"]`);
+    await managedDevice.waitFor({ state: 'visible' });
+    assert.equal(await adminPage.locator('#offline-pin-devices-panel').innerText().then((text) => text.includes('setup.head')), true,
+      'Owner device list did not show the enrolled user.');
+    await adminPage.setViewportSize({ width: 380, height: 844 });
+    assert.equal(await adminPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
+      'Offline device management overflows horizontally at 380px.');
+    const revokeResponse = adminPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/auth/offline-devices/${enrolledDevice.body.device.id}/revoke`
+      && response.request().method() === 'POST');
+    await managedDevice.click();
+    assert.equal((await revokeResponse).status(), 200, 'Owner could not revoke an offline device from Setup.');
+    await adminPage.locator('#offline-pin-devices-panel').getByText('Revoked', { exact: true }).waitFor({ state: 'visible' });
+    assert.equal(await adminPage.locator('#offline-pin-devices-panel [data-offline-device-revoke]').count(), 0,
+      'Revoked device still exposes a revoke control.');
+    await adminPage.setViewportSize({ width: 1360, height: 900 });
     await adminPage.locator('#side a[href="#/departments"]').click();
     await adminPage.locator('#department-page-form').waitFor({ state: 'visible' });
     assert.equal(await adminPage.locator(`[data-department-revive="${inactiveSupplyId}"]`).count(), 1,
