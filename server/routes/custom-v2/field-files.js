@@ -152,6 +152,56 @@ router.get('/field-files/capability', auth, async (_req, res) => {
   res.json({ available: capability.available, reason: capability.reason || null });
 });
 
+router.get('/field-files/orphans', auth, async (req, res) => {
+  if (!['owner', 'auditor'].includes(req.user.role)) {
+    return res.status(403).json({ error: 'Only the owner or auditor can view orphaned field files' });
+  }
+  const files = await db.prepare(`SELECT f.id,f.department_id,f.field_id,f.scope,f.entity_id,
+    f.byte_size,f.created_by,f.created_at,d.key,d.label,d.label_ur,u.full_name,u.username
+    FROM custom_field_files f
+    JOIN field_defs d ON d.id=f.field_id
+    JOIN users u ON u.id=f.created_by
+    ORDER BY f.created_at DESC,f.id`).all();
+  const rows = [];
+  for (const file of files) {
+    let linked = false;
+    if (file.entity_id !== null && file.entity_id !== undefined) {
+      let entity = null;
+      if (file.scope === 'record') {
+        entity = await db.prepare(`SELECT data FROM records WHERE id=? AND department_id=?`).get(file.entity_id, file.department_id);
+      } else if (file.scope === 'employee') {
+        entity = await db.prepare(`SELECT custom FROM users WHERE id=? AND department_id=? AND active=1`).get(file.entity_id, file.department_id);
+      } else if (file.scope === 'task') {
+        entity = await db.prepare(`SELECT custom FROM tasks WHERE id=? AND department_id=?`).get(file.entity_id, file.department_id);
+      }
+      if (entity) {
+        let data = {};
+        try { data = JSON.parse(entity.data || entity.custom || '{}'); } catch { data = {}; }
+        linked = data[file.key] === file.id;
+      }
+    }
+    if (linked) continue;
+    if (req.user.role === 'auditor') {
+      rows.push({
+        field: file.label_ur || file.label || file.key,
+        size: Number(file.byte_size),
+        created_at: file.created_at,
+      });
+    } else {
+      rows.push({
+        id: file.id,
+        field: file.label_ur || file.label || file.key,
+        field_label: file.label || file.key,
+        field_label_ur: file.label_ur || null,
+        size: Number(file.byte_size),
+        created_at: file.created_at,
+        uploader: file.full_name || file.username,
+      });
+    }
+  }
+  res.json({ rows, total: rows.length, dry_run: true });
+});
+
 router.post('/field-files', auth, async (req, res) => {
   const capability = await storage.inspectAvailability();
   if (!capability.available) {

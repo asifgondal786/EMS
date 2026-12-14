@@ -1704,6 +1704,32 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(JSON.stringify(employeeFieldsSaved.data).includes('storage_key'), false);
     assert.equal((await api('GET', `/api/field-files/${employeeFileUpload.data.file_id}`, null, 'tech.elec')).status, 200);
     assert.equal((await api('GET', `/api/field-files/${employeeFileUpload.data.file_id}`, null, 'ssr.op1')).status, 403);
+    const orphanFileId = '00000000-0000-4000-8000-000000000001';
+    const orphanField = await db.prepare(`SELECT f.id,f.department_id FROM field_defs f
+      WHERE f.scope='task' AND f.type IN ('file','photo') LIMIT 1`).get();
+    if (orphanField) {
+      await db.prepare(`INSERT INTO custom_field_files
+        (id,department_id,field_id,scope,entity_id,storage_key,original_name,mime_type,byte_size,sha256,created_by,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        orphanFileId, orphanField.department_id, orphanField.id, 'task', null,
+        'orphan-report-fixture-key', 'orphan.png', 'image/png', 12, '0'.repeat(64),
+        1, new Date().toISOString(),
+      );
+    }
+    const orphanOwnerReport = await api('GET', '/api/field-files/orphans', null, 'owner');
+    assert.equal(orphanOwnerReport.status, 200);
+    assert.equal(orphanOwnerReport.data.dry_run, true);
+    assert.equal(Object.hasOwn(orphanOwnerReport.data, 'storage_key'), false);
+    assert.equal(orphanOwnerReport.data.rows.some((row) => row.id === orphanFileId), Boolean(orphanField));
+    assert.equal((await api('GET', '/api/field-files/orphans', null, 'tech.head')).status, 403);
+    assert.equal((await api('GET', '/api/field-files/orphans', null, 'auditor')).status, 200);
+    const orphanAuditorReport = await api('GET', '/api/field-files/orphans', null, 'auditor');
+    for (const row of orphanAuditorReport.data.rows) {
+      assert.equal(Object.hasOwn(row, 'id'), false);
+      assert.equal(Object.hasOwn(row, 'uploader'), false);
+      assert.equal(Object.hasOwn(row, 'storage_key'), false);
+    }
+    if (orphanField) await db.prepare('DELETE FROM custom_field_files WHERE id=?').run(orphanFileId);
     ok('private field-file uploads enforce signatures, size, permissions, storage capability, replace/remove retention, and key privacy');
     r = await api('POST', '/api/trades', { department_id: tech.id, name: 'Welder' }, 'tech.head'); assert.equal(r.status, 201); ok('department adds its own trade');
 
