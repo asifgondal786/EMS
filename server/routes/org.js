@@ -12,6 +12,7 @@ const {
   MODULE_KEYS,
   moduleSupportsDepartment,
   moduleSettingsForDepartment,
+  departmentHasModule,
 } = require('../department-modules');
 
 const r = asyncRouter();
@@ -296,7 +297,10 @@ r.get('/departments/:id/config', auth, async (req, res) => {
   const id = Number(req.params.id);
   if (!canAccessDept(req.user, id)) return res.status(403).json({ error: 'No access to this department' });
   const { loadDefs, fieldCanView } = require('../custom');
-  const recordTypes = await db.prepare('SELECT * FROM record_types WHERE department_id=? AND active=1 ORDER BY id').all(id);
+  let recordTypes = await db.prepare('SELECT * FROM record_types WHERE department_id=? AND active=1 ORDER BY id').all(id);
+  if (!await departmentHasModule(id, 'camera_wall')) {
+    recordTypes = recordTypes.filter((recordType) => recordType.code !== 'camera');
+  }
   const recordTypesWithFields = await Promise.all(recordTypes.map(async (rt) => ({
     ...rt, fields: (await loadDefs({ recordTypeId: rt.id })).filter((field) => fieldCanView(req.user, field)),
   })));

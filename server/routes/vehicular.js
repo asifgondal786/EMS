@@ -3,13 +3,24 @@ const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept } = require('../auth');
 const { emitDept } = require('../realtime');
 const { recordPosition, syncTraccarVehicles, TraccarSyncError } = require('../vehicular-service');
-const { departmentHasModule } = require('../department-modules');
+const { departmentForModule } = require('../department-modules');
 
 const r = asyncRouter();
 const conflict = (error) => error.code === '23505' || String(error.code || '').startsWith('SQLITE_CONSTRAINT');
-async function activeVehDept() {
-  const department = await db.prepare("SELECT id, name FROM departments WHERE code='VEH' AND active=1 ORDER BY id LIMIT 1").get();
-  return department && await departmentHasModule(department.id, 'fleet_gps') ? department : null;
+const unavailableModule = (res) => res.status(404).json({
+  error: 'Fleet & GPS is not enabled for this department',
+  code: 'department_module_disabled',
+});
+function emptyOrUnavailable(req, res, emptyResponse) {
+  return req.query.dept ? unavailableModule(res) : res.json(emptyResponse);
+}
+async function activeVehDept(req) {
+  return departmentForModule({
+    key: 'fleet_gps',
+    requestedDepartmentId: req.query.dept ?? (req.body || {}).department_id,
+    userDepartmentId: req.user.department_id,
+    fallbackCode: 'VEH',
+  });
 }
 const validDate = (value) => {
   if (!value) return true;
@@ -47,8 +58,8 @@ function buildVehicleAlerts(vehicles) {
 }
 
 r.get('/vehicles', auth, async (req, res) => {
-  const veh = await activeVehDept();
-  if (!veh) return res.json({ department_id: null, rows: [] });
+  const veh = await activeVehDept(req);
+  if (!veh) return emptyOrUnavailable(req, res, { department_id: null, rows: [] });
   if (!canAccessDept(req.user, veh.id)) return res.status(403).json({ error: 'No access to Vehicular department' });
   const rows = await db.prepare(`SELECT v.*, u.full_name AS driver_name
     FROM vehicles v LEFT JOIN users u ON u.id=v.driver_id
@@ -70,16 +81,16 @@ r.get('/vehicles', auth, async (req, res) => {
 });
 
 r.get('/vehicles/alerts', auth, async (req, res) => {
-  const veh = await activeVehDept();
-  if (!veh) return res.json({ department_id: null, alerts: [] });
+  const veh = await activeVehDept(req);
+  if (!veh) return emptyOrUnavailable(req, res, { department_id: null, alerts: [] });
   if (!canAccessDept(req.user, veh.id)) return res.status(403).json({ error: 'No access to Vehicular department' });
   const rows = await db.prepare('SELECT * FROM vehicles WHERE department_id=? AND active=1').all(veh.id);
   res.json({ department_id: veh.id, alerts: buildVehicleAlerts(rows) });
 });
 
 r.post('/vehicles', auth, async (req, res) => {
-  const veh = await activeVehDept();
-  if (!veh) return res.status(404).json({ error: 'Vehicular department is not active' });
+  const veh = await activeVehDept(req);
+  if (!veh) return unavailableModule(res);
   if (!canManageDept(req.user, veh.id)) return res.status(403).json({ error: 'Only Vehicular supervisors, head or owner can add vehicles' });
   const b = req.body || {};
   const regNo = String(b.reg_no || '').trim().toUpperCase();
@@ -117,8 +128,8 @@ r.post('/vehicles', auth, async (req, res) => {
 // ---------------- GPS Positions, Trails & Geofences ----------------
 r.post('/vehicles/:id/position', auth, async (req, res) => {
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
-  const veh = await activeVehDept();
-  if (!veh) return res.status(404).json({ error: 'Vehicular department is not active' });
+  const veh = await activeVehDept(req);
+  if (!veh) return unavailableModule(res);
   if (!canAccessDept(req.user, veh.id) || (req.user.department_id !== veh.id && req.user.role !== 'owner')) {
     return res.status(403).json({ error: 'Only Vehicular staff or owner can record GPS positions' });
   }
@@ -136,8 +147,8 @@ r.post('/vehicles/:id/position', auth, async (req, res) => {
 });
 
 r.get('/vehicles/:id/trail', auth, async (req, res) => {
-  const veh = await activeVehDept();
-  if (!veh) return res.status(404).json({ error: 'Vehicular department is not active' });
+  const veh = await activeVehDept(req);
+  if (!veh) return unavailableModule(res);
   if (!canAccessDept(req.user, veh.id)) return res.status(403).json({ error: 'No access to Vehicular trails' });
   const vehicle = await db.prepare('SELECT id, reg_no FROM vehicles WHERE id=? AND department_id=?').get(req.params.id, veh.id);
   if (!vehicle) return res.status(404).json({ error: 'Vehicle not found' });
@@ -146,8 +157,8 @@ r.get('/vehicles/:id/trail', auth, async (req, res) => {
 });
 
 r.post('/vehicles/traccar-sync', auth, async (req, res) => {
-  const veh = await activeVehDept();
-  if (!veh) return res.status(404).json({ error: 'Vehicular department is not active' });
+  const veh = await activeVehDept(req);
+  if (!veh) return unavailableModule(res);
   if (!canManageDept(req.user, veh.id)) return res.status(403).json({ error: 'Only Vehicular supervisors, head or owner can sync Traccar' });
   try {
     const result = await syncTraccarVehicles({ departmentId: veh.id, actorId: req.user.id });
@@ -163,15 +174,15 @@ r.post('/vehicles/traccar-sync', auth, async (req, res) => {
 });
 
 r.get('/vehicles/geofences', auth, async (req, res) => {
-  const veh = await activeVehDept();
-  if (!veh) return res.json({ department_id: null, rows: [] });
+  const veh = await activeVehDept(req);
+  if (!veh) return emptyOrUnavailable(req, res, { department_id: null, rows: [] });
   if (!canAccessDept(req.user, veh.id)) return res.status(403).json({ error: 'No access to Vehicular geofences' });
   res.json({ department_id: veh.id, rows: await db.prepare('SELECT * FROM vehicle_geofences WHERE department_id=? AND active=1 ORDER BY id DESC').all(veh.id) });
 });
 
 r.post('/vehicles/geofences', auth, async (req, res) => {
-  const veh = await activeVehDept();
-  if (!veh) return res.status(404).json({ error: 'Vehicular department is not active' });
+  const veh = await activeVehDept(req);
+  if (!veh) return unavailableModule(res);
   if (!canManageDept(req.user, veh.id)) return res.status(403).json({ error: 'Only Vehicular supervisors, head or owner can define geofences' });
   const b = req.body || {};
   const name = String(b.name || '').trim();
@@ -188,8 +199,8 @@ r.post('/vehicles/geofences', auth, async (req, res) => {
 
 // ---------------- Trips, Fuel & Maintenance ----------------
 r.get('/vehicles/trips', auth, async (req, res) => {
-  const veh = await activeVehDept();
-  if (!veh) return res.json({ department_id: null, rows: [] });
+  const veh = await activeVehDept(req);
+  if (!veh) return emptyOrUnavailable(req, res, { department_id: null, rows: [] });
   if (!canAccessDept(req.user, veh.id)) return res.status(403).json({ error: 'No access to vehicle trips' });
   const rows = await db.prepare(`SELECT t.*, v.reg_no, du.full_name AS driver_name, lu.full_name AS logged_by_name
     FROM vehicle_trips t JOIN vehicles v ON v.id=t.vehicle_id
@@ -200,8 +211,8 @@ r.get('/vehicles/trips', auth, async (req, res) => {
 
 r.post('/vehicles/trips', auth, async (req, res) => {
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
-  const veh = await activeVehDept();
-  if (!veh) return res.status(404).json({ error: 'Vehicular department is not active' });
+  const veh = await activeVehDept(req);
+  if (!veh) return unavailableModule(res);
   if (!canAccessDept(req.user, veh.id) || (req.user.department_id !== veh.id && req.user.role !== 'owner')) {
     return res.status(403).json({ error: 'Only Vehicular staff or owner can log trips' });
   }
@@ -251,8 +262,8 @@ r.post('/vehicles/trips', auth, async (req, res) => {
 });
 
 r.get('/vehicles/maintenance', auth, async (req, res) => {
-  const veh = await activeVehDept();
-  if (!veh) return res.json({ department_id: null, rows: [] });
+  const veh = await activeVehDept(req);
+  if (!veh) return emptyOrUnavailable(req, res, { department_id: null, rows: [] });
   if (!canAccessDept(req.user, veh.id)) return res.status(403).json({ error: 'No access to vehicle maintenance' });
   const rows = await db.prepare(`SELECT m.*, v.reg_no, u.full_name AS logged_by_name
     FROM vehicle_maintenance m JOIN vehicles v ON v.id=m.vehicle_id JOIN users u ON u.id=m.logged_by
@@ -261,8 +272,8 @@ r.get('/vehicles/maintenance', auth, async (req, res) => {
 });
 
 r.post('/vehicles/maintenance', auth, async (req, res) => {
-  const veh = await activeVehDept();
-  if (!veh) return res.status(404).json({ error: 'Vehicular department is not active' });
+  const veh = await activeVehDept(req);
+  if (!veh) return unavailableModule(res);
   if (!canManageDept(req.user, veh.id)) return res.status(403).json({ error: 'Only Vehicular supervisors, head or owner can record maintenance' });
   const b = req.body || {};
   const vehicleId = Number(b.vehicle_id);

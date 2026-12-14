@@ -4,7 +4,7 @@ const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept } = require('../auth');
 const { emitDept } = require('../realtime');
 const privateStorage = require('../private-document-storage');
-const { departmentHasModule } = require('../department-modules');
+const { departmentHasModule, departmentForModule } = require('../department-modules');
 
 const r = asyncRouter();
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
@@ -13,10 +13,18 @@ const PDF_DATA_URL = /^data:application\/pdf;base64,([A-Za-z0-9+/]+={0,2})$/;
 const FIELD_TYPES = new Set(['text', 'textarea', 'date', 'number', 'select']);
 const DOC_STATUSES = new Set(['draft', 'review', 'approved', 'returned', 'issued']);
 const DISPATCH_STATUSES = new Set(['registered', 'in_progress', 'replied', 'closed', 'filed']);
+const unavailableModule = (res) => res.status(404).json({
+  error: 'Clerical module is not enabled for this department',
+  code: 'department_module_disabled',
+});
 
-async function clericalDepartment() {
-  const department = await db.prepare("SELECT id FROM departments WHERE code='CLER' AND active=1 ORDER BY id LIMIT 1").get();
-  return department && await departmentHasModule(department.id, 'clerical') ? department : null;
+async function clericalDepartment(req) {
+  return departmentForModule({
+    key: 'clerical',
+    requestedDepartmentId: req.query.dept ?? (req.body || {}).department_id,
+    userDepartmentId: req.user.department_id,
+    fallbackCode: 'CLER',
+  });
 }
 
 function isClericalManager(user, departmentId) {
@@ -135,6 +143,10 @@ async function writeDocumentEvent(departmentId, documentId, actorId, eventType, 
 async function documentForRequest(req, res) {
   const row = await db.prepare('SELECT * FROM clerical_documents WHERE id=?').get(req.params.id);
   if (!row) { res.status(404).json({ error: 'Document not found' }); return null; }
+  if (!await departmentHasModule(row.department_id, 'clerical')) {
+    res.status(404).json({ error: 'Clerical module is not enabled for this department', code: 'department_module_disabled' });
+    return null;
+  }
   if (!canReadDocument(req.user, row)) { res.status(403).json({ error: 'No access to this document' }); return null; }
   return row;
 }
@@ -171,8 +183,8 @@ async function documentDetails(row) {
 }
 
 r.get('/clerical/templates', auth, async (req, res) => {
-  const dept = await clericalDepartment();
-  if (!dept) return res.status(404).json({ error: 'Clerical department is not active' });
+  const dept = await clericalDepartment(req);
+  if (!dept) return unavailableModule(res);
   if (!canAccessDept(req.user, dept.id)) return res.status(403).json({ error: 'No access to Clerical templates' });
   const activeOnly = isClericalManager(req.user, dept.id) ? '' : 'AND active=1';
   const rows = await db.prepare(`SELECT * FROM clerical_templates WHERE department_id=? ${activeOnly} ORDER BY id DESC`)
@@ -181,8 +193,8 @@ r.get('/clerical/templates', auth, async (req, res) => {
 });
 
 r.post('/clerical/templates', auth, async (req, res) => {
-  const dept = await clericalDepartment();
-  if (!dept) return res.status(404).json({ error: 'Clerical department is not active' });
+  const dept = await clericalDepartment(req);
+  if (!dept) return unavailableModule(res);
   if (!isClericalManager(req.user, dept.id)) return res.status(403).json({ error: 'Only Clerical supervisors, head or owner can manage templates' });
   const input = validateTemplate(req.body || {});
   const timestamp = now();
@@ -208,8 +220,8 @@ r.post('/clerical/templates', auth, async (req, res) => {
 });
 
 r.put('/clerical/templates/:id', auth, async (req, res) => {
-  const dept = await clericalDepartment();
-  if (!dept) return res.status(404).json({ error: 'Clerical department is not active' });
+  const dept = await clericalDepartment(req);
+  if (!dept) return unavailableModule(res);
   if (!isClericalManager(req.user, dept.id)) return res.status(403).json({ error: 'Only Clerical supervisors, head or owner can manage templates' });
   const existing = await db.prepare('SELECT * FROM clerical_templates WHERE id=? AND department_id=?').get(req.params.id, dept.id);
   if (!existing) return res.status(404).json({ error: 'Template not found' });
@@ -235,8 +247,8 @@ r.put('/clerical/templates/:id', auth, async (req, res) => {
 });
 
 r.post('/clerical/templates/:id/archive', auth, async (req, res) => {
-  const dept = await clericalDepartment();
-  if (!dept) return res.status(404).json({ error: 'Clerical department is not active' });
+  const dept = await clericalDepartment(req);
+  if (!dept) return unavailableModule(res);
   if (!isClericalManager(req.user, dept.id)) return res.status(403).json({ error: 'Only Clerical supervisors, head or owner can archive templates' });
   const template = await db.prepare('SELECT * FROM clerical_templates WHERE id=? AND department_id=?').get(req.params.id, dept.id);
   if (!template) return res.status(404).json({ error: 'Template not found' });
@@ -253,8 +265,8 @@ r.post('/clerical/templates/:id/archive', auth, async (req, res) => {
 });
 
 r.get('/clerical/documents', auth, async (req, res) => {
-  const dept = await clericalDepartment();
-  if (!dept) return res.status(404).json({ error: 'Clerical department is not active' });
+  const dept = await clericalDepartment(req);
+  if (!dept) return unavailableModule(res);
   if (!canAccessDept(req.user, dept.id)) return res.status(403).json({ error: 'No access to Clerical documents' });
   const status = req.query.status ? String(req.query.status) : '';
   if (status && !DOC_STATUSES.has(status)) return res.status(400).json({ error: 'Invalid document status filter' });
@@ -272,8 +284,8 @@ r.get('/clerical/documents', auth, async (req, res) => {
 });
 
 r.post('/clerical/documents', auth, async (req, res) => {
-  const dept = await clericalDepartment();
-  if (!dept) return res.status(404).json({ error: 'Clerical department is not active' });
+  const dept = await clericalDepartment(req);
+  if (!dept) return unavailableModule(res);
   if (!canAccessDept(req.user, dept.id) || req.user.role === 'auditor') return res.status(403).json({ error: 'Only Clerical staff can create documents' });
   const body = req.body || {};
   const templateId = Number(body.template_id);
@@ -484,8 +496,8 @@ r.post('/clerical/documents/:id/issue', auth, async (req, res) => {
 });
 
 r.get('/clerical/dispatch', auth, async (req, res) => {
-  const dept = await clericalDepartment();
-  if (!dept) return res.status(404).json({ error: 'Clerical department is not active' });
+  const dept = await clericalDepartment(req);
+  if (!dept) return unavailableModule(res);
   if (!canAccessDept(req.user, dept.id)) return res.status(403).json({ error: 'No access to Clerical dispatch register' });
   const rows = await db.prepare(`SELECT x.*, u.full_name AS assigned_name, c.title AS document_title
     FROM clerical_dispatch x LEFT JOIN users u ON u.id=x.assigned_to
@@ -495,8 +507,8 @@ r.get('/clerical/dispatch', auth, async (req, res) => {
 });
 
 r.post('/clerical/dispatch', auth, async (req, res) => {
-  const dept = await clericalDepartment();
-  if (!dept) return res.status(404).json({ error: 'Clerical department is not active' });
+  const dept = await clericalDepartment(req);
+  if (!dept) return unavailableModule(res);
   if (!canAccessDept(req.user, dept.id) || req.user.role === 'auditor') return res.status(403).json({ error: 'Only Clerical staff can register dispatch entries' });
   const body = req.body || {};
   const direction = String(body.direction || '').trim();
@@ -551,8 +563,8 @@ r.post('/clerical/dispatch', auth, async (req, res) => {
 });
 
 r.put('/clerical/dispatch/:id', auth, async (req, res) => {
-  const dept = await clericalDepartment();
-  if (!dept) return res.status(404).json({ error: 'Clerical department is not active' });
+  const dept = await clericalDepartment(req);
+  if (!dept) return unavailableModule(res);
   if (!isClericalManager(req.user, dept.id)) return res.status(403).json({ error: 'Only Clerical supervisors, head or owner can update dispatch status' });
   const entry = await db.prepare('SELECT * FROM clerical_dispatch WHERE id=? AND department_id=?').get(req.params.id, dept.id);
   if (!entry) return res.status(404).json({ error: 'Dispatch entry not found' });

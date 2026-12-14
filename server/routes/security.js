@@ -10,7 +10,7 @@ const httpErr = (status, message) => Object.assign(new Error(message), { status 
 const conflict = (error) => error.code === '23505' || String(error.code || '').startsWith('SQLITE_CONSTRAINT');
 const gatePass = () => crypto.randomBytes(4).toString('hex').toUpperCase();
 async function activeSecurityDepartment(deptId) {
-  const department = await db.prepare("SELECT id FROM departments WHERE id=? AND code='SEC' AND active=1").get(deptId);
+  const department = await db.prepare('SELECT id FROM departments WHERE id=? AND active=1').get(deptId);
   return Boolean(department && await departmentHasModule(department.id, 'security'));
 }
 
@@ -25,7 +25,10 @@ async function getVisitor(id) {
 r.get('/visitors', auth, async (req, res) => {
   const deptId = Number(req.query.dept || req.user.department_id);
   if (!Number.isInteger(deptId) || deptId < 1 || !canAccessDept(req.user, deptId)) return res.status(403).json({ error: 'No access to this department' });
-  if (!await activeSecurityDepartment(deptId)) return res.status(404).json({ error: 'Visitor workflow is available in the Security department' });
+  if (!await activeSecurityDepartment(deptId)) return res.status(404).json({
+    error: 'Security module is not enabled for this department',
+    code: 'department_module_disabled',
+  });
   const rows = await db.prepare(`SELECT v.*, h.full_name AS host_name, c.full_name AS created_by_name,
       d.full_name AS decision_by_name, ci.full_name AS checked_in_by_name, co.full_name AS checked_out_by_name
     FROM visitors v JOIN users h ON h.id=v.host_user_id JOIN users c ON c.id=v.created_by
@@ -36,12 +39,15 @@ r.get('/visitors', auth, async (req, res) => {
 });
 
 r.get('/visitor-approvals', auth, async (req, res) => {
-  const department = await db.prepare("SELECT id FROM departments WHERE code='SEC' AND active=1 ORDER BY id LIMIT 1").get();
-  if (!department || !await activeSecurityDepartment(department.id)) return res.json([]);
-  const rows = await db.prepare(`SELECT v.*, h.full_name AS host_name, c.full_name AS created_by_name, dep.name AS department_name
+  const candidates = await db.prepare(`SELECT v.*, h.full_name AS host_name, c.full_name AS created_by_name, dep.name AS department_name
     FROM visitors v JOIN users h ON h.id=v.host_user_id JOIN users c ON c.id=v.created_by
     JOIN departments dep ON dep.id=v.department_id WHERE v.host_user_id=? AND v.status='pending'
     ORDER BY v.created_at ASC LIMIT 100`).all(req.user.id);
+  const rows = [];
+  for (const candidate of candidates) {
+    if (canAccessDept(req.user, candidate.department_id)
+      && await activeSecurityDepartment(candidate.department_id)) rows.push(candidate);
+  }
   res.json(rows);
 });
 
@@ -54,7 +60,10 @@ r.post('/visitors', auth, async (req, res) => {
   const hostId = Number(body.host_user_id);
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors cannot create visitor requests' });
   if (!Number.isInteger(deptId) || deptId < 1 || !canAccessDept(req.user, deptId)) return res.status(403).json({ error: 'No access to this department' });
-  if (!await activeSecurityDepartment(deptId)) return res.status(400).json({ error: 'Choose the active Security department' });
+  if (!await activeSecurityDepartment(deptId)) return res.status(404).json({
+    error: 'Security module is not enabled for this department',
+    code: 'department_module_disabled',
+  });
   if (req.user.department_id !== deptId && req.user.role !== 'owner') return res.status(403).json({ error: 'Create visitor requests from your own department' });
   if (!visitorName || visitorName.length > 120 || idNumber.length > 60 || phone.length > 40 || !purpose || purpose.length > 500 || vehicle.length > 40 || !Number.isInteger(hostId) || hostId < 1) {
     return res.status(400).json({ error: 'Enter a visitor name, purpose, valid host and optional ID, phone or vehicle details within their limits' });
@@ -83,8 +92,8 @@ r.post('/visitors/:id/decision', auth, async (req, res) => {
   if (!['approved', 'rejected'].includes(decision) || note.length > 500 || (decision === 'rejected' && !note)) return res.status(400).json({ error: 'Choose approve or reject; rejection requires a reason (up to 500 characters)' });
   const visitor = await db.prepare('SELECT id,department_id,host_user_id,status FROM visitors WHERE id=?').get(req.params.id);
   if (!visitor) return res.status(404).json({ error: 'Visitor request not found' });
-  if (!await activeSecurityDepartment(visitor.department_id)) return res.status(404).json({ error: 'Security module is not active' });
   if (req.user.id !== visitor.host_user_id && !canManageDept(req.user, visitor.department_id)) return res.status(403).json({ error: 'Only the assigned host or Security supervisor can review this request' });
+  if (!await activeSecurityDepartment(visitor.department_id)) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (visitor.status !== 'pending') return res.status(409).json({ error: 'Visitor request is no longer pending' });
   const at = now(); const pass = decision === 'approved' ? gatePass() : null; let changed;
   await db.transaction(async () => {
@@ -100,8 +109,8 @@ r.post('/visitors/:id/decision', auth, async (req, res) => {
 r.post('/visitors/:id/check-in', auth, async (req, res) => {
   const visitor = await db.prepare('SELECT id,department_id,status FROM visitors WHERE id=?').get(req.params.id);
   if (!visitor) return res.status(404).json({ error: 'Visitor request not found' });
-  if (!await activeSecurityDepartment(visitor.department_id)) return res.status(404).json({ error: 'Security module is not active' });
   if (!canManageDept(req.user, visitor.department_id)) return res.status(403).json({ error: 'Only Security supervisor, head or owner can check visitors in' });
+  if (!await activeSecurityDepartment(visitor.department_id)) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (visitor.status !== 'approved') return res.status(409).json({ error: 'Only an approved visitor can be checked in' });
   const at = now(); let changed;
   await db.transaction(async () => {
@@ -116,8 +125,8 @@ r.post('/visitors/:id/check-in', auth, async (req, res) => {
 r.post('/visitors/:id/check-out', auth, async (req, res) => {
   const visitor = await db.prepare('SELECT id,department_id,status FROM visitors WHERE id=?').get(req.params.id);
   if (!visitor) return res.status(404).json({ error: 'Visitor request not found' });
-  if (!await activeSecurityDepartment(visitor.department_id)) return res.status(404).json({ error: 'Security module is not active' });
   if (!canManageDept(req.user, visitor.department_id)) return res.status(403).json({ error: 'Only Security supervisor, head or owner can check visitors out' });
+  if (!await activeSecurityDepartment(visitor.department_id)) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (visitor.status !== 'checked_in') return res.status(409).json({ error: 'Visitor must be checked in before check-out' });
   const at = now(); let changed;
   await db.transaction(async () => {

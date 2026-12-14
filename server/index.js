@@ -100,7 +100,12 @@ app.use((err, req, res, next) => {
     return res.status(503).json({ error: 'Chat attachments are not ready yet.' });
   }
   const status = Number(err.status || err.statusCode);
-  if (status >= 400 && status < 500) return res.status(status).json({ error: err.message || 'Request failed' });
+  if (status >= 400 && status < 500) {
+    return res.status(status).json({
+      error: err.message || 'Request failed',
+      ...(err.code ? { code: err.code } : {}),
+    });
+  }
   console.error('Unhandled server error', { name: err.name || 'Error', path: req.path });
   return res.status(500).json({ error: 'Server error' });
 });

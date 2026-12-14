@@ -2,7 +2,7 @@ const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { emitDept, emitTaskUpdate, emitOrg } = require('../realtime');
-const { departmentHasModule } = require('../department-modules');
+const { departmentHasModule, departmentForModule } = require('../department-modules');
 
 const r = asyncRouter();
 const INCIDENT_TYPES = new Set(['theft', 'trespass', 'fire', 'fight', 'suspicious', 'damage', 'other']);
@@ -11,7 +11,7 @@ const PRIORITY_BY_SEVERITY = { critical: 'urgent', high: 'high', medium: 'normal
 
 const validId = (value) => Number.isInteger(Number(value)) && Number(value) > 0;
 async function activeSecDept(deptId) {
-  const department = await db.prepare("SELECT id FROM departments WHERE id=? AND code='SEC' AND active=1").get(deptId);
+  const department = await db.prepare('SELECT id FROM departments WHERE id=? AND active=1').get(deptId);
   return Boolean(department && await departmentHasModule(department.id, 'security'));
 }
 
@@ -22,7 +22,7 @@ async function requireSecRead(req, res) {
     return null;
   }
   if (!(await activeSecDept(deptId))) {
-    res.status(404).json({ error: 'Security operations are available in the Security department' });
+    res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
     return null;
   }
   return deptId;
@@ -33,13 +33,13 @@ async function requireSecWrite(req, res) {
     res.status(403).json({ error: 'Auditors have read-only access' });
     return null;
   }
-  const deptId = Number((req.body || {}).department_id || req.user.department_id);
+  const deptId = Number(req.query.dept || (req.body || {}).department_id || req.user.department_id);
   if (!validId(deptId) || !canAccessDept(req.user, deptId)) {
     res.status(403).json({ error: 'No access to this department' });
     return null;
   }
   if (!(await activeSecDept(deptId))) {
-    res.status(400).json({ error: 'Choose the active Security department' });
+    res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
     return null;
   }
   if (req.user.department_id !== deptId && req.user.role !== 'owner') {
@@ -101,6 +101,7 @@ r.post('/security/handovers/:id/ack', auth, async (req, res) => {
   const handover = await db.prepare('SELECT * FROM shift_handovers WHERE id=?').get(req.params.id);
   if (!handover) return res.status(404).json({ error: 'Shift handover not found' });
   if (!canAccessDept(req.user, handover.department_id)) return res.status(403).json({ error: 'No access to this handover' });
+  if (!(await activeSecDept(handover.department_id))) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (req.user.id === handover.outgoing_user_id) return res.status(403).json({ error: 'Outgoing officer cannot acknowledge their own handover' });
   if (handover.incoming_user_id && req.user.id !== handover.incoming_user_id && !canManageDept(req.user, handover.department_id)) {
     return res.status(403).json({ error: 'Only the designated incoming officer or Security supervisor can acknowledge this handover' });
@@ -192,6 +193,8 @@ r.post('/security/incidents', auth, async (req, res) => {
 r.post('/security/incidents/:id/resolve', auth, async (req, res) => {
   const incident = await db.prepare('SELECT * FROM security_incidents WHERE id=?').get(req.params.id);
   if (!incident) return res.status(404).json({ error: 'Incident not found' });
+  if (!canAccessDept(req.user, incident.department_id)) return res.status(403).json({ error: 'No access to this incident' });
+  if (!await activeSecDept(incident.department_id)) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (!canManageDept(req.user, incident.department_id)) return res.status(403).json({ error: 'Only a Security supervisor, head or owner can resolve incidents' });
   if (incident.status !== 'open') return res.status(409).json({ error: 'This incident is already resolved' });
   const note = String((req.body || {}).resolution_note || '').trim();
@@ -215,9 +218,13 @@ const selectPanic = `SELECT p.*, tu.full_name AS triggered_by_name, au.full_name
   LEFT JOIN users ru ON ru.id=p.resolved_by`;
 
 r.get('/panic/active', auth, async (req, res) => {
-  const sec = await db.prepare("SELECT id FROM departments WHERE code='SEC' AND active=1").get();
-  if (!sec || !await departmentHasModule(sec.id, 'security')) return res.json([]);
-  if (!seesAllDepts(req.user) && req.user.department_id !== sec.id) return res.json([]);
+  const sec = await departmentForModule({
+    key: 'security',
+    requestedDepartmentId: req.query.dept,
+    userDepartmentId: req.user.department_id,
+    fallbackCode: 'SEC',
+  });
+  if (!sec || !canAccessDept(req.user, sec.id)) return res.json([]);
   const rows = await db.prepare(`${selectPanic} WHERE p.department_id=? AND p.status IN ('active','acknowledged')
     ORDER BY p.created_at DESC LIMIT 10`).all(sec.id);
   res.json(rows);
@@ -253,6 +260,7 @@ r.post('/security/panic/:id/ack', auth, async (req, res) => {
   const alert = await db.prepare('SELECT * FROM panic_alerts WHERE id=?').get(req.params.id);
   if (!alert) return res.status(404).json({ error: 'Panic alert not found' });
   if (!canAccessDept(req.user, alert.department_id)) return res.status(403).json({ error: 'No access to this alert' });
+  if (!await activeSecDept(alert.department_id)) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (alert.status !== 'active') return res.status(409).json({ error: 'Panic alert is already acknowledged or resolved' });
   const at = now(); let changed;
   await db.transaction(async () => {
@@ -270,6 +278,8 @@ r.post('/security/panic/:id/ack', auth, async (req, res) => {
 r.post('/security/panic/:id/resolve', auth, async (req, res) => {
   const alert = await db.prepare('SELECT * FROM panic_alerts WHERE id=?').get(req.params.id);
   if (!alert) return res.status(404).json({ error: 'Panic alert not found' });
+  if (!canAccessDept(req.user, alert.department_id)) return res.status(403).json({ error: 'No access to this alert' });
+  if (!await activeSecDept(alert.department_id)) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (!canManageDept(req.user, alert.department_id)) return res.status(403).json({ error: 'Only a Security supervisor, head or owner can resolve panic alerts' });
   if (alert.status === 'resolved') return res.status(409).json({ error: 'Panic alert is already resolved' });
   const note = String((req.body || {}).resolution_note || '').trim();
@@ -333,6 +343,7 @@ r.post('/security/gate-logs/:id/exit', auth, async (req, res) => {
   const log = await db.prepare('SELECT * FROM gate_logs WHERE id=?').get(req.params.id);
   if (!log) return res.status(404).json({ error: 'Gate log entry not found' });
   if (!canAccessDept(req.user, log.department_id)) return res.status(403).json({ error: 'No access to this gate log' });
+  if (!await activeSecDept(log.department_id)) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (log.exited_at) return res.status(409).json({ error: 'Exit is already recorded for this entry' });
   const at = now();
   const changed = await db.prepare('UPDATE gate_logs SET exited_by=?,exited_at=? WHERE id=? AND exited_at IS NULL').run(req.user.id, at, log.id);
@@ -384,6 +395,7 @@ r.post('/security/equipment/:id/return', auth, async (req, res) => {
   const item = await db.prepare('SELECT * FROM security_equipment_logs WHERE id=?').get(req.params.id);
   if (!item) return res.status(404).json({ error: 'Equipment issue record not found' });
   if (!canAccessDept(req.user, item.department_id)) return res.status(403).json({ error: 'No access to this register' });
+  if (!await activeSecDept(item.department_id)) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (item.returned_at) return res.status(409).json({ error: 'Item has already been returned' });
   const returnNote = String((req.body || {}).return_note || '').trim();
   if (returnNote.length > 500) return res.status(400).json({ error: 'Return note must be 500 characters or fewer' });

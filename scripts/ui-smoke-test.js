@@ -693,9 +693,15 @@ async function main() {
     await page.getByLabel('Password').fill(auditor.password);
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
     await page.locator('#side').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#side a[href="#/admin"]').count(), 0, 'Auditor unexpectedly sees Setup.');
+    assert.equal(await page.locator('#side a[href="#/admin"]').count(), 1, 'Auditor should be able to view read-only Setup.');
     assert.equal(await page.locator('#side a[href="#/notifications"]').count(), 1,
       'Auditor cannot access the notification metadata view.');
+    await page.locator('#side a[href="#/admin"]').click();
+    await page.waitForFunction(() => window.location.hash === '#/admin');
+    await page.locator('#department-module-settings').waitFor({ state: 'visible' });
+    await page.getByText('Module settings are read-only.').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#department-module-settings [data-module-toggle]').count(), 0,
+      'Auditor sees module mutation controls in Setup.');
     await checkScreen('auditor login', issueStart);
 
     await openRoute('auditor Attendance', '#/attendance');
@@ -862,7 +868,42 @@ async function main() {
     assert.equal(adminAliasStatus, 409, 'The Admin department alias was not protected from duplicate creation.');
 
     const qualityDepartmentId = await adminPage.locator('#deptsel').inputValue();
+    assert.equal(await adminPage.locator('#side a[href="#/wall"]').count(), 0,
+      'Camera Wall navigation is visible while the custom department flag is off.');
+    await adminPage.locator('#side a[href="#/admin"]').click();
+    await adminPage.waitForFunction(() => window.location.hash === '#/admin');
+    const setupFleetToggle = adminPage.locator(`#department-module-settings [data-module-toggle="fleet_gps"][data-dept-id="${qualityDepartmentId}"]`);
+    await setupFleetToggle.waitFor({ state: 'visible' });
+    assert.equal(await setupFleetToggle.isVisible(), true, 'Setup does not offer Fleet assignment for a custom department.');
+    for (const module of ['camera_wall', 'fleet_gps', 'security', 'supply', 'technical', 'clerical', 'accounts']) {
+      assert.equal(await adminPage.locator(`#department-module-settings [data-module-toggle="${module}"][data-dept-id="${qualityDepartmentId}"]`).count(), 1,
+        `Setup does not offer the ${module} module to a custom department.`);
+    }
+    assert.equal(await adminPage.locator('#department-module-settings [data-module-toggle="telephone_exchange"]').count(), 0,
+      'Telephone exchange should remain unavailable to custom departments.');
+    await adminPage.setViewportSize({ width: 380, height: 844 });
+    assert.equal(await adminPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
+      'Department module Setup overflows horizontally at 380px.');
+    await adminPage.setViewportSize({ width: 1360, height: 900 });
+    const enableCustomFleet = adminPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/departments/${qualityDepartmentId}/modules`
+      && response.request().method() === 'PUT');
+    await setupFleetToggle.check();
+    assert.equal((await enableCustomFleet).status(), 200, 'Owner could not enable Fleet from Setup for a custom department.');
+    await adminPage.locator('#side a[href="#/fleet"]').waitFor({ state: 'visible' });
+    await adminPage.locator('#department-module-settings').getByText(/live positions need Traccar configuration and a running sync worker/i).waitFor({ state: 'visible' });
+    await adminPage.locator('#langbtn').click();
+    await adminPage.locator('#department-module-settings').getByText(/فلیٹ دستیاب ہے، مگر لائیو پوزیشن/).waitFor({ state: 'visible' });
+    await adminPage.locator('#langbtn').click();
+    const disableCustomFleet = adminPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/departments/${qualityDepartmentId}/modules`
+      && response.request().method() === 'PUT');
+    await adminPage.locator(`#department-module-settings [data-module-toggle="fleet_gps"][data-dept-id="${qualityDepartmentId}"]`).uncheck();
+    assert.equal((await disableCustomFleet).status(), 200, 'Owner could not disable Fleet from Setup for a custom department.');
+    await adminPage.locator('#side a[href="#/fleet"]').waitFor({ state: 'detached' });
+    await adminPage.locator('#side a[href="#/departments"]').click();
     const cameraModuleToggle = adminPage.locator(`[data-module-toggle="camera_wall"][data-dept-id="${qualityDepartmentId}"]`);
+    await cameraModuleToggle.waitFor({ state: 'visible' });
     assert.equal(await cameraModuleToggle.isVisible(), true, 'Owner cannot see the custom department Camera Wall toggle.');
     const cameraModuleResponse = adminPage.waitForResponse((response) =>
       new URL(response.url()).pathname === `/api/departments/${qualityDepartmentId}/modules`

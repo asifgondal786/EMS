@@ -1,6 +1,6 @@
 # Department modules
 
-The owner can turn modules on or off for active departments from **Departments**. A module flag controls feature availability only; every existing role, department-access, and auditor read-only check still applies.
+The owner can turn modules on or off for active departments from **Setup** or **Departments**. Auditors can view the selected department's module state in Setup but cannot change it. A module flag controls feature availability only; every existing role, department-access, and auditor read-only check still applies.
 
 The supported keys and legacy defaults are:
 
@@ -8,18 +8,20 @@ The supported keys and legacy defaults are:
 |---|---|---|
 | `camera_wall` | SSR enabled | Supported |
 | `telephone_exchange` | SSR enabled | Not supported |
-| `fleet_gps` | VEH enabled | Not supported |
-| `security` | SEC enabled | Not supported |
-| `supply` | SUP enabled | Not supported |
-| `technical` | TECH enabled | Not supported |
-| `clerical` | CLER enabled | Not supported |
-| `accounts` | ACC enabled | Not supported |
+| `fleet_gps` | VEH enabled | Supported |
+| `security` | SEC enabled | Supported |
+| `supply` | SUP enabled | Supported |
+| `technical` | TECH enabled | Supported |
+| `clerical` | CLER enabled | Supported |
+| `accounts` | ACC enabled | Supported |
 
 Other departments start with modules disabled. `modules = NULL` is interpreted using these legacy defaults so deployments retain existing SSR and VEH behavior. Updating an owner-managed module writes a JSON object in this text column.
 
 ## Department-specific Setup
 
-Setup keeps Employee custom fields, Registers, and Employees available across departments. Trades and task custom fields are shown by default for Administration and departments with Security, Supply, Technical, or Fleet & GPS enabled. Camera-enabled departments get a Camera setup panel with register/required-field status and guided setup; Fleet-enabled departments get Traccar and vehicle status. Register rules, industry templates, and configuration import/export/history are available through **Show all sections** or the owner's **Advanced** mode. These controls only change visibility; the existing role and department permissions continue to govern every action. Camera Wall and Fleet also link directly to their Setup panels.
+Custom departments can enable Camera Wall, Fleet, Security, Supply, Technical, Clerical, and Accounts. Telephone exchange stays SSR-only because its live PBX routes and configuration are SSR-specific.
+
+Setup keeps Employee custom fields, Registers, and Employees available across departments. Trades and task custom fields are shown by default for Administration and departments with Security, Supply, Technical, or Fleet & GPS enabled. Camera-enabled departments get a Camera setup panel with register/required-field status and guided setup; Fleet-enabled departments get Traccar and vehicle status. Fleet records and manual GPS entry remain available without Traccar, but live positions require Traccar configuration and a running sync worker. Camera Wall needs configured camera streams; RTSP streams need a browser-compatible gateway. Register rules, industry templates, and configuration import/export/history are available through **Show all sections** or the owner's **Advanced** mode. These controls only change visibility; the existing role and department permissions continue to govern every action. Camera Wall and Fleet also link directly to their Setup panels.
 
 ## PostgreSQL rollout
 

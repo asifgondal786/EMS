@@ -44,7 +44,8 @@ r.get('/patrol', auth, async (req, res) => {
 r.post('/patrol/checkpoints', auth, async (req, res) => {
   const body = req.body || {}; const deptId = Number(body.department_id || req.user.department_id);
   const name = String(body.name || '').trim(); const sequence = Number(body.sequence);
-  if (!checkDeptAccess(req.user, deptId) || !(await isSecurity(deptId))) return res.status(400).json({ error: 'Choose the active Security department' });
+  if (!checkDeptAccess(req.user, deptId)) return res.status(403).json({ error: 'No access to this department' });
+  if (!(await isSecurity(deptId))) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (!canManageDept(req.user, deptId)) return res.status(403).json({ error: 'Only a Security supervisor, head or owner can configure checkpoints' });
   if (!name || name.length > 100 || !Number.isInteger(sequence) || sequence < 1 || sequence > 100) return res.status(400).json({ error: 'Enter a checkpoint name and sequence from 1 to 100' });
   const current = await db.prepare('SELECT COUNT(*) AS count FROM patrol_checkpoints WHERE department_id=? AND active=1').get(deptId);
@@ -61,7 +62,8 @@ r.post('/patrol/checkpoints', auth, async (req, res) => {
 
 r.post('/patrol/rounds', auth, async (req, res) => {
   const deptId = Number((req.body || {}).department_id || req.user.department_id);
-  if (!checkDeptAccess(req.user, deptId) || !(await isSecurity(deptId))) return res.status(400).json({ error: 'Choose the active Security department' });
+  if (!checkDeptAccess(req.user, deptId)) return res.status(403).json({ error: 'No access to this department' });
+  if (!(await isSecurity(deptId))) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (req.user.role === 'auditor' || req.user.department_id !== deptId) return res.status(403).json({ error: 'Patrol rounds can only be started by a Security employee' });
   const first = await db.prepare('SELECT id FROM patrol_checkpoints WHERE department_id=? AND active=1 ORDER BY sequence LIMIT 1').get(deptId);
   if (!first) return res.status(400).json({ error: 'Add at least one active checkpoint before starting a patrol' });
@@ -81,7 +83,8 @@ r.post('/patrol/rounds', auth, async (req, res) => {
 r.post('/patrol/rounds/:id/scan', auth, async (req, res) => {
   const round = await selectRound(req.params.id).get(req.params.id);
   if (!round) return res.status(404).json({ error: 'Patrol round not found' });
-  if (!checkDeptAccess(req.user, Number(round.department_id)) || !(await isSecurity(Number(round.department_id)))) return res.status(403).json({ error: 'No access to this patrol' });
+  if (!checkDeptAccess(req.user, Number(round.department_id))) return res.status(403).json({ error: 'No access to this patrol' });
+  if (!(await isSecurity(Number(round.department_id)))) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (round.user_id !== req.user.id && !canManageDept(req.user, round.department_id)) return res.status(403).json({ error: 'Only the patrol officer or Security supervisor can record scans' });
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors cannot scan checkpoints' });
   if (round.status !== 'in_progress') return res.status(409).json({ error: 'This patrol is not in progress' });
@@ -139,6 +142,8 @@ r.post('/patrol/rounds/:id/cancel', auth, async (req, res) => {
   if (!reason || reason.length > 500) return res.status(400).json({ error: 'Enter a cancellation reason up to 500 characters' });
   const round = await db.prepare('SELECT id,department_id,user_id,status FROM patrol_rounds WHERE id=?').get(req.params.id);
   if (!round) return res.status(404).json({ error: 'Patrol round not found' });
+  if (!canAccessDept(req.user, round.department_id)) return res.status(403).json({ error: 'No access to this patrol' });
+  if (!(await isSecurity(round.department_id))) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (round.user_id !== req.user.id && !canManageDept(req.user, round.department_id)) return res.status(403).json({ error: 'Only the patrol officer or Security supervisor can cancel this patrol' });
   if (round.status !== 'in_progress') return res.status(409).json({ error: 'This patrol is no longer in progress' });
   const changed = await db.prepare(`UPDATE patrol_rounds SET status='cancelled',completed_at=? WHERE id=? AND status='in_progress'`).run(now(), round.id);
@@ -153,6 +158,8 @@ r.post('/patrol/alerts/:id/resolve', auth, async (req, res) => {
   if (!note || note.length > 500) return res.status(400).json({ error: 'Enter a resolution note up to 500 characters' });
   const alert = await db.prepare('SELECT id,department_id,status FROM patrol_alerts WHERE id=?').get(req.params.id);
   if (!alert) return res.status(404).json({ error: 'Patrol alert not found' });
+  if (!canAccessDept(req.user, alert.department_id)) return res.status(403).json({ error: 'No access to this patrol alert' });
+  if (!(await isSecurity(alert.department_id))) return res.status(404).json({ error: 'Security module is not enabled for this department', code: 'department_module_disabled' });
   if (!canManageDept(req.user, alert.department_id)) return res.status(403).json({ error: 'Only a Security supervisor, head or owner can resolve alerts' });
   if (alert.status !== 'open') return res.status(409).json({ error: 'This alert is already resolved' });
   const at = now(); let changed;
