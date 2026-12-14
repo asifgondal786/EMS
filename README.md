@@ -226,7 +226,7 @@ The current roadmap and deployment status are summarized in [docs/PROMPT.md](./d
 
 **Offline PIN vault (in progress):** the first policy/schema phase adds a default-off owner setting and server-only device/session metadata. It does not enable offline unlock or enrollment; encryption, enrollment, and unlock remain planned. See the [offline login PIN design](./docs/design/offline-login-pin.md).
 
-**Awaiting design/product decisions (ROADMAP-1):** OnlyOffice/Collabora and spreadsheet editor choice; real biometric device/vendor protocol; SMS/WhatsApp provider, production consent capture, notification event triggers and worker host; employee scoring policy and AI provider/data policy; and multi-tenant isolation, organization roles and white-label approach.
+**Awaiting design/product decisions (ROADMAP-1):** OnlyOffice/Collabora and spreadsheet editor choice; real biometric device/vendor protocol; SMS/WhatsApp provider, production consent capture, notification event triggers and worker host; employee scoring policy and AI provider/data policy ([design proposal](./docs/scoring-ai-design.md)); and multi-tenant isolation, organization roles and white-label approach.
 
 **Other known future work:** actual biometric hardware integration, richer document editing, WhatsApp/SMS delivery, performance scoring and AI summaries, and multi-tenant SaaS. PostgreSQL support is already implemented; the old SQLite-to-PostgreSQL roadmap wording is historical.
 

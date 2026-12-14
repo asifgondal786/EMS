@@ -49,6 +49,7 @@ The Traccar integration and worker are implemented and tested with a fake loopba
 **Phase F - Clerical & Accounts (core complete):** F1 provides a template library with placeholders, versioned draft -> review -> approve -> issue documents with locked PDFs, and a diary/dispatch register. F2 provides the Accounts chart, balanced double-entry documents, monthly periods, maker-checker approval, immutable posting and reversals, trial balance, and monthly salary payroll with roster-based absences and manual adjustments. Remaining work: OnlyOffice/Collabora editing and richer document/spreadsheet integration.
 **Phase G - Intelligence & scale:** performance score from task data (timeliness, rework) visible to the employee; AI daily summary (LLM API) in Urdu/English;
 WhatsApp Business / SMS notices; multi-tenant organizations; feature flags per organization; white-label. SQLite and PostgreSQL backends and migration tests already exist; the old SQLite-to-PostgreSQL migration item is complete and should not be treated as unimplemented.
+The scoring/AI portion has a design-only proposal in [docs/scoring-ai-design.md](./scoring-ai-design.md); it does not authorize scoring code or external model calls.
 
 ## Current roadmap status (2026-12-13)
 
