@@ -172,7 +172,7 @@ Both `raw.sql` and `clean.sql` contain password hashes. Keep them outside the re
 
 For persistent camera-health and Traccar worker setup, see the [VPS worker runbook](./docs/vps-workers-runbook.md).
 
-Vercel is a public showcase only and must use a separate staging Supabase project with demo data, never the production database.
+The repository's Vercel deployment guidance describes a public showcase using a separate staging Supabase project with demo data, not a production database. **Owner-reported deployment status:** free Vercel and Supabase tiers are in use, and the app is also deployed on Docker Engine; no VPS is currently available. This status is owner-reported, not independently verified. **NEEDS DECISION:** confirm the live Vercel role (showcase/deployment preview, staging, or a separately provisioned production target); the repository guidance does not establish which is currently in use.
 - Do not rely on the hourly rules or six-hour expiry timers in serverless functions; they are not a durable scheduler.
 - Socket.IO is initialized only by the standalone server, not by the Vercel Express export.
 - Task-proof files still use local disk and are not durable across serverless instances. Voice notes use the private `ecms-chat-voice` Supabase Storage bucket when `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and the voice-note migration are configured; otherwise they remain unavailable on Vercel.
@@ -239,7 +239,7 @@ The current roadmap and deployment status are summarized in [docs/PROMPT.md](./d
 **Implemented without VPS:** private custom-field file/photo storage and downloads use the `ecms-field-files` Supabase Storage bucket when configured. Migration `20261214120000_custom_field_files.sql` and bucket `ecms-field-files` are owner-reported as applied in production. The repository does not verify remote Supabase or production state. Files are not malware-scanned and remain internal-use-only until scanning and quarantine are approved. See [Custom Fields](./docs/CUSTOM-FIELDS.md).
 
 **NEEDS DECISION (implementation remains gated):**
-- Offline PIN retention/vault-expiry semantics and legacy plaintext/quota conversion behavior remain open ([design](./docs/design/offline-login-pin.md), section 13). Eligible roles, replacement revocation and clock rollback are already recorded. The client vault/offline unlock is not implemented.
+- Offline PIN maximum length and clock-drift tolerance/recovery details remain open ([design](./docs/design/offline-login-pin.md), section 13). Seven-day expiry, legacy conversion failure/quota handling, eligible roles, replacement revocation, and fail-closed clock rollback are decided. The client vault/offline unlock is not implemented.
 - Custom-field-file orphan cleanup policy: retention age, grace/quarantine period, audit/history protection and manual versus scheduled cleanup.
 - Fault Tickets visibility: keep the broad current visibility or restrict it to department roles/reporting relationships.
 - OnlyOffice/Collabora editor protocol and license, canonical editable format, and spreadsheet integration ([design](./docs/onlyoffice-design.md)).

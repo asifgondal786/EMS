@@ -68,6 +68,8 @@ ROADMAP-2 delivered documentation synchronization, the English/Urdu 380px layout
 
 The offline PIN client-vault design, state machine, threat matrix and threat-test plan are complete in [offline-login-pin.md](./design/offline-login-pin.md). Implementation is not approved and no vault code or migration is included.
 
+**Owner-reported deployment status:** free Vercel and Supabase tiers are in use; the app is also deployed on Docker Engine; no VPS is currently available. This is not independently verified. The live Vercel role remains a decision.
+
 ### Pending / Blocked — wait for a VPS
 
 Do not implement these until a VPS is available; then begin the corresponding hosting/worker work:
@@ -79,7 +81,7 @@ Do not implement these until a VPS is available; then begin the corresponding ho
 
 ### NEEDS DECISION — not approved for implementation
 
-- Offline PIN retention/vault-expiry semantics and legacy plaintext/quota conversion behavior (see section 13 of the [offline PIN design](./design/offline-login-pin.md)).
+- Offline PIN maximum length and clock-drift tolerance/recovery details (see section 13 of the [offline PIN design](./design/offline-login-pin.md)); seven-day expiry, legacy conversion failure/quota handling, and sixth-attempt wipe behavior are decided.
 - Orphan cleanup policy: retention age, grace/quarantine period, audit/history protection, and manual versus scheduled cleanup.
 - Fault Tickets visibility: retain broad access or apply department/reporting restrictions.
 - OnlyOffice/Collabora protocol and license, canonical format, and spreadsheet integration.
