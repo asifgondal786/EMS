@@ -52,7 +52,7 @@ function testFileBackedMigrationBackup() {
     assert.deepEqual(JSON.parse(db.prepare('SELECT modules FROM departments WHERE id=1').get().modules),
       { camera_wall: true, telephone_exchange: true });
     runMigrations(db, file);
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 16);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 17);
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name='custom_field_files'").get().count, 1);
   } finally {
     db.close();

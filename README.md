@@ -38,6 +38,8 @@ Requires Node.js 22.x. Windows, Linux and macOS work (`better-sqlite3` ships pre
 
 The biometric-adapter phase provides an opt-in mock attendance event endpoint for local/test hosts only. It accepts synthetic employee references and in/out events; it does not collect or store face/fingerprint data and does not participate in login, kiosk PIN, or WebAuthn. Production and Vercel always keep the adapter disabled. See [the adapter demo guide](./docs/biometric-adapter.md) for setup and the synthetic request shape.
 
+The notification-adapter phase adds owner-managed consent and bilingual test templates, plus an auditor-redacted outbox view. It is local/test-only and mock-only; it does not send SMS or WhatsApp messages. Production and Vercel always keep the mock adapter disabled. See [the notification adapter guide](./docs/notification-adapter.md).
+
 ### Local demo logins (sirf local seed ke liye)
 
 The local SQLite demo seed creates `owner`, `auditor`, `itadmin`, `<dept>.head`
@@ -224,7 +226,7 @@ The current roadmap and deployment status are summarized in [docs/PROMPT.md](./d
 
 **Offline PIN vault (in progress):** the first policy/schema phase adds a default-off owner setting and server-only device/session metadata. It does not enable offline unlock or enrollment; encryption, enrollment, and unlock remain planned. See the [offline login PIN design](./docs/design/offline-login-pin.md).
 
-**Awaiting design/product decisions (ROADMAP-1):** OnlyOffice/Collabora and spreadsheet editor choice; real biometric device/vendor protocol; WhatsApp/SMS provider, consent and notification events; employee scoring policy and AI provider/data policy; and multi-tenant isolation, organization roles and white-label approach.
+**Awaiting design/product decisions (ROADMAP-1):** OnlyOffice/Collabora and spreadsheet editor choice; real biometric device/vendor protocol; SMS/WhatsApp provider, production consent capture, notification event triggers and worker host; employee scoring policy and AI provider/data policy; and multi-tenant isolation, organization roles and white-label approach.
 
 **Other known future work:** actual biometric hardware integration, richer document editing, WhatsApp/SMS delivery, performance scoring and AI summaries, and multi-tenant SaaS. PostgreSQL support is already implemented; the old SQLite-to-PostgreSQL roadmap wording is historical.
 

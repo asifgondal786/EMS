@@ -277,6 +277,13 @@ Object.assign(I18N.en, {
   externalEmployeeId: 'Device employee ID', selectEmployee: 'Select employee', addMapping: 'Add mapping', mappings: 'Employee mappings',
   noBiometricDevices: 'No mock devices are configured.', revoke: 'Revoke', copy: 'Copy', biometricActive: 'Active', biometricRevoked: 'Revoked',
   source: 'Source', sourceManual: 'Manual', sourceBiometric: 'Biometric (mock)',
+  notifications: 'Notifications', notificationMockOnly: 'Local/test-only mock. No SMS or WhatsApp messages are sent.',
+  notificationDisabled: 'Notifications are off by default. Enable only for local mock testing.',
+  notificationConfigured: 'Mock adapter available', notificationUnavailable: 'Mock adapter unavailable on this host.',
+  notificationEnable: 'Enable mock notices', notificationSaveTemplate: 'Save template', notificationConsent: 'Record consent',
+  notificationOptIn: 'Opted in', notificationOptOut: 'Opted out', notificationSendTest: 'Send test notice',
+  notificationOutbox: 'Outbox', notificationNoRows: 'No notification records.', notificationRetry: 'Retry mock notice',
+  notificationContact: 'International phone number', notificationNoRecipients: 'No active employee recipients.',
 });
 Object.assign(I18N.ur, {
   biometric: 'بایومیٹرک آلات', biometricDevices: 'حاضری کے آلات', biometricAdapterOff: 'موک اندراج بند ہے۔ یہ صرف مقامی یا ٹیسٹ سرور پر مصنوعی ٹیسٹنگ کے لیے دستیاب ہے۔',
@@ -285,6 +292,13 @@ Object.assign(I18N.ur, {
   externalEmployeeId: 'آلے کی ملازم آئی ڈی', selectEmployee: 'ملازم منتخب کریں', addMapping: 'میپنگ شامل کریں', mappings: 'ملازم میپنگ',
   noBiometricDevices: 'کوئی موک آلہ ترتیب نہیں دیا گیا۔', revoke: 'منسوخ کریں', copy: 'کاپی کریں', biometricActive: 'فعال', biometricRevoked: 'منسوخ',
   source: 'ذریعہ', sourceManual: 'دستی', sourceBiometric: 'بایومیٹرک (موک)',
+  notifications: 'اطلاعات', notificationMockOnly: 'صرف مقامی/ٹیسٹ موک؛ کوئی SMS یا WhatsApp پیغام نہیں بھیجا جاتا۔',
+  notificationDisabled: 'اطلاعات پہلے سے بند ہیں۔ صرف مقامی موک ٹیسٹنگ کے لیے فعال کریں۔',
+  notificationConfigured: 'موک اڈاپٹر دستیاب ہے', notificationUnavailable: 'اس سرور پر موک اڈاپٹر دستیاب نہیں۔',
+  notificationEnable: 'موک اطلاعات فعال کریں', notificationSaveTemplate: 'سانچہ محفوظ کریں', notificationConsent: 'رضامندی درج کریں',
+  notificationOptIn: 'رضامندی دی گئی', notificationOptOut: 'رضامندی واپس', notificationSendTest: 'ٹیسٹ اطلاع بھیجیں',
+  notificationOutbox: 'آؤٹ باکس', notificationNoRows: 'اطلاع کا کوئی ریکارڈ نہیں۔', notificationRetry: 'موک اطلاع دوبارہ آزمائیں',
+  notificationContact: 'بین الاقوامی فون نمبر', notificationNoRecipients: 'کوئی فعال ملازم وصول کنندہ نہیں۔',
 });
 const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 const fieldLabel = (field) => state.lang === 'ur' && field?.label_ur ? field.label_ur : (field?.label || '');
@@ -1235,6 +1249,7 @@ function navItems() {
   if (modules.accounts) items.push(['#/accounts', '💰', t('accounts')]);
   items.push(['#/chat', '💬', t('chat')]);
   items.push(['#/attendance', '🕘', t('attendance')]);
+  if (['owner', 'auditor'].includes(state.user.role)) items.push(['#/notifications', '🔔', t('notifications')]);
   if (['owner', 'itadmin'].includes(state.user.role)) items.push(['#/biometric', '🪪', t('biometric')]);
   items.push(['#/roster', '📅', t('roster')]);
   items.push(['#/leave', '📝', t('leave')]);
@@ -1854,6 +1869,125 @@ views.biometric = async (root) => {
         await navigator.clipboard.writeText(oneTimeToken);
         toast(t('copy'));
       }
+    });
+  }
+  await load();
+};
+
+views.notifications = async (root) => {
+  const isOwner = state.user.role === 'owner';
+  if (!isOwner && state.user.role !== 'auditor') {
+    root.innerHTML = `<div class="card">${esc(t('moduleUnavailable'))}</div>`;
+    return;
+  }
+  async function load() {
+    const [status, outbox, recipients, templates, consents] = await Promise.all([
+      api('GET', '/notifications/status'),
+      api('GET', '/notifications/outbox?limit=50'),
+      isOwner ? api('GET', '/notifications/recipients') : Promise.resolve([]),
+      isOwner ? api('GET', '/notifications/templates') : Promise.resolve([]),
+      isOwner ? api('GET', '/notifications/consents') : Promise.resolve([]),
+    ]);
+    const templateFor = (language) => templates.find((item) => item.language === language);
+    root.innerHTML = `<h2>${esc(t('notifications'))}</h2>
+      <div class="card" style="margin-bottom:14px">
+        <p>${esc(t('notificationMockOnly'))}</p>
+        <p class="muted">${status.configured ? esc(t('notificationConfigured')) : esc(t('notificationUnavailable'))}
+          · ${esc(status.adapter || 'off')} · ${esc(JSON.stringify(status.counts || {}))}</p>
+        ${isOwner ? `<p class="muted">${esc(t('notificationDisabled'))}</p>
+          <label class="check"><input id="notification-enabled" type="checkbox" ${status.settings_enabled ? 'checked' : ''}> ${esc(t('notificationEnable'))}</label>` : ''}
+      </div>
+      ${isOwner ? `<div class="grid cols">
+        ${['en', 'ur'].map((language) => {
+          const template = templateFor(language) || { title: '', body: '' };
+          return `<form class="card notification-template" data-language="${language}">
+            <h3>${language === 'ur' ? 'اردو' : 'English'} test_notice</h3>
+            <input name="title" maxlength="100" required value="${esc(template.title)}" aria-label="Template title">
+            <textarea name="body" maxlength="500" required aria-label="Template body" ${language === 'ur' ? 'dir="rtl"' : ''}>${esc(template.body)}</textarea>
+            <button class="btn sec sm">${esc(t('notificationSaveTemplate'))}</button>
+          </form>`;
+        }).join('')}
+      </div>
+      <div class="card" style="margin-top:14px"><h3>${esc(t('notificationConsent'))}</h3>
+        <form id="notification-consent-form" class="row">
+          <select name="user_id" required><option value="">${esc(t('selectEmployee'))}</option>
+            ${recipients.map((item) => `<option value="${item.id}" data-phone="${esc(item.phone || '')}">${esc(item.department_name || '')} · ${esc(item.full_name)}</option>`).join('')}</select>
+          <select name="channel"><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option></select>
+          <input name="contact" type="tel" required maxlength="20" placeholder="${esc(t('notificationContact'))}" class="grow">
+          <select name="opted_in"><option value="true">${esc(t('notificationOptIn'))}</option><option value="false">${esc(t('notificationOptOut'))}</option></select>
+          <button class="btn sec sm">${esc(t('notificationConsent'))}</button>
+        </form>
+        ${recipients.length ? '' : `<p class="muted">${esc(t('notificationNoRecipients'))}</p>`}
+        <div class="tablewrap"><table><tr><th>Employee</th><th>Channel</th><th>${esc(t('notificationContact'))}</th><th>Status</th></tr>
+          ${consents.map((item) => `<tr><td>${esc(item.full_name)}</td><td>${esc(item.channel)}</td><td>${esc(item.contact)}</td><td>${esc(item.status)}</td></tr>`).join('') || `<tr><td colspan="4" class="muted">${esc(t('notificationNoRows'))}</td></tr>`}
+        </table></div>
+      </div>
+      <div class="card" style="margin-top:14px"><h3>${esc(t('notificationSendTest'))}</h3>
+        <form id="notification-test-form" class="row">
+          <select name="recipient_id" required><option value="">${esc(t('selectEmployee'))}</option>
+            ${recipients.map((item) => `<option value="${item.id}">${esc(item.department_name || '')} · ${esc(item.full_name)}</option>`).join('')}</select>
+          <select name="channel"><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option></select>
+          <select name="language"><option value="en">English</option><option value="ur">اردو</option></select>
+          <button class="btn green sm">${esc(t('notificationSendTest'))}</button>
+        </form>
+      </div>` : ''}
+      <div class="card" style="margin-top:14px"><h3>${esc(t('notificationOutbox'))}</h3>
+        <div class="tablewrap"><table><tr>${isOwner ? '<th>Employee</th>' : ''}<th>Channel</th><th>Template</th><th>Status</th><th>Attempts</th><th>Error</th><th>Updated</th>${isOwner ? '<th></th>' : ''}</tr>
+          ${outbox.rows.map((item) => `<tr>${isOwner ? `<td>${esc(item.full_name)}</td>` : ''}<td>${esc(item.channel)}</td><td>${esc(item.template_key)} · ${esc(item.language)}</td><td>${esc(item.status)}</td><td>${esc(item.attempts)}</td><td>${esc(item.last_error_code || '—')}</td><td>${esc(item.updated_at)}</td>${isOwner ? `<td>${['dead', 'retry'].includes(item.status) ? `<button class="btn sec sm" data-notification-retry="${esc(item.id)}">${esc(t('notificationRetry'))}</button>` : ''}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${isOwner ? 8 : 6}" class="muted">${esc(t('notificationNoRows'))}</td></tr>`}
+        </table></div>
+      </div>`;
+    $('#notification-enabled', root)?.addEventListener('change', guard(async (event) => {
+      const checkbox = event.currentTarget;
+      try {
+        await api('PUT', '/notifications/settings', { enabled: checkbox.checked });
+        await load();
+      } catch (error) {
+        checkbox.checked = !checkbox.checked;
+        throw error;
+      }
+    }));
+    $$('.notification-template', root).forEach((form) => {
+      form.onsubmit = guard(async (event) => {
+        event.preventDefault();
+        await api('PUT', `/notifications/templates/test_notice/${form.dataset.language}`, {
+          title: form.elements.title.value, body: form.elements.body.value,
+        });
+        toast(t('notificationSaveTemplate'));
+        await load();
+      });
+    });
+    $('#notification-consent-form', root)?.addEventListener('change', (event) => {
+      if (event.target.name === 'user_id') {
+        const selected = event.target.selectedOptions[0];
+        if (selected.dataset.phone) event.currentTarget.elements.contact.value = selected.dataset.phone;
+      }
+    });
+    $('#notification-consent-form', root)?.addEventListener('submit', guard(async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      await api('PUT', `/notifications/consents/${form.elements.user_id.value}/${form.elements.channel.value}`, {
+        contact: form.elements.contact.value, opted_in: form.elements.opted_in.value === 'true',
+      });
+      toast(t('notificationConsent'));
+      await load();
+    }));
+    $('#notification-test-form', root)?.addEventListener('submit', guard(async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      await api('POST', '/notifications/test', {
+        recipient_id: Number(form.elements.recipient_id.value),
+        channel: form.elements.channel.value,
+        language: form.elements.language.value,
+        idempotency_key: newMutationId(),
+      });
+      toast(t('notificationSendTest'));
+      await load();
+    }));
+    root.onclick = guard(async (event) => {
+      const button = event.target.closest('[data-notification-retry]');
+      if (!button || !confirm(t('notificationRetry') + '?')) return;
+      await api('POST', `/notifications/outbox/${button.dataset.notificationRetry}/retry`, {});
+      await load();
     });
   }
   await load();

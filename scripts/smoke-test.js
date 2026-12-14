@@ -14,6 +14,7 @@ for (const key of Object.keys(process.env)) {
 process.env.SSR_CAMERA_HEALTH_WORKER_ENABLED = '';
 process.env.TRACCAR_SYNC_WORKER_ENABLED = '';
 process.env.ECMS_BIOMETRIC_ADAPTER = '';
+process.env.ECMS_NOTIFICATION_ADAPTER = '';
 const privateDocumentDir = fs.mkdtempSync(path.join(os.tmpdir(), `ems-private-documents-smoke-${process.pid}-`));
 const privateFieldFileDir = fs.mkdtempSync(path.join(os.tmpdir(), `ems-field-files-smoke-${process.pid}-`));
 process.env.PRIVATE_DOCUMENT_DIR = privateDocumentDir;
@@ -147,7 +148,7 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal(legacy.prepare('SELECT type FROM field_defs WHERE id=1').get().type, 'multiselect');
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM employee_trades WHERE user_id=1 AND trade_id=1').get().n, 1);
     assert.equal(legacy.prepare("SELECT COUNT(*) AS n FROM records_fts WHERE records_fts MATCH 'camera'").get().n, 1);
-    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 16);
+    assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 17);
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM sqlite_master WHERE type=? AND name=?').get('table', 'custom_field_files').n, 1);
     assert.equal(legacy.prepare('SELECT COUNT(*) AS n FROM sqlite_master WHERE type=? AND name=?').get('table', 'offline_login_devices').n, 1);
     assert.equal(legacy.prepare('SELECT device_id FROM auth_sessions LIMIT 1').get()?.device_id ?? null, null);
@@ -816,6 +817,133 @@ const ok = (name) => console.log('  PASS', name);
     assert.equal((await api('POST', '/api/biometric/events', biometricInEvent, null, deviceAuth)).status, 401);
     process.env.ECMS_BIOMETRIC_ADAPTER = '';
     ok('default-off synthetic biometric ingestion, admin-only mapping, hashed device tokens, idempotent raw IDs and attendance source');
+    let notificationStatus = await api('GET', '/api/notifications/status', null, 'owner');
+    assert.equal(notificationStatus.status, 200);
+    assert.equal(notificationStatus.data.enabled, false);
+    assert.equal(notificationStatus.data.settings_enabled, false);
+    assert.equal(notificationStatus.data.configured, false);
+    const notificationAdapter = require('../server/notification-adapter');
+    process.env.ECMS_NOTIFICATION_ADAPTER = 'mock';
+    assert.equal(notificationAdapter.getAdapter().name, 'mock');
+    const originalNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    assert.equal(notificationAdapter.getAdapter(), null);
+    process.env.NODE_ENV = originalNodeEnv;
+    const priorNotificationVercel = process.env.VERCEL;
+    process.env.VERCEL = '1';
+    assert.equal(notificationAdapter.getAdapter(), null);
+    if (priorNotificationVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = priorNotificationVercel;
+    process.env.ECMS_NOTIFICATION_ADAPTER = '';
+    assert.equal((await api('GET', '/api/notifications/templates', null, 'auditor')).status, 403);
+    assert.equal((await api('GET', '/api/notifications/consents', null, 'tech.head')).status, 403);
+    assert.equal((await api('PUT', '/api/notifications/settings', { enabled: true }, 'tech.head')).status, 403);
+    const unavailableNotifications = await api('PUT', '/api/notifications/settings', { enabled: true }, 'owner');
+    assert.equal(unavailableNotifications.status, 503);
+    assert.equal(unavailableNotifications.data.code, 'notification_adapter_unavailable');
+    const notificationOwnerId = (await db.prepare("SELECT id FROM users WHERE username='owner'").get()).id;
+    const priorEmployeePhone = (await db.prepare('SELECT phone FROM users WHERE id=?').get(elec.id)).phone;
+    const notificationPhone = '+15550001111';
+    await db.prepare('UPDATE users SET phone=? WHERE id=?').run(notificationPhone, elec.id);
+    process.env.ECMS_NOTIFICATION_ADAPTER = 'mock';
+    assert.equal((await api('PUT', '/api/notifications/settings', { enabled: true }, 'owner')).status, 200);
+    assert.equal((await api('GET', '/api/notifications/templates', null, 'owner')).data.length, 2);
+    assert.equal((await api('GET', '/api/notifications/recipients', null, 'tech.head')).status, 403);
+    assert.equal((await api('PUT', '/api/notifications/templates/test_notice/en', {
+      title: 'Invalid {{last_name}}', body: 'Hello {{first_name}}',
+    }, 'owner')).status, 400);
+    const updatedNotificationTemplate = await api('PUT', '/api/notifications/templates/test_notice/en', {
+      title: 'Test notice for {{first_name}}', body: 'Synthetic message for {{first_name}}.',
+    }, 'owner');
+    assert.equal(updatedNotificationTemplate.status, 200);
+    assert.equal(updatedNotificationTemplate.data.version, 2);
+    assert.equal((await api('PUT', `/api/notifications/consents/${elec.id}/sms`, {
+      contact: notificationPhone, opted_in: true,
+    }, 'owner')).status, 200);
+    const notificationRequest = {
+      recipient_id: elec.id, channel: 'sms', language: 'en',
+      idempotency_key: 'notification-smoke-idempotency-001',
+    };
+    const mockNotice = await api('POST', '/api/notifications/test', notificationRequest, 'owner');
+    assert.equal(mockNotice.status, 201);
+    assert.equal(mockNotice.data.outbox.status, 'delivered');
+    const duplicateNotice = await api('POST', '/api/notifications/test', notificationRequest, 'owner');
+    assert.equal(duplicateNotice.status, 200);
+    assert.equal(duplicateNotice.data.duplicate, true);
+    assert.equal((await api('POST', '/api/notifications/test', {
+      ...notificationRequest, idempotency_key: 'notification-smoke-idempotency-002',
+    }, 'tech.head')).status, 403);
+    assert.equal((await api('GET', '/api/notifications/consents', null, 'auditor')).status, 403);
+    const auditorOutbox = await api('GET', '/api/notifications/outbox?limit=50', null, 'auditor');
+    assert.equal(auditorOutbox.status, 200);
+    assert(auditorOutbox.data.rows.length > 0);
+    assert.equal(auditorOutbox.data.rows[0].recipient_id, undefined);
+    assert.equal(auditorOutbox.data.rows[0].full_name, undefined);
+    assert.equal(auditorOutbox.data.rows[0].id, undefined);
+    assert.equal(auditorOutbox.data.rows[0].contact, undefined);
+    assert.equal((await api('GET', '/api/notifications/outbox?limit=50', null, 'tech.head')).status, 403);
+    assert.equal((await api('PUT', `/api/notifications/consents/${elec.id}/whatsapp`, {
+      contact: notificationPhone, opted_in: true,
+    }, 'owner')).status, 200);
+    const notifications = require('../server/notifications');
+    const retryNotice = await notifications.queueTestNotice({
+      recipientId: elec.id, channel: 'whatsapp', language: 'en',
+      idempotencyKey: 'notification-smoke-retry-001', actorId: notificationOwnerId,
+    });
+    let fakeTime = Date.now();
+    const failingMock = { send: async () => { throw Object.assign(new Error('synthetic failure'), { code: 'synthetic_failure' }); } };
+    let retriedRow;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      retriedRow = await notifications.processOutboxItem(retryNotice.row.id, failingMock, () => new Date(fakeTime));
+      if (attempt < 4) fakeTime = Date.parse(retriedRow.next_attempt_at);
+    }
+    assert.equal(retriedRow.status, 'dead');
+    assert.equal(retriedRow.attempts, 5);
+    const manuallyRetried = await api('POST', `/api/notifications/outbox/${retryNotice.row.id}/retry`, {}, 'owner');
+    assert.equal(manuallyRetried.status, 200);
+    assert.equal(manuallyRetried.data.status, 'delivered');
+    assert.equal(manuallyRetried.data.attempts, 1);
+    assert.equal((await api('POST', `/api/notifications/outbox/${retryNotice.row.id}/retry`, {}, 'owner')).status, 409);
+    assert.equal((await api('POST', `/api/notifications/outbox/${retryNotice.row.id}/retry`, {}, 'tech.head')).status, 403);
+    const hourlyLimit = await api('POST', '/api/notifications/test', {
+      ...notificationRequest, idempotency_key: 'notification-smoke-idempotency-004',
+    }, 'owner');
+    assert.equal(hourlyLimit.status, 429);
+    const notificationSupervisor = (await db.prepare("SELECT id,phone FROM users WHERE username='tech.sup'").get());
+    const supervisorPhone = '+15550002222';
+    await db.prepare('UPDATE users SET phone=? WHERE id=?').run(supervisorPhone, notificationSupervisor.id);
+    assert.equal((await api('PUT', `/api/notifications/consents/${notificationSupervisor.id}/sms`, {
+      contact: supervisorPhone, opted_in: true,
+    }, 'owner')).status, 200);
+    const dailyWindow = `global:${new Date().toISOString().slice(0, 10)}`;
+    const priorDailyLimit = await db.prepare('SELECT count,updated_at FROM notification_rate_limits WHERE window_key=?').get(dailyWindow);
+    const dailyUpdatedAt = new Date().toISOString();
+    await db.prepare(`INSERT INTO notification_rate_limits(window_key,count,updated_at) VALUES(?,20,?)
+      ON CONFLICT(window_key) DO UPDATE SET count=excluded.count,updated_at=excluded.updated_at`)
+      .run(dailyWindow, dailyUpdatedAt);
+    const dailyLimit = await api('POST', '/api/notifications/test', {
+      recipient_id: notificationSupervisor.id, channel: 'sms', language: 'en',
+      idempotency_key: 'notification-smoke-daily-limit-001',
+    }, 'owner');
+    assert.equal(dailyLimit.status, 429);
+    if (priorDailyLimit) {
+      await db.prepare('UPDATE notification_rate_limits SET count=?,updated_at=? WHERE window_key=?')
+        .run(priorDailyLimit.count, priorDailyLimit.updated_at, dailyWindow);
+    } else {
+      await db.prepare('DELETE FROM notification_rate_limits WHERE window_key=?').run(dailyWindow);
+    }
+    await db.prepare('UPDATE users SET phone=? WHERE id=?').run(notificationSupervisor.phone, notificationSupervisor.id);
+    assert.equal((await api('PUT', `/api/notifications/consents/${elec.id}/sms`, {
+      contact: notificationPhone, opted_in: false,
+    }, 'owner')).status, 200);
+    const optedOutNotice = await api('POST', '/api/notifications/test', {
+      ...notificationRequest, idempotency_key: 'notification-smoke-idempotency-003',
+    }, 'owner');
+    assert.equal(optedOutNotice.status, 409);
+    assert.equal((await api('PUT', '/api/notifications/settings', { enabled: false }, 'owner')).status, 200);
+    process.env.ECMS_NOTIFICATION_ADAPTER = '';
+    await db.prepare('UPDATE users SET phone=? WHERE id=?').run(priorEmployeePhone, elec.id);
+    ok('default-off mock notifications, owner-only settings/consent/templates/send/retry, auditor redaction, idempotency and retry/dead-letter handling');
     r = await api('POST', '/api/shifts', { department_id: tech.id, name: 'Day shift', starts_at: '08:00', ends_at: '16:00' }, 'tech.sup');
     assert.equal(r.status, 201); const shiftId = r.data.id;
     r = await api('POST', '/api/roster', { user_id: elec.id, shift_id: shiftId, shift_date: '2026-12-05', post: 'Gate A', note: 'Main entrance' }, 'tech.sup');

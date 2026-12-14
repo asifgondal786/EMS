@@ -9,6 +9,7 @@
     "backup": "node server/backup.js",
     "db:migrate:supabase": "node server/migrate-supabase.js",
     "provision:owner": "node server/provision-owner.js",
+    "worker:notifications": "node server/notification-worker.js",
     "test": "node scripts/label-audit.js && node scripts/test-supabase-isolation.js && node scripts/smoke-test.js",
     "test:ui": "node scripts/ui-smoke-test.js",
     "test:pg": "node scripts/test-pg.js",

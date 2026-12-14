@@ -26,6 +26,7 @@ const idTables = new Set([
   'chart_of_accounts', 'accounting_periods', 'accounting_documents', 'accounting_document_lines',
   'payroll_profiles', 'payroll_runs', 'payroll_run_items',
   'biometric_devices', 'biometric_employee_mappings',
+  'notification_consents',
 ]);
 
 function prepareSql(sql) {
