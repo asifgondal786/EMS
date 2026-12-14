@@ -32,16 +32,17 @@ The PIN unlocks local data only. It is not a server login, does not mint or rest
 
 The proposed device PIN must remain distinct from the existing kiosk PIN: the kiosk PIN is checked by the server and creates a server session; the offline device PIN is checked locally and must never create one.
 
-## 3. Threat model
+## 3. Threat model and security boundaries
 
 | Threat | What the design helps with | What it does not solve |
 |---|---|---|
-| Lost or stolen locked device | Encrypted chat/outbox content; PIN-derived wrapping key; idle lock; server-side device revocation when the device next connects. | A short PIN can be guessed against a copied IndexedDB database. Remote revocation cannot reach a device that stays offline. |
-| Shared PC | Per-user vaults, explicit device enrollment, logout wipe, an idle lock, and no token in IndexedDB reduce casual cross-user exposure. | A shared OS account/browser profile, browser extensions, or another user with access to an unlocked session can inspect data. |
-| XSS | Encryption protects stored ciphertext while locked. Existing escaping/CSP remain important defense-in-depth. | Same-origin script executing while unlocked can read rendered/decrypted data and can capture the PIN at entry. Client encryption is not an XSS boundary. |
-| Malware / compromised OS | A locked vault raises the bar for copying raw browser storage. | Keyloggers can capture the PIN; malware can inspect memory, browser internals, screen content, or data after unlock. |
-| PIN brute force | A high-cost KDF, a longer PIN, and local delays deter casual guesses. | An attacker can copy the vault, reset the local attempt counter, and try guesses offline. Browser-side lockout cannot be made tamper-proof. |
-| Shoulder surfing | Mask PIN input, avoid displaying it, and provide an explicit lock action. | Someone observing PIN entry or the screen can learn the PIN or cached messages. |
+| Lost or stolen device | Keep the vault locked by default after startup/backgrounding; encrypt cached chat and outbox with a random DEK; allow online device revocation and short retention. | A device that remains offline cannot receive revocation. A short PIN and copied vault permit offline guessing; local wipe is not a remote wipe. |
+| Shared device/profile | Isolate records by user and device; require an explicit unlock; lock on user switch, idle, or background; do not inspect, sync, or delete another user's queue. | Another person using the same OS account can inspect an unlocked browser, install extensions, or copy browser storage. IndexedDB does not provide OS-user isolation. |
+| Stolen IndexedDB/profile copy | Encrypt the full chat and outbox payload; keep the DEK wrapped by a key derived from a salted, deliberately slow PIN KDF; bind ciphertext to user/device/record metadata. | A copied vault can be attacked offline. Client-side backoff can be rolled back with the database copy; metadata still leaks approximate record count and timing. |
+| PIN brute force | Use a random per-device salt, benchmarked slow KDF, a blocklist, uniform unlock errors, and local backoff/wipe policy. | Six-to-eight numeric digits have limited entropy. A determined attacker can clone/reset local state and parallelize guesses; this is not server-enforced account lockout. |
+| XSS or malicious same-origin code | Encryption protects storage while locked; preserve output escaping, CSP, dependency review, and do not render decrypted content before successful unlock. | Script executing in the origin while unlocked can read plaintext, capture the PIN, or use the authenticated browser. Client-side encryption is not an XSS boundary. |
+| Malware / compromised OS | A locked vault raises the bar for casual inspection of browser storage. | Keyloggers can capture the PIN; malware can inspect process memory, browser internals, screenshots, and content after unlock. |
+| Shoulder surfing | Mask PIN input, never display it, avoid autocomplete, and provide a clear manual lock control. | Someone observing PIN entry or an unlocked screen can learn the PIN or cached messages. |
 
 Use OS disk encryption and a private OS account as the primary device-level controls. Do not describe the browser PIN as equivalent to full-disk encryption.
 
@@ -50,10 +51,12 @@ Use OS disk encryption and a private OS account as the primary device-level cont
 ### Key setup
 
 1. Generate a random 256-bit data-encryption key (DEK) using `crypto.getRandomValues`.
-2. Generate a per-device random salt of at least 16 bytes.
-3. Derive a wrapping key from the PIN with WebCrypto PBKDF2-HMAC-SHA-256. Start at 600,000 iterations, benchmark on the slowest supported device, and record the KDF/version/iteration count. Do not silently downgrade parameters. Accept only 6-8 numeric digits, and reject common/easy values such as `123456`, `000000`, all-identical digits, and simple ascending/descending sequences. WebCrypto has PBKDF2 but no built-in Argon2; adding a WASM Argon2 implementation would need a separate supply-chain, performance, and memory review.
-4. Wrap the DEK with AES-GCM-256 under the derived key using a fresh 96-bit IV and the 128-bit authentication tag. Store only the salt, KDF parameters, wrap IV, and wrapped DEK; never store the PIN or derived wrapping key.
+2. Generate a per-device random salt of at least 16 bytes. Never reuse a salt across devices or vault re-enrollments.
+3. Derive the wrapping key from the PIN with WebCrypto PBKDF2-HMAC-SHA-256, using the salt and a versioned work factor. Start at 600,000 iterations, benchmark on the slowest supported device, and record the KDF/version/iteration count. The KDF output is the AES key; do not store a separate PIN hash/verifier, which would provide another offline guessing oracle. The authenticated unwrap operation is the local PIN check. Do not silently downgrade parameters. Accept only 6–8 numeric digits, and reject common/easy values such as `123456`, `000000`, all-identical digits, and simple ascending/descending sequences. WebCrypto has PBKDF2 but no built-in Argon2; adding a WASM Argon2 implementation needs a separate supply-chain, performance, and memory review.
+4. Wrap the DEK with AES-GCM-256 under the derived key using a fresh 96-bit IV and 128-bit authentication tag. Store only the salt, KDF parameters, wrap IV, and wrapped DEK; never store the PIN or derived wrapping key.
 5. Import the unlocked DEK as a non-extractable AES-GCM key for record operations. Keep it only in memory while unlocked; do not persist a plaintext DEK or a reusable derived key in IndexedDB.
+
+The wrapping key is a salted, slow PIN-derived cryptographic key, not an authentication credential. Enrollment and unlock must be benchmarked on low-end supported Android hardware. Set a documented minimum KDF cost; if a future version changes that cost, version the format and require an explicit migration rather than silently weakening it. Failed unwraps must return the same user-visible error whether the PIN is wrong or vault metadata is damaged.
 
 ### Encrypt-at-rest records
 
@@ -74,16 +77,24 @@ Enrollment must convert existing plaintext v2 cache/outbox records before it rep
 
 IndexedDB cannot guarantee forensic erasure. Old browser/OS snapshots, backups, storage copies, or flash blocks may retain plaintext written before enrollment.
 
-## 5. Enrollment flow (online only)
+## 5. Enrollment flow and audit (online only)
 
 1. User signs in online with the normal account password. Do not allow enrollment from a kiosk-PIN session or from a PIN-unlocked/offline state.
-2. Require a fresh password confirmation for enrollment; rate-limit and audit it. Ask for a recognizable device name, such as "Front desk laptop".
-3. Client asks the server to enroll the device. Proposed endpoints:
+2. Require a fresh password confirmation for enrollment; rate-limit the server endpoint. Ask for a recognizable device name, such as "Front desk laptop". Never accept enrollment from a kiosk-PIN session or an offline-unlocked vault.
+3. Client asks the server to enroll the device. The owner-controlled, default-off policy is exposed separately by the Phase 1 `GET/PUT /api/auth/offline-policy` API; only owners can view or change it. Proposed device endpoints:
    - `POST /api/auth/offline-devices` - authenticated and password-confirmed; body contains the device name. Returns a non-secret device ID and enrollment status.
    - `GET /api/auth/offline-devices` - list the current user's active/revoked device names and timestamps.
    - `DELETE /api/auth/offline-devices/:id` - revoke one of the current user's devices; require recent password confirmation and audit the action.
 4. Server stores no PIN, PIN hash, salt, wrapped DEK, or plaintext chat data. The client generates the DEK, wraps it with the PIN-derived key, migrates local cache/outbox, and only then marks the local vault enrolled. If local crypto or migration fails, revoke the just-created server record.
 5. Require a previously cached app shell and a successfully encrypted vault before advertising offline unlock.
+
+### Audit and device lifecycle
+
+- Audit successful enrollment, replacement/revocation, policy changes, and server-side device/session binding changes. Include actor, opaque device ID, user ID, timestamp, and the change reason; never include a PIN, PIN-derived value, DEK, wrapped DEK, salt, token, or cached message text.
+- A user's device list may expose only that same user's device names and lifecycle timestamps. Administrative policy is owner-only; device-management endpoints are self-service and must not let an owner, IT administrator, auditor, head, or supervisor browse another user's vault metadata.
+- Enrolling a replacement must be transactional: revoke the old device and all refresh sessions bound to it before the new device can become active. Return an explicit result if session revocation or local vault conversion fails; never report enrollment success while the old device remains active.
+- Record only successful unlock/re-authentication as a server last-seen event after reconnect. Offline PIN failures stay local; do not send PIN attempts or cached content to the server. Rate-limit password-confirmed enrollment/revocation endpoints and audit denied or suspicious device-management requests without recording secrets.
+- Revocation blocks future refresh/session use as soon as the server processes it. The next successful online contact must compare device status and policy before any outbox replay; an offline device cannot be remotely erased until it reconnects.
 
 ### Proposed server data
 
@@ -91,7 +102,7 @@ Names are proposals to validate against the schema during implementation:
 
 - New `offline_login_devices`: UUID ID, `user_id` FK, display name, created/last-seen timestamps, and `revoked_at`. No PIN or cryptographic secret.
 - Add nullable `device_id` FK to `auth_sessions` so a device can be associated with sessions and all of its refresh/access sessions can be revoked together.
-- Store the organization enable/role policy in an existing settings mechanism if one is suitable; otherwise add a small policy record.
+- Store the current single-organization enable flag and maximum age in the existing Phase 1 `offline_login_policy` row (`id=1`); the owner-only `/api/auth/offline-policy` API exposes it. Role eligibility stays a fixed server-side allowlist, not a client-editable policy field.
 - Add an index for active devices by user and sessions by device. Add audit events for enroll, rename, revoke, and policy changes.
 
 The SQLite migration runner and a new additive Postgres migration/schema update must stay in parity. These tables are server-only: enable PostgreSQL RLS and add no public Data API policies. EMS connects with its server database role and authenticates users through its own sessions; there is no Supabase Auth user identity for `auth.uid()` policies to bind to. Routes must enforce ownership and role checks. Adding Supabase Auth identity mapping would require a separate architecture decision.
@@ -112,18 +123,21 @@ The offline UI must not display stale role/channel data as current authorization
 
 - A PIN unlock alone never triggers replay. On connectivity, require normal online password authentication (not the device PIN and not silent refresh-cookie restoration) before syncing.
 - Server re-checks account status, current role/department access, organization policy, and device revocation. Bind the new authenticated session to the registered device ID. If revoked or no longer permitted, wipe the local vault and do not replay.
-- Only after successful full authentication may the client decrypt and replay the ordered outbox. Preserve blocked/unauthorized entries for an explicit user decision; do not silently drop them. Backfill history after replay and reconcile by client ID.
+- Only after successful full authentication may the client decrypt and replay the ordered outbox. Replay in the existing per-channel order and preserve idempotency keys/client IDs. Backfill history after replay and reconcile by client ID.
+- On a transient network/5xx failure, keep the mutation and expose retry. On authorization failure (401/403), changed role/department, revoked device, disabled policy, or expired retention, stop replay and require the appropriate online sign-in/re-enrollment flow. Do not treat authorization failures as retryable connectivity errors.
+- Preserve validation, conflict, and authorization failures for a clear user decision. Show the server's safe error and the pending operation; offer retry only where meaningful, or explicit discard. Never silently overwrite server data or discard an unsent message. For duplicate client IDs, use the existing idempotent replay/reconciliation behavior rather than creating a second message.
+- A newly fetched channel/message snapshot must be authorized by the server before entering the cache. A PIN-unlocked role/channel snapshot remains stale display data and cannot authorize a fetch, mutation, or module route.
 - A normal same-tab session with a valid access token continues using the existing authenticated flow. The new cold-offline PIN path must not bypass or weaken it.
 
 ## 7. Lockout, wipe, and idle lock
 
-Apply the decided policy per local vault: the third incorrect PIN starts a 10-minute lock; the account is not blocked. On the fifth incorrect PIN, clearly warn that one more incorrect attempt will erase the vault, cached chat, and unsent messages. On six total incorrect attempts, wipe the wrapped DEK, vault, cache, and outbox, then require online password login and enrollment again. Never silently lose queued messages before the sixth failure.
+Apply the decided policy per local vault: the first two consecutive incorrect PINs do not add a timed delay; the third starts a 10-minute local lock. The account is not blocked. Further wrong attempts must not shorten or reset an active lock. On the fifth total incorrect PIN, clearly warn that one more incorrect attempt will erase the vault, cached chat, and unsent messages. On six total incorrect attempts, wipe the wrapped DEK, vault, cache, and outbox, then require online password login and enrollment again. Never silently lose queued messages before the sixth failure. A successful unlock resets the consecutive-failure count; changing the PIN requires online password re-authentication.
 
-Persist the attempt count and lock deadline outside the encrypted records so the local UI can enforce the policy. This is a deterrent, not a tamper-proof control: a copied IndexedDB can be cloned/reset and brute-forced offline. Persisted lock deadlines also depend on the device clock; clock rollback or changing the clock can weaken the 10-minute wait.
+Persist the attempt count and lock deadline outside the encrypted records so the local UI can enforce the policy. Use bounded backoff state and a monotonic timer while the app remains open, while persisting a wall-clock deadline for restart recovery. Do not make the user wait longer than the documented lockout due solely to clock anomalies; record the uncertainty and require online revalidation if the clock moves backwards materially. This remains a deterrent, not a tamper-proof control: a copied IndexedDB can be cloned/reset and brute-forced offline. Persisted lock deadlines depend on the device clock and can be weakened by an attacker who can alter local storage or time.
 
-Provide a manual **Lock device** action. Lock after five minutes of inactivity or when the app has been backgrounded for five minutes. On lock, remove decrypted chat from the DOM, stop rendering, drop references to the key and plaintext data, and require the PIN again. JavaScript cannot promise immediate zeroization of garbage-collected memory.
+Provide a manual **Lock device** action. Lock after five minutes of inactivity or when the app has been backgrounded for five minutes. On lock, remove decrypted chat from the DOM, stop rendering, drop references to the key and plaintext data, and require the PIN again. Do not keep sensitive strings in logs, error reports, clipboard, browser notifications, or service-worker caches. JavaScript cannot promise immediate zeroization of garbage-collected memory.
 
-The vault, cache, and queued outbox have an absolute maximum age of seven days from the last successful online password re-authentication/validation. An administrator may set a shorter maximum, but cannot increase it beyond seven days. On expiry, delete the local key, cache, and outbox; communicate clearly that unsent messages will be lost. Clearing IndexedDB alone is not proof of secure physical erasure.
+The vault, cache, and queued outbox have an absolute maximum age of seven days from the last successful online password re-authentication/validation. The owner may set a shorter maximum through the global policy, but cannot increase it beyond seven days. On expiry, delete the local key, cache, and outbox; communicate clearly that unsent messages will be lost. Clearing IndexedDB alone is not proof of secure physical erasure.
 
 Explicit **Sign out and erase this device** must, after confirmation, delete the local DEK wrapper, encrypted chat cache, and queued mutations for that user/device. Preserve only a minimal `pending_server_logout` marker until the server confirms revocation (see next section). Clearing IndexedDB alone is not proof of secure physical erasure.
 
@@ -147,9 +161,9 @@ The marker is best-effort local state: clearing all site data may also remove it
 
 ## 9. Roles, policy, and data minimization
 
-- Default policy is **off**. The code-defined role values are `owner`, `head`, `supervisor`, `staff`, `field`, `auditor`, and `itadmin` (`server/routes/org.js`). Allow `head`, `supervisor`, `staff`, and `field` only within their department scope. There is no literal `operator` role in the current role list; department operators must use the existing `staff` or `field` role. Deny `owner`, `itadmin`, and `auditor`; these are also the broad-access values in `ALL_DEPT_ROLES` (`server/auth.js`).
-- An administrator-controlled online policy toggle is **off by default**. Policy changes are audited. If the policy is turned off, an enrolled device must wipe its vault, cache, and outbox the next time it comes online; it cannot receive this instruction while it stays offline. Administrative work itself is never available in PIN-offline mode.
-- Cache only the latest 60 confirmed messages per authorized channel and enforce the seven-day maximum age for the whole vault/outbox. An administrator may lower this limit, never raise it. Cache the minimum channel list needed to open chat and prune expired records on sync and enrollment.
+- Default policy is **off**. The owner alone can view or change the global policy using the implemented `/api/auth/offline-policy` endpoints. The code-defined roles are `owner`, `head`, `supervisor`, `staff`, `field`, `auditor`, and `itadmin` (`server/routes/org.js`). Only `head`, `supervisor`, `staff`, and `field` may enroll, and only for their own account and department-scoped data. Department operators map to `staff` or `field`; there is no separate `operator` role. `owner`, `itadmin`, and `auditor` are explicitly ineligible. Owners/admins may manage the global policy online but must not use offline PIN unlock; no admin/configuration action is available offline.
+- Policy changes are audited. Disabling the policy blocks future enrollments and requires an enrolled device to wipe its vault, cache, and outbox at its next authenticated online contact; it cannot receive this instruction while offline. The current schema/API phase stores the setting but does not yet implement device enrollment, unlock, policy enforcement, or wipe behavior.
+- Cache only the latest 60 confirmed messages per authorized channel and enforce the seven-day maximum age for the whole vault/outbox. The owner may lower this limit through the policy, never raise it. Cache the minimum channel list needed to open chat and prune expired records on sync and enrollment.
 - Do not cache voice audio, task data, profile secrets, access/refresh tokens, credentials, or general attachments for PIN unlock. Keep the text outbox bounded; show queue size and age, and require explicit user choice before clearing pending work.
 - Encrypt user IDs and channel IDs inside payloads where practical; the bootstrap device ID and minimal routing metadata remain visible. Review metadata leakage before implementation.
 - Permit one active enrolled device per user. Enrolling another device revokes the existing device and its bound server sessions; the old device can only wipe its local vault when it next reconnects.
@@ -172,8 +186,8 @@ The marker is best-effort local state: clearing all site data may also remove it
 | PIN | Numeric 6-8 digits. Reject `123456`, `000000`, repeated-digit PINs, and simple ascending/descending sequences. |
 | Failed attempts | Incorrect attempt 3 starts a 10-minute local lock. Attempt 5 shows a clear warning that the next wrong attempt wipes unsent messages too. Attempt 6 wipes the vault/cache/outbox; then require online password login. Never lock the account. |
 | Allowed roles | Allow code roles `head`, `supervisor`, `staff`, `field` within their department. There is no `operator` role identifier; operators map to `staff`/`field`. Deny `owner`, `itadmin`, `auditor`, and any broad-access role. |
-| Admin policy toggle | Off by default. An admin may disable it; enrolled devices wipe their vault/cache/outbox on their next online connection. |
-| Retention | Vault, cache, and outbox maximum seven days. Admin may reduce, never increase. |
+| Owner policy toggle | Off by default. Only the owner may disable it; enrolled devices wipe their vault/cache/outbox on their next authenticated online connection. |
+| Retention | Vault, cache, and outbox maximum seven days. The owner may reduce, never increase. |
 | Idle lock | Five minutes idle/background, plus a manual lock action. |
 | Device count | One enrolled device per user. New enrollment revokes the prior device/session. |
 | Re-authentication | Online account-password re-authentication is mandatory before sync after PIN unlock. A PIN never creates a server session. |
@@ -200,3 +214,12 @@ The marker is best-effort local state: clearing all site data may also remove it
 - Role, employment, department, or device policy can change while the device is offline. Cached access is necessarily stale until reconnection; short retention and a visible last-sync time reduce but do not remove this risk.
 - The service worker only caches the app shell. A cold offline PIN screen still requires prior shell installation and a retained browser profile.
 - Do not promise "secure logout", "remote wipe", or "offline authentication" without the above qualifications.
+
+## 13. NEEDS DECISION before implementation
+
+The accepted behavior in Section 11 remains the baseline. Resolve the following alternatives in the product/security review before implementing the affected behavior:
+
+1. **Eligibility if new privileged roles are added:** keep the fixed allowlist (`head`, `supervisor`, `staff`, `field`) and deny all new roles by default (**recommended**); let the owner explicitly select additional roles; or allow every non-admin role automatically. Do not make owner, IT admin, auditor, or any broad-access role eligible without a separate security review.
+2. **Replacement device while the old device is offline:** immediately revoke the old device and its sessions, warn that its unsent messages may be stranded (**recommended and consistent with one-active-device**); allow a short overlap window for migration; or block replacement until the old device reconnects. Never claim an offline old device was remotely wiped.
+3. **Clock rollback / retention expiry while offline:** fail closed and require online password revalidation if the wall clock moves backwards beyond a small documented tolerance (**recommended**); use only a persisted wall-clock deadline and accept that rollback can extend retention; or use a server-signed time lease with an online refresh requirement. Browser time is not a trusted clock.
+4. **Legacy plaintext conversion failure or quota exhaustion:** keep the existing plaintext cache/outbox and offer retry or explicit user-confirmed erase (**recommended**); keep the vault unavailable but preserve the old offline experience; or require the user to clear the queue before enrollment. Never silently drop pending messages or mark the vault protected while plaintext remains usable.
