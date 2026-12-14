@@ -164,6 +164,16 @@ Object.assign(I18N.en, {
   fieldFileNotScanned: 'Files are not scanned for malware. Upload only files you trust.',
   fieldFileStorageNotDurable: 'Private file storage is not available on this deployment.',
   fieldFileStorageUnavailable: 'Private file storage is currently unavailable.',
+  orphanFieldFiles: 'Orphaned custom-field files',
+  orphanFieldFilesDescription: 'Dry-run report only. No files are deleted.',
+  orphanFieldFilesAuditor: 'Auditor report is redacted and read-only.',
+  orphanFieldFile: 'File',
+  orphanFieldFileField: 'Field',
+  orphanFieldFileSize: 'Size',
+  orphanFieldFileCreated: 'Created',
+  orphanFieldFileUploader: 'Uploader',
+  orphanFieldFilesNone: 'No orphaned custom-field files found.',
+  orphanFieldFilesNeedDecision: 'Future cleanup policy needs approval; no automatic deletion is enabled.',
   chooseDepartment: 'Choose a department',
   optional: 'optional',
   departmentCreated: 'Department created',
@@ -729,6 +739,16 @@ Object.assign(I18N.ur, {
   fieldFileNotScanned: 'فائلوں کا میل ویئر اسکین نہیں ہوتا۔ صرف قابلِ اعتماد فائلیں اپ لوڈ کریں۔',
   fieldFileStorageNotDurable: 'اس تعیناتی میں نجی فائل اسٹوریج دستیاب نہیں۔',
   fieldFileStorageUnavailable: 'نجی فائل اسٹوریج فی الحال دستیاب نہیں۔',
+  orphanFieldFiles: 'بے ربط کسٹم فیلڈ فائلیں',
+  orphanFieldFilesDescription: 'صرف ڈرائی رن رپورٹ۔ کوئی فائل حذف نہیں ہوگی۔',
+  orphanFieldFilesAuditor: 'آڈیٹر رپورٹ محدود اور صرف مطالعے کے لیے ہے۔',
+  orphanFieldFile: 'فائل',
+  orphanFieldFileField: 'فیلڈ',
+  orphanFieldFileSize: 'سائز',
+  orphanFieldFileCreated: 'بنائی گئی',
+  orphanFieldFileUploader: 'اپ لوڈ کرنے والا',
+  orphanFieldFilesNone: 'کوئی بے ربط کسٹم فیلڈ فائل نہیں ملی۔',
+  orphanFieldFilesNeedDecision: 'مستقبل کی صفائی پالیسی منظوری چاہتی ہے؛ خودکار حذف فعال نہیں ہے۔',
   chooseDepartment: 'شعبہ منتخب کریں',
   optional: 'اختیاری',
   departmentCreated: 'شعبہ بن گیا',
@@ -4959,6 +4979,25 @@ views.accounts = async (root) => {
 };
 
 // ===== Setup: custom fields, record types, trades, employees =====
+function orphanFieldFilePanelMarkup(report, role) {
+  const rows = report?.rows || [];
+  return `<section class="card" id="field-file-orphan-report" style="margin-bottom:14px">
+    <h3 style="margin-top:0">${t('orphanFieldFiles')}</h3>
+    <p class="muted small">${t('orphanFieldFilesDescription')} ${role === 'auditor' ? t('orphanFieldFilesAuditor') : t('orphanFieldFilesNeedDecision')}</p>
+    ${rows.length ? `<div class="tablewrap"><table><tr>
+      ${role === 'owner' ? `<th>${t('orphanFieldFile')}</th>` : ''}
+      <th>${t('orphanFieldFileField')}</th><th>${t('orphanFieldFileSize')}</th><th>${t('orphanFieldFileCreated')}</th>
+      ${role === 'owner' ? `<th>${t('orphanFieldFileUploader')}</th>` : ''}
+    </tr>${rows.map((row) => `<tr>
+      ${role === 'owner' ? `<td><code>${esc(row.id)}</code></td>` : ''}
+      <td>${esc(state.lang === 'ur' && row.field_label_ur ? row.field_label_ur : (row.field_label || row.field))}</td>
+      <td>${esc(`${(Number(row.size) / 1024).toFixed(1)} KB`)}</td>
+      <td>${esc(row.created_at)}</td>
+      ${role === 'owner' ? `<td>${esc(row.uploader)}</td>` : ''}
+    </tr>`).join('')}</table></div>` : `<p class="muted small">${t('orphanFieldFilesNone')}</p>`}
+  </section>`;
+}
+
 function offlineDevicePanelMarkup(devices, role) {
   if (!['owner', 'auditor'].includes(role)) return '';
   return `<section class="card" id="offline-pin-devices-panel" style="margin-bottom:14px">
@@ -4988,6 +5027,7 @@ views.admin = async (root, panel) => {
   if (state.user.role === 'auditor') {
     await loadConfig();
     const deviceData = await api('GET', '/auth/offline-devices');
+    const orphanData = await api('GET', '/field-files/orphans');
     const d = dept();
     const availableModules = DEPARTMENT_MODULES.filter((module) => moduleAvailableForDepartment(module, d));
     root.innerHTML = `<h2>${t('setupTitle')}: ${esc(displayDepartmentName(d))}</h2><section class="card" id="department-module-settings">
@@ -4997,7 +5037,8 @@ views.admin = async (root, panel) => {
         ${module.key === 'fleet_gps' && d.modules?.fleet_gps ? `<p class="muted small">${t('moduleFleetWorkerHint')}</p>` : ''}
         ${module.key === 'camera_wall' && d.modules?.camera_wall ? `<p class="muted small">${t('moduleCameraWorkerHint')}</p>` : ''}</div>`).join('')}</div>
       ${!DEPARTMENT_CHOICES.some((choice) => choice.code === d.code) ? `<p class="muted small">${t('moduleTelephoneCustomHint')}</p>` : ''}</section>
-      ${offlineDevicePanelMarkup(deviceData.devices || [], 'auditor')}`;
+      ${offlineDevicePanelMarkup(deviceData.devices || [], 'auditor')}
+      ${orphanFieldFilePanelMarkup(orphanData, 'auditor')}`;
     return;
   }
   const FT = ['text', 'textarea', 'number', 'date', 'datetime', 'time', 'select', 'multiselect', 'checkbox', 'phone', 'url', 'email', 'currency', 'percent', 'rating', 'lookup_user', 'lookup_trade', 'lookup_record', 'calculated', 'section', 'signature_text', 'geo', 'qr_code'];
@@ -5012,7 +5053,7 @@ views.admin = async (root, panel) => {
     let industryTemplates = [];
     try { industryTemplates = await fetch('/templates/industry.json', { credentials: 'same-origin' }).then((response) => response.ok ? response.json() : []); }
     catch { industryTemplates = []; }
-    const [employeeFields, presets, rules, expiryData, employeeExpiryData, fleetStatus, offlinePolicy, offlineDeviceData] = await Promise.all([
+    const [employeeFields, presets, rules, expiryData, employeeExpiryData, fleetStatus, offlinePolicy, offlineDeviceData, orphanFieldData] = await Promise.all([
       api('GET', `/fields?dept=${state.deptId}&scope=employee`),
       api('GET', '/register-presets'),
       ['owner', 'head'].includes(state.user.role) ? api('GET', `/rules?dept=${state.deptId}`) : Promise.resolve([]),
@@ -5021,6 +5062,7 @@ views.admin = async (root, panel) => {
       d?.modules?.fleet_gps ? api('GET', '/vehicles') : Promise.resolve(null),
       state.user.role === 'owner' ? api('GET', '/auth/offline-policy') : Promise.resolve(null),
       ['owner', 'auditor'].includes(state.user.role) ? api('GET', '/auth/offline-devices') : Promise.resolve(null),
+      ['owner', 'auditor'].includes(state.user.role) ? api('GET', '/field-files/orphans') : Promise.resolve(null),
     ]);
     const expiryRows = expiryData.rows || [];
     const employeeExpiryBadges = employeeExpiryData.badges || [];
@@ -5107,6 +5149,7 @@ views.admin = async (root, panel) => {
           <button class="btn" type="submit">${t('offlinePinSave')}</button>
         </form></section>` : ''}
       ${offlineDevicePanel}
+      ${orphanFieldFilePanelMarkup(orphanFieldData, 'owner')}
       ${cameraWallEnabled ? `<section class="card" id="camera-setup-panel" style="margin-bottom:14px"><div class="row"><h3 class="grow" style="margin:0">${t('cameraSetup')}</h3><span class="pill ${cameraSetupReady ? 'done' : 'idle'}">${t(cameraSetupReady ? 'setupComplete' : 'setupIncomplete')}</span></div>
         <p class="small">${t('cameraRegisterStatus')}: ${cameraRegister ? esc(cameraRegister.name) : t('setupIncomplete')}</p>
         <div class="small muted">${t('requiredCameraFields')}</div><ul>${CAMERA_WALL_REQUIRED_FIELDS.map((key) => `<li>${cameraFields.has(key) ? '✓' : '○'} ${t(cameraFieldLabels[key])}</li>`).join('')}</ul>

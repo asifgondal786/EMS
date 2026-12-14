@@ -539,6 +539,8 @@ async function main() {
       }
       if (href === '#/admin') {
         await page.locator('#offline-pin-policy-panel').waitFor({ state: 'visible' });
+        await page.locator('#field-file-orphan-report').waitFor({ state: 'visible' });
+        await page.getByText('Dry-run report only. No files are deleted.').waitFor({ state: 'visible' });
         assert.equal(await page.locator('#offline-pin-policy-form [name="enabled"]').isChecked(), false,
           'Offline PIN policy must be disabled by default.');
         assert.equal(await page.locator('#offline-pin-policy-form [name="max_age_days"]').inputValue(), '7',
@@ -717,7 +719,12 @@ async function main() {
     await headPage.locator('#lf').waitFor({ state: 'visible' });
     await headPage.getByLabel('Username').fill(ssrHead.username);
     await headPage.getByLabel('Password').fill(ssrHead.password);
+    const ssrLoginResponse = headPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/auth/login'
+      && response.request().method() === 'POST');
     await headPage.getByRole('button', { name: 'Log in', exact: true }).click();
+    assert.equal((await ssrLoginResponse).status(), 200, 'SSR department head login did not complete before the navigation check.');
+    await headPage.locator('#side').waitFor({ state: 'visible' });
     await headPage.locator('#side a[href="#/wall"]').waitFor({ state: 'visible' });
     const amiUiErrors = [];
     let expectedAmiUnavailable = false;
@@ -793,6 +800,10 @@ async function main() {
     await page.getByText('Auditor view is redacted and read-only.').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#offline-pin-devices-panel [data-offline-device-revoke]').count(), 0,
       'Auditor sees offline device mutation controls.');
+    await page.locator('#field-file-orphan-report').waitFor({ state: 'visible' });
+    await page.getByText('Auditor report is redacted and read-only.').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#field-file-orphan-report [data-delete-orphan]').count(), 0,
+      'Auditor sees a field-file delete control.');
     await checkScreen('auditor login', issueStart);
 
     await openRoute('auditor Attendance', '#/attendance');
@@ -935,6 +946,9 @@ async function main() {
     await adminPage.locator('#side a[href="#/admin"]').click();
     await adminPage.waitForFunction(() => window.location.hash === '#/admin');
     await adminPage.locator('#offline-pin-devices-panel').waitFor({ state: 'visible' });
+    await adminPage.locator('#field-file-orphan-report').waitFor({ state: 'visible' });
+    assert.equal(await adminPage.locator('#field-file-orphan-report [data-delete-orphan], #field-file-orphan-report button').count(), 0,
+      'Orphan report includes a delete action.');
     const managedDevice = adminPage.locator(`#offline-pin-devices-panel [data-offline-device-revoke="${enrolledDevice.body.device.id}"]`);
     await managedDevice.waitFor({ state: 'visible' });
     assert.equal(await adminPage.locator('#offline-pin-devices-panel').innerText().then((text) => text.includes('setup.head')), true,
