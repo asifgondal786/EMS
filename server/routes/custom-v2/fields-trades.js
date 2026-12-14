@@ -7,8 +7,13 @@ r.get('/fields', auth, async (req, res) => {
   if (!canAccessDept(req.user, dept)) return res.status(403).json({ error: 'No access' });
   const scope = String(req.query.scope || 'task');
   if (!['task', 'record', 'employee'].includes(scope)) return res.status(400).json({ error: 'Unknown field scope' });
+  const recordTypeId = req.query.record_type ? Number(req.query.record_type) : null;
+  if (scope === 'record' && recordTypeId) {
+    const recordType = await getRecordType(recordTypeId);
+    if (Number(recordType.department_id) !== dept) return res.status(404).json({ error: 'Register not found' });
+  }
   const defs = await loadDefs({
-    deptId: dept, scope, recordTypeId: req.query.record_type ? Number(req.query.record_type) : null,
+    deptId: dept, scope, recordTypeId,
     includeArchived: req.query.include_archived === '1' && canConfigure(req.user, dept),
   });
   res.json(defs.filter((definition) => fieldCanView(req.user, definition)));
@@ -24,6 +29,7 @@ r.post('/fields', auth, async (req, res) => {
   if (scope === 'record') {
     recordType = await db.prepare('SELECT * FROM record_types WHERE id=? AND department_id=? AND active=1').get(body.record_type_id, dept);
     if (!recordType) return res.status(400).json({ error: 'record_type_id is invalid for this department' });
+    await getRecordType(recordType.id);
   }
   const field = normalizeField(body);
   const key = slugKey(body.key || field.label);
@@ -83,6 +89,7 @@ r.post('/fields/reorder', auth, async (req, res) => {
   if (rows.some((field) => field.department_id !== first.department_id || field.scope !== first.scope || field.record_type_id !== first.record_type_id)) {
     return res.status(400).json({ error: 'Fields must belong to the same department and scope' });
   }
+  if (first.scope === 'record' && first.record_type_id) await getRecordType(first.record_type_id);
   await db.transaction(async () => {
     for (const [index, id] of ids.entries()) {
       await db.prepare('UPDATE field_defs SET sort=?,updated_by=?,version=version+1 WHERE id=?').run(index, req.user.id, id);

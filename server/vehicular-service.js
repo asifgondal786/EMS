@@ -9,7 +9,7 @@ class TraccarSyncError extends Error {
     const messages = {
       not_configured: 'Traccar is not configured',
       invalid_config: 'Traccar configuration is invalid',
-      department_inactive: 'Vehicular department is not active',
+      department_inactive: 'Fleet module is not enabled for this department',
       unavailable: 'Traccar service is unavailable',
       request_failed: 'Traccar API request failed',
       invalid_response: 'Traccar returned an invalid response',
@@ -72,10 +72,14 @@ async function responseJson(response) {
 }
 
 async function syncTraccarVehicles({ departmentId, actorId = null, env = process.env } = {}) {
-  const department = departmentId
-    ? await db.prepare("SELECT id FROM departments WHERE id=? AND code='VEH' AND active=1").get(departmentId)
-    : await db.prepare("SELECT id FROM departments WHERE code='VEH' AND active=1 ORDER BY id LIMIT 1").get();
-  if (!department || !await departmentHasModule(department.id, 'fleet_gps')) throw new TraccarSyncError('department_inactive');
+  const candidates = departmentId
+    ? await db.prepare('SELECT id FROM departments WHERE id=? AND active=1').all(departmentId)
+    : await db.prepare('SELECT id FROM departments WHERE active=1 ORDER BY id').all();
+  const departments = [];
+  for (const candidate of candidates) {
+    if (await departmentHasModule(candidate.id, 'fleet_gps')) departments.push(candidate);
+  }
+  if (!departments.length || (departmentId && departments.length !== 1)) throw new TraccarSyncError('department_inactive');
   const config = readTraccarConfig(env);
 
   let responses;
@@ -102,28 +106,32 @@ async function syncTraccarVehicles({ departmentId, actorId = null, env = process
     }
   }
 
-  const vehicles = await db.prepare('SELECT * FROM vehicles WHERE department_id=? AND active=1 AND traccar_device_id IS NOT NULL').all(department.id);
   let synced = 0;
-  for (const vehicle of vehicles) {
-    const configuredId = String(vehicle.traccar_device_id);
-    const deviceId = deviceByUniqueId.get(configuredId) || configuredId;
-    const position = positionByDeviceId.get(deviceId);
-    if (!position || position.latitude === null || position.latitude === undefined
-      || position.longitude === null || position.longitude === undefined) continue;
-    const lat = Number(position.latitude);
-    const lng = Number(position.longitude);
-    const speed = position.speed === null || position.speed === undefined || position.speed === ''
-      ? 0
-      : Number(position.speed);
-    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180
-      || !Number.isFinite(speed) || speed < 0) continue;
-    await recordPosition(department.id, vehicle, lat, lng, speed * 1.852, 'traccar', actorId);
-    synced++;
-  }
+  for (const department of departments) {
+    const vehicles = await db.prepare('SELECT * FROM vehicles WHERE department_id=? AND active=1 AND traccar_device_id IS NOT NULL').all(department.id);
+    let departmentSynced = 0;
+    for (const vehicle of vehicles) {
+      const configuredId = String(vehicle.traccar_device_id);
+      const deviceId = deviceByUniqueId.get(configuredId) || configuredId;
+      const position = positionByDeviceId.get(deviceId);
+      if (!position || position.latitude === null || position.latitude === undefined
+        || position.longitude === null || position.longitude === undefined) continue;
+      const lat = Number(position.latitude);
+      const lng = Number(position.longitude);
+      const speed = position.speed === null || position.speed === undefined || position.speed === ''
+        ? 0
+        : Number(position.speed);
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180
+        || !Number.isFinite(speed) || speed < 0) continue;
+      await recordPosition(department.id, vehicle, lat, lng, speed * 1.852, 'traccar', actorId);
+      synced++;
+      departmentSynced++;
+    }
 
-  await audit(actorId, 'traccar_sync', 'department', department.id, { synced });
-  emitDept(department.id, 'vehicle:update', { department_id: department.id });
-  return { department_id: department.id, synced };
+    await audit(actorId, 'traccar_sync', 'department', department.id, { synced: departmentSynced });
+    emitDept(department.id, 'vehicle:update', { department_id: department.id });
+  }
+  return { department_id: departmentId || null, synced };
 }
 
 module.exports = { TraccarSyncError, readTraccarConfig, recordPosition, syncTraccarVehicles };

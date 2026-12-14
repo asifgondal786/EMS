@@ -1,11 +1,17 @@
 const { asyncRouter, db, now, audit, dialect, auth, canAccessDept, canManageDept, canConfigureDept, loadDefs, validate, slugKey, fieldCanView, fieldCanEdit, validateFormulaDefinitions, optionList, conditionsMatch, writeSchemaSnapshot, restoreSnapshot, emitDept, createTask, PRESETS, FIELD_TYPES, ROLES, httpErr, objectValue, arrayValue, normalizeOptions, normalizeRoles, normalizeField, exportField, normalizeConfiguration, fieldParams, insertFieldDefinition, rawData, visibleData, searchText, recordTitle, recordStatus, canConfigure, getField, getRecordType, assertFieldWritable, assertUniqueValues, assertLookups, syncRecordLinks, convertValue, valuesForField, typeChangePreview, writeConvertedValues, parseRecordPayload, updateFts, recordChanges, parseJsonObject, registerPermissions, canWriteRegister, publicRecord, searchTokens, recordOrder, writeRecordV2, RULE_TRIGGERS, RULE_OPERATORS, validateRuleCondition, normalizeRule, ruleActor, ruleTitle, runRule, runRecordRules, runDateRule, runDueRules } = require('./shared');
+const { departmentHasModule } = require('../../department-modules');
 const r = asyncRouter();
+const cameraModuleDisabled = (res) => res.status(404).json({
+  error: 'Camera Wall is not enabled for this department',
+  code: 'department_module_disabled',
+});
 
 r.get('/record-types', auth, async (req, res) => {
   const dept = Number(req.query.dept || req.user.department_id);
   if (!canAccessDept(req.user, dept)) return res.status(403).json({ error: 'No access' });
   const includeArchived = req.query.include_archived === '1' && canConfigure(req.user, dept);
-  const rows = await db.prepare(`SELECT * FROM record_types WHERE department_id=? ${includeArchived ? '' : 'AND active=1 AND COALESCE(archived,0)=0'} ORDER BY id`).all(dept);
+  let rows = await db.prepare(`SELECT * FROM record_types WHERE department_id=? ${includeArchived ? '' : 'AND active=1 AND COALESCE(archived,0)=0'} ORDER BY id`).all(dept);
+  if (!await departmentHasModule(dept, 'camera_wall')) rows = rows.filter((type) => type.code !== 'camera');
   res.json(await Promise.all(rows.map(async (type) => ({
     ...type,
     config: parseJsonObject(type.config),
@@ -22,6 +28,7 @@ r.post('/record-types', auth, async (req, res) => {
   const name = String(body.name || '').trim();
   if (!name || name.length > 120) return res.status(400).json({ error: 'Register name must be 1 to 120 characters' });
   const code = slugKey(body.code || name);
+  if (code === 'camera' && !await departmentHasModule(dept, 'camera_wall')) return cameraModuleDisabled(res);
   const config = objectValue(body.config, 'config') || {};
   try {
     const info = await db.prepare(`INSERT INTO record_types (department_id,code,name,icon,title_field_key,status_field_key,config,approval_chain)
@@ -118,6 +125,7 @@ r.get('/records', auth, async (req, res) => {
   const rt = await db.prepare('SELECT * FROM record_types WHERE id=?').get(Number(req.query.record_type));
   if (!rt) return res.status(404).json({ error: 'Register not found' });
   if (!canAccessDept(req.user, rt.department_id)) return res.status(403).json({ error: 'No access' });
+  await getRecordType(rt.id);
   const definitions = await loadDefs({ recordTypeId: rt.id });
   const page = Math.max(1, Math.min(1000000, Number.parseInt(req.query.page, 10) || 1));
   const pageSize = Math.max(1, Math.min(100, Number.parseInt(req.query.page_size, 10) || 50));
@@ -205,6 +213,7 @@ r.delete('/records/:id', auth, async (req, res) => {
   if (!canAccessDept(req.user, record.department_id) || !canManageDept(req.user, record.department_id)) {
     return res.status(403).json({ error: 'Only a supervisor, head or owner can archive records' });
   }
+  await getRecordType(record.record_type_id);
   const linked = await db.prepare('SELECT COUNT(*) AS count FROM record_links WHERE to_record_id=?').get(record.id);
   if (linked.count && req.query.force !== '1') return res.status(409).json({ error: 'Record is linked from other records', linked_count: linked.count });
   const timestamp = now();
@@ -222,6 +231,7 @@ r.post('/records/:id/restore', auth, async (req, res) => {
   const record = await db.prepare('SELECT * FROM records WHERE id=?').get(req.params.id);
   if (!record) return res.status(404).json({ error: 'Record not found' });
   if (!canAccessDept(req.user, record.department_id) || !canManageDept(req.user, record.department_id)) return res.status(403).json({ error: 'Not allowed' });
+  await getRecordType(record.record_type_id);
   if (!record.deleted_at) return res.status(409).json({ error: 'Record is not archived' });
   const timestamp = now();
   await db.transaction(async () => {
@@ -302,9 +312,10 @@ r.post('/records/bulk', auth, async (req, res) => {
 });
 
 r.get('/records/:id/history', auth, async (req, res) => {
-  const record = await db.prepare('SELECT id,department_id FROM records WHERE id=?').get(req.params.id);
+  const record = await db.prepare('SELECT id,department_id,record_type_id FROM records WHERE id=?').get(req.params.id);
   if (!record) return res.status(404).json({ error: 'Record not found' });
   if (!canAccessDept(req.user, record.department_id)) return res.status(403).json({ error: 'No access' });
+  await getRecordType(record.record_type_id);
   const rows = await db.prepare(`SELECT e.*,u.full_name AS user_name FROM record_events e
     LEFT JOIN users u ON u.id=e.user_id WHERE e.record_id=? ORDER BY e.id DESC LIMIT 200`).all(record.id);
   res.json(rows.map((row) => ({ ...row, changes: parseJsonObject(row.changes) })));
@@ -315,6 +326,7 @@ r.get('/lookup/records', auth, async (req, res) => {
   const rt = await db.prepare('SELECT * FROM record_types WHERE id=? AND active=1 AND COALESCE(archived,0)=0').get(registerId);
   if (!rt) return res.status(404).json({ error: 'Register not found' });
   if (!canAccessDept(req.user, rt.department_id)) return res.status(403).json({ error: 'No access' });
+  await getRecordType(rt.id);
   const defs = await loadDefs({ recordTypeId: rt.id });
   const displayKey = String(req.query.display_field_key || rt.title_field_key || '');
   const field = defs.find((definition) => definition.key === displayKey && fieldCanView(req.user, definition));
@@ -329,14 +341,18 @@ r.get('/lookup/records', auth, async (req, res) => {
 });
 
 r.get('/records/:id/links', auth, async (req, res) => {
-  const record = await db.prepare('SELECT id,department_id FROM records WHERE id=?').get(req.params.id);
+  const record = await db.prepare('SELECT id,department_id,record_type_id FROM records WHERE id=?').get(req.params.id);
   if (!record) return res.status(404).json({ error: 'Record not found' });
   if (!canAccessDept(req.user, record.department_id)) return res.status(403).json({ error: 'No access' });
+  await getRecordType(record.record_type_id);
+  const cameraEnabled = await departmentHasModule(record.department_id, 'camera_wall');
   const [outgoing, incoming] = await Promise.all([
     db.prepare(`SELECT l.*,r.title FROM record_links l JOIN records r ON r.id=l.to_record_id
-      WHERE l.from_record_id=? AND r.department_id=? AND r.deleted_at IS NULL`).all(record.id, record.department_id),
+      JOIN record_types rt ON rt.id=r.record_type_id
+      WHERE l.from_record_id=? AND r.department_id=? AND r.deleted_at IS NULL ${cameraEnabled ? '' : "AND rt.code<>'camera'"}`).all(record.id, record.department_id),
     db.prepare(`SELECT l.*,r.title FROM record_links l JOIN records r ON r.id=l.from_record_id
-      WHERE l.to_record_id=? AND r.department_id=? AND r.deleted_at IS NULL`).all(record.id, record.department_id),
+      JOIN record_types rt ON rt.id=r.record_type_id
+      WHERE l.to_record_id=? AND r.department_id=? AND r.deleted_at IS NULL ${cameraEnabled ? '' : "AND rt.code<>'camera'"}`).all(record.id, record.department_id),
   ]);
   res.json({ links: outgoing, linked_from: incoming });
 });
@@ -345,6 +361,7 @@ r.get('/records/export', auth, async (req, res) => {
   const rt = await db.prepare('SELECT * FROM record_types WHERE id=? AND active=1').get(Number(req.query.record_type));
   if (!rt) return res.status(404).json({ error: 'Register not found' });
   if (!canAccessDept(req.user, rt.department_id) || !canWriteRegister(req.user, rt, 'export')) return res.status(403).json({ error: 'Export is not allowed' });
+  await getRecordType(rt.id);
   if (req.query.format && req.query.format !== 'csv') return res.status(400).json({ error: 'Only CSV export is available' });
   const definitions = (await loadDefs({ recordTypeId: rt.id })).filter((field) => fieldCanView(req.user, field));
   const rows = await db.prepare('SELECT id,data FROM records WHERE record_type_id=? AND department_id=? AND deleted_at IS NULL ORDER BY id')
@@ -365,6 +382,7 @@ r.post('/records/import/preview', auth, async (req, res) => {
   const rt = await db.prepare('SELECT * FROM record_types WHERE id=? AND active=1').get(Number((req.body || {}).record_type_id));
   if (!rt) return res.status(404).json({ error: 'Register not found' });
   if (!canAccessDept(req.user, rt.department_id) || !canWriteRegister(req.user, rt, 'create')) return res.status(403).json({ error: 'Import is not allowed' });
+  await getRecordType(rt.id);
   const text = String((req.body || {}).csv || '');
   if (!text || text.length > 2 * 1024 * 1024) return res.status(400).json({ error: 'CSV is empty or exceeds 2 MB' });
   const result = await prepareCsvImport(req, rt, text);
@@ -375,6 +393,7 @@ r.post('/records/import/apply', auth, async (req, res) => {
   const rt = await db.prepare('SELECT * FROM record_types WHERE id=? AND active=1').get(Number((req.body || {}).record_type_id));
   if (!rt) return res.status(404).json({ error: 'Register not found' });
   if (!canAccessDept(req.user, rt.department_id) || !canWriteRegister(req.user, rt, 'create')) return res.status(403).json({ error: 'Import is not allowed' });
+  await getRecordType(rt.id);
   const text = String((req.body || {}).csv || '');
   if (!text || text.length > 2 * 1024 * 1024) return res.status(400).json({ error: 'CSV is empty or exceeds 2 MB' });
   const result = await prepareCsvImport(req, rt, text);

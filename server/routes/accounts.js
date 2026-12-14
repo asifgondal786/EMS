@@ -3,7 +3,7 @@ const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept } = require('../auth');
 const { emitDept } = require('../realtime');
 const { todayLocal } = require('../time');
-const { departmentHasModule } = require('../department-modules');
+const { departmentForModule } = require('../department-modules');
 
 const r = asyncRouter();
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
@@ -13,9 +13,16 @@ const ACCOUNT_TYPES = new Set(['asset', 'liability', 'equity', 'income', 'expens
 const MAX_MINOR = Number.MAX_SAFE_INTEGER;
 
 async function accountsDept(req, res, { write = false, manager = false } = {}) {
-  const department = await db.prepare("SELECT id FROM departments WHERE code='ACC' AND active=1 ORDER BY id LIMIT 1").get();
-  if (!department) { res.status(404).json({ error: 'Accounts department is not active' }); return null; }
-  if (!await departmentHasModule(department.id, 'accounts')) { res.status(404).json({ error: 'Accounts department is not active' }); return null; }
+  const department = await departmentForModule({
+    key: 'accounts',
+    requestedDepartmentId: req.query.dept ?? (req.body || {}).department_id,
+    userDepartmentId: req.user.department_id,
+    fallbackCode: 'ACC',
+  });
+  if (!department) {
+    res.status(404).json({ error: 'Accounts module is not enabled for this department', code: 'department_module_disabled' });
+    return null;
+  }
   if (!canAccessDept(req.user, department.id)) { res.status(403).json({ error: 'No access to Accounts' }); return null; }
   if (req.user.role === 'itadmin') { res.status(403).json({ error: 'IT administrators do not have access to payroll or finance records' }); return null; }
   if (write && req.user.role === 'auditor') { res.status(403).json({ error: 'Auditors have read-only access' }); return null; }

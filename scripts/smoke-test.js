@@ -256,12 +256,64 @@ const ok = (name) => console.log('  PASS', name);
     }, 'owner');
     assert.equal(customDepartment.status, 201);
     assert.equal(customDepartment.data.modules.camera_wall, false);
+    for (const key of ['fleet_gps', 'security', 'supply', 'technical', 'clerical', 'accounts']) {
+      assert.equal(customDepartment.data.modules[key], false, `A new custom department enabled ${key} by default.`);
+    }
+    for (const path of [
+      `/api/vehicles?dept=${customDepartment.data.id}`,
+      `/api/security/handovers?dept=${customDepartment.data.id}`,
+      `/api/supply/items?dept=${customDepartment.data.id}`,
+      `/api/tech/pm?dept=${customDepartment.data.id}`,
+      `/api/clerical/templates?dept=${customDepartment.data.id}`,
+      `/api/accounts/chart?dept=${customDepartment.data.id}`,
+    ]) {
+      const response = await api('GET', path, null, 'owner');
+      assert.equal(response.status, 404, `${path} must be unavailable while its module is disabled.`);
+      assert.equal(response.data.code, 'department_module_disabled', `${path} must identify the disabled module.`);
+    }
+    const disabledCameraType = await api('POST', '/api/record-types', {
+      department_id: customDepartment.data.id, code: 'camera', name: 'Camera',
+    }, 'owner');
+    assert.equal(disabledCameraType.status, 404);
+    assert.equal(disabledCameraType.data.code, 'department_module_disabled');
     assert.equal((await api('PUT', `/api/departments/${customDepartment.data.id}/modules`, {
-      modules: { fleet_gps: true },
+      modules: { telephone_exchange: true },
     }, 'owner')).status, 400);
     assert.equal((await api('PUT', `/api/departments/${customDepartment.data.id}/modules`, {
       modules: { unknown_module: true },
     }, 'owner')).status, 400);
+    const customModuleId = customDepartment.data.id;
+    const enabledCustomModules = await api('PUT', `/api/departments/${customModuleId}/modules`, {
+      modules: { fleet_gps: true, security: true, supply: true, technical: true, clerical: true, accounts: true },
+    }, 'owner');
+    assert.equal(enabledCustomModules.status, 200);
+    for (const key of ['fleet_gps', 'security', 'supply', 'technical', 'clerical', 'accounts']) {
+      assert.equal(enabledCustomModules.data.modules[key], true, `The owner could not enable custom ${key}.`);
+    }
+    assert.equal((await api('GET', `/api/vehicles?dept=${customModuleId}`, null, 'owner')).data.department_id, customModuleId);
+    assert.equal((await api('GET', `/api/vehicles?dept=${customModuleId}`, null, 'tech.elec')).status, 403);
+    assert.equal((await api('GET', `/api/security/handovers?dept=${customModuleId}`, null, 'owner')).data.department_id, customModuleId);
+    assert.equal((await api('GET', `/api/security/handovers?dept=${customModuleId}`, null, 'tech.elec')).status, 403);
+    assert.equal((await api('GET', `/api/supply/items?dept=${customModuleId}`, null, 'tech.elec')).status, 403);
+    assert.equal((await api('GET', `/api/clerical/templates?dept=${customModuleId}`, null, 'tech.elec')).status, 403);
+    assert.equal((await api('GET', `/api/accounts/chart?dept=${customModuleId}`, null, 'tech.elec')).status, 403);
+    assert.equal((await api('GET', `/api/tech/pm?dept=${customModuleId}`, null, 'tech.elec')).status, 403);
+    assert.equal((await api('GET', `/api/security/handovers?dept=${customModuleId}`, null, 'auditor')).status, 200);
+    assert.equal((await api('POST', `/api/security/handovers?dept=${customModuleId}`, {
+      department_id: customModuleId, summary: 'Auditor write denial',
+    }, 'auditor')).status, 403);
+    assert.equal((await api('PUT', `/api/departments/${customModuleId}/modules`, {
+      modules: { camera_wall: true },
+    }, 'tech.head')).status, 403);
+    assert.equal((await api('PUT', `/api/departments/${customModuleId}/modules`, {
+      modules: { security: false },
+    }, 'owner')).status, 200);
+    const disabledCustomSecurity = await api('GET', `/api/security/handovers?dept=${customModuleId}`, null, 'owner');
+    assert.equal(disabledCustomSecurity.status, 404);
+    assert.equal(disabledCustomSecurity.data.code, 'department_module_disabled');
+    assert.equal((await api('PUT', `/api/departments/${customModuleId}/modules`, {
+      modules: { security: true },
+    }, 'owner')).status, 200);
     assert.equal((await api('PUT', `/api/departments/${customDepartment.data.id}/modules`, {
       modules: { camera_wall: true },
     }, 'tech.head')).status, 403);
@@ -279,6 +331,9 @@ const ok = (name) => console.log('  PASS', name);
     }, 'owner');
     assert.equal(disableCameraWall.status, 200);
     assert.equal((await api('GET', '/api/ssr/cameras/health', null, 'owner')).status, 404);
+    const ssrCameraType = await db.prepare("SELECT id FROM record_types WHERE department_id=? AND code='camera'").get(ssr.id);
+    assert.equal((await api('GET', `/api/records?record_type=${ssrCameraType.id}`, null, 'owner')).data.code, 'department_module_disabled');
+    assert.equal((await api('GET', `/api/record-types?dept=${ssr.id}`, null, 'owner')).data.some((type) => type.code === 'camera'), false);
     assert.equal((await api('PUT', `/api/departments/${ssr.id}/modules`, {
       modules: { camera_wall: true },
     }, 'owner')).status, 200);

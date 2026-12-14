@@ -51,6 +51,12 @@ Object.assign(I18N.en, {
   moduleChangeConfirm: '{action} {module} for this department?', enable: 'Enable', disable: 'Disable',
   moduleEnabled: 'enabled', moduleDisabled: 'disabled',
   moduleUnavailable: 'This module is turned off for the selected department.',
+  moduleAssignments: 'Department modules',
+  moduleAssignmentsDescription: 'Enable only the modules this department should use. Existing role permissions still apply.',
+  moduleFleetWorkerHint: 'Fleet is available, but live positions need Traccar configuration and a running sync worker.',
+  moduleCameraWorkerHint: 'Camera Wall is available; live feeds require configured camera streams, and RTSP needs a gateway.',
+  moduleReadOnly: 'Module settings are read-only.',
+  moduleTelephoneCustomHint: 'Telephone exchange remains available only in the built-in SSR department.',
   setupCameraWall: 'Set up Camera Wall', cameraWallReady: 'Camera register is ready', noCameras: 'No cameras registered yet.',
   showAllSections: 'Show all sections', showFewerSections: 'Show fewer sections',
   cameraSetup: 'Camera setup', cameraRegisterStatus: 'Camera register',
@@ -176,6 +182,12 @@ Object.assign(I18N.ur, {
   moduleChangeConfirm: 'کیا اس شعبے کے لیے {module} {action} کریں؟', enable: 'فعال', disable: 'غیر فعال',
   moduleEnabled: 'فعال کیا گیا', moduleDisabled: 'غیر فعال کیا گیا',
   moduleUnavailable: 'منتخب شعبے کے لیے یہ ماڈیول بند ہے۔',
+  moduleAssignments: 'شعبے کے ماڈیول',
+  moduleAssignmentsDescription: 'صرف مطلوبہ ماڈیول فعال کریں۔ صارفین کے کردار کی موجودہ اجازتیں برقرار رہیں گی۔',
+  moduleFleetWorkerHint: 'فلیٹ دستیاب ہے، مگر لائیو پوزیشن کے لیے ٹریکار کی ترتیب اور چلتا ہوا سنک ورکر ضروری ہے۔',
+  moduleCameraWorkerHint: 'کیمرہ وال دستیاب ہے؛ لائیو فیڈ کے لیے کیمرے کی ترتیب اور RTSP کے لیے گیٹ وے ضروری ہے۔',
+  moduleReadOnly: 'ماڈیول کی ترتیبات صرف دیکھی جا سکتی ہیں۔',
+  moduleTelephoneCustomHint: 'ٹیلیفون ایکسچینج صرف پہلے سے موجود SSR شعبے میں دستیاب ہے۔',
   setupCameraWall: 'کیمرہ وال ترتیب دیں', cameraWallReady: 'کیمرہ رجسٹر تیار ہے', noCameras: 'ابھی کوئی کیمرہ درج نہیں۔',
   showAllSections: 'تمام حصے دکھائیں', showFewerSections: 'کم حصے دکھائیں',
   cameraSetup: 'کیمرہ سیٹ اپ', cameraRegisterStatus: 'کیمرہ رجسٹر',
@@ -315,7 +327,7 @@ const mediaUnavailableText = (code, reason, detail) => {
 const STATUS = { not_started: 'Not started', in_progress: 'In progress', paused: 'Paused', blocked: 'Blocked', review: 'Waiting review', done: 'Done' };
 const STATE_LABEL = { working: 'Working', break: 'On break', blocked: 'Blocked', review: 'In review', assigned: 'Assigned', idle: 'Idle' };
 const isMgr = (u = state.user) => ['owner', 'head', 'supervisor'].includes(u.role);
-const canConfig = () => ['owner', 'head', 'itadmin'].includes(state.user.role);
+const canConfig = () => ['owner', 'head', 'itadmin', 'auditor'].includes(state.user.role);
 const allDepts = () => ['owner', 'auditor', 'itadmin'].includes(state.user.role);
 const dept = () => state.depts.find((d) => d.id === state.deptId);
 function departmentColor(department = dept()) {
@@ -336,15 +348,19 @@ const DEPARTMENT_CHOICES = [
   { code: 'SSR', name: 'SSR (Camera & Telephone Exchange)', name_ur: 'کیمرہ و ٹیلیفون ایکسچینج', icon: '📹' },
 ];
 const DEPARTMENT_MODULES = [
-  { key: 'camera_wall', label: 'moduleCameraWall', codes: null },
+  { key: 'camera_wall', label: 'moduleCameraWall', codes: null, custom: true },
   { key: 'telephone_exchange', label: 'moduleTelephone', codes: ['SSR'] },
-  { key: 'fleet_gps', label: 'moduleFleet', codes: ['VEH'] },
-  { key: 'security', label: 'moduleSecurity', codes: ['SEC'] },
-  { key: 'supply', label: 'moduleSupply', codes: ['SUP'] },
-  { key: 'technical', label: 'moduleTechnical', codes: ['TECH'] },
-  { key: 'clerical', label: 'moduleClerical', codes: ['CLER'] },
-  { key: 'accounts', label: 'moduleAccounts', codes: ['ACC'] },
+  { key: 'fleet_gps', label: 'moduleFleet', codes: ['VEH'], custom: true },
+  { key: 'security', label: 'moduleSecurity', codes: ['SEC'], custom: true },
+  { key: 'supply', label: 'moduleSupply', codes: ['SUP'], custom: true },
+  { key: 'technical', label: 'moduleTechnical', codes: ['TECH'], custom: true },
+  { key: 'clerical', label: 'moduleClerical', codes: ['CLER'], custom: true },
+  { key: 'accounts', label: 'moduleAccounts', codes: ['ACC'], custom: true },
 ];
+const moduleAvailableForDepartment = (module, department) => Boolean(department && (
+  !module.codes || module.codes.includes(department.code)
+  || (module.custom && !DEPARTMENT_CHOICES.some((choice) => choice.code === department.code))
+));
 const departmentMatchesChoice = (existing, choice) => {
   const existingName = String(existing.name || '').trim().toLocaleLowerCase();
   return String(existing.code || '').trim().toUpperCase() === String(choice.code || '').trim().toUpperCase()
@@ -389,13 +405,20 @@ async function refreshAccessToken() {
 }
 
 async function api(method, url, body, options = {}) {
+  const path = String(url).split('?')[0];
+  const moduleScoped = ['/vehicles', '/supply', '/clerical', '/accounts', '/security/', '/visitors',
+    '/visitor-approvals', '/patrol', '/panic/active'].some((prefix) => path.startsWith(prefix))
+    || (path.startsWith('/tech/') && dept()?.modules?.technical);
+  const requestUrl = moduleScoped && state.deptId && !/[?&]dept=/.test(String(url))
+    ? `${url}${String(url).includes('?') ? '&' : '?'}dept=${encodeURIComponent(state.deptId)}`
+    : url;
   const queueable = options.queueable === true;
   const idempotencyKey = options.idempotencyKey || (queueable ? newMutationId() : null);
   const enqueue = async () => {
     if (!queueable || options.replay || !state.user) return null;
-    const channelMatch = String(url).match(/^\/channels\/(\d+)\//);
+    const channelMatch = String(requestUrl).match(/^\/channels\/(\d+)\//);
     await window.ecmsOffline.add({
-      idempotencyKey, userId: Number(state.user.id), method, url, body: body || {},
+      idempotencyKey, userId: Number(state.user.id), method, url: requestUrl, body: body || {},
       channelId: Number(options.channelId) || (channelMatch ? Number(channelMatch[1]) : null),
       clientId: body && body.client_id || null,
       createdAt: new Date().toISOString(), status: 'pending',
@@ -405,7 +428,7 @@ async function api(method, url, body, options = {}) {
     return { queued: true, idempotencyKey };
   };
   if (queueable && !options.replay && !navigator.onLine && state.user) { const queued = await enqueue(); if (queued) return queued; }
-  const request = () => fetch('/api' + url, {
+  const request = () => fetch('/api' + requestUrl, {
     method, credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}), ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
     body: body ? JSON.stringify(body) : undefined,
@@ -413,7 +436,7 @@ async function api(method, url, body, options = {}) {
   let res;
   try { res = await request(); }
   catch (error) { const queued = await enqueue(); if (queued) return queued; throw error; }
-  if (res.status === 401 && !['/auth/login', '/auth/refresh', '/auth/logout'].includes(url)) {
+  if (res.status === 401 && !['/auth/login', '/auth/refresh', '/auth/logout'].includes(path)) {
     try { await refreshAccessToken(); res = await request(); }
     catch { expireSession(); const error = new Error('Session expired'); error.status = 401; throw error; }
   }
@@ -429,6 +452,7 @@ async function api(method, url, body, options = {}) {
         .replace('{tickets}', String(blockers.open_fault_tickets || 0));
     } else if (data.code === 'admin_department_protected') departmentMessage = t('departmentAdminProtected');
     else if (data.code === 'department_confirmation_mismatch') departmentMessage = t('departmentConfirmationMismatch');
+    else if (data.code === 'department_module_disabled') departmentMessage = t('moduleUnavailable');
     const error = new Error(mediaUnavailableText(data.code, data.reason, data.detail) || departmentMessage || data.error || 'Request failed');
     error.status = res.status;
     error.code = data.code;
@@ -1260,7 +1284,8 @@ function navItems() {
   if (modules.security) items.push(['#/patrol', '🛡️', t('patrol')]);
   if (modules.security) items.push(['#/secops', '🚨', t('secops')]);
   const rts = ((state.config && state.config.recordTypes) || []).filter((recordType) =>
-    !(d?.code === 'SSR' && !modules.telephone_exchange && ['extension', 'call_log'].includes(recordType.code)));
+    !(recordType.code === 'camera' && !modules.camera_wall)
+    && !(d?.code === 'SSR' && !modules.telephone_exchange && ['extension', 'call_log'].includes(recordType.code)));
   return { items, rts };
 }
 
@@ -1455,7 +1480,7 @@ views.departments = async (root) => {
     && !existingNames.has(choice.name.toLocaleLowerCase())
     && !(choice.code === 'ADM' && existingNames.has('admin')));
   const activeRows = state.depts.map((item) => {
-    const available = DEPARTMENT_MODULES.filter((module) => !module.codes || module.codes.includes(item.code));
+    const available = DEPARTMENT_MODULES.filter((module) => moduleAvailableForDepartment(module, item));
     const toggles = available.map((module) => `<label class="small" style="display:inline-flex;align-items:center;gap:4px;margin:3px 8px 3px 0"><input type="checkbox" data-module-toggle="${esc(module.key)}" data-dept-id="${Number(item.id)}" ${item.modules?.[module.key] ? 'checked' : ''}>${t(module.label)}</label>`).join('');
     return `<tr><td>${esc(item.icon || '🏢')}</td><td><b>${esc(item.name)}</b></td><td><code>${esc(item.code)}</code></td><td><span class="pill done">${t('active')}</span></td><td><div>${toggles}</div><span class="muted small">${t('moduleToggleHint')}</span></td><td><button class="btn amber sm" type="button" data-department-deactivate="${Number(item.id)}">${t('deactivateDepartment')}</button></td></tr>`;
   }).join('');
@@ -2085,7 +2110,7 @@ views.patrol = async (root) => {
 };
 
 views.visitors = async (root) => {
-  if (dept()?.code !== 'SEC') { root.innerHTML = '<div class="card">Visitor management is available in the Security department.</div>'; return; }
+  if (!dept()?.modules?.security) { root.innerHTML = `<div class="card">${t('moduleUnavailable')}</div>`; return; }
   const canOperateGate = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);
   async function load() {
     const [data, approvals] = await Promise.all([
@@ -2118,7 +2143,7 @@ views.visitors = async (root) => {
 
 // ===== Security Ops (Handover, Incidents, Panic, Gate & Equipment Logs) =====
 views.secops = async (root) => {
-  if (dept()?.code !== 'SEC') { root.innerHTML = '<div class="card">Security operations are available in the Security department.</div>'; return; }
+  if (!dept()?.modules?.security) { root.innerHTML = `<div class="card">${t('moduleUnavailable')}</div>`; return; }
   const canManage = isMgr() && (state.user.role === 'owner' || state.user.department_id === state.deptId);
   const canWrite = state.user.role !== 'auditor' && (state.user.department_id === state.deptId || state.user.role === 'owner');
   let tab = 'handover';
@@ -2951,8 +2976,8 @@ views.rec = async (root, id) => {
 
 // ===== Technical Fault Tickets & Preventive Maintenance =====
 views.tickets = async (root) => {
-  const isTechDept = dept()?.code === 'TECH' || state.user.role === 'owner';
-  const canManageTech = isMgr() && (state.user.role === 'owner' || (dept()?.code === 'TECH' && state.user.department_id === state.deptId));
+  const isTechDept = Boolean(dept()?.modules?.technical) || state.user.role === 'owner';
+  const canManageTech = isMgr() && (state.user.role === 'owner' || (dept()?.modules?.technical && state.user.department_id === state.deptId));
   const canSubmit = state.user.role !== 'auditor';
   let tab = 'tickets';
   const ticketPill = { received: 'idle', assigned: 'assigned', on_the_way: 'working', working: 'working', fixed: 'review', closed: 'done', reopened: 'blocked' };
@@ -2966,7 +2991,7 @@ views.tickets = async (root) => {
     const tickets = ticketsData.rows || [];
     const pmRows = pmData.rows || [];
     const exts = extData.rows || [];
-    const techUsers = dept()?.code === 'TECH' ? state.users.filter((u) => u.role !== 'auditor') : [];
+    const techUsers = dept()?.modules?.technical ? state.users.filter((u) => u.role !== 'auditor') : [];
 
     let bodyHtml = '';
     if (tab === 'tickets') {
@@ -3212,9 +3237,9 @@ views.wall = async (root) => {
 
 // ===== Supply Store & Indents =====
 views.supply = async (root) => {
-  const isSupStaff = dept()?.code === 'SUP' && state.user.department_id === state.deptId;
-  const isSupView = dept()?.code === 'SUP' || ['owner', 'auditor'].includes(state.user.role);
-  const canManageSup = isMgr() && (state.user.role === 'owner' || (dept()?.code === 'SUP' && state.user.department_id === state.deptId));
+  const isSupStaff = Boolean(dept()?.modules?.supply) && state.user.department_id === state.deptId;
+  const isSupView = Boolean(dept()?.modules?.supply);
+  const canManageSup = isMgr() && (state.user.role === 'owner' || (dept()?.modules?.supply && state.user.department_id === state.deptId));
   const canIssue = state.user.role !== 'auditor' && (isSupStaff || state.user.role === 'owner');
   let tab = isSupView ? 'items' : 'indents';
   const tabs = isSupView
@@ -3430,7 +3455,7 @@ views.fleet = async (root) => {
 };
 
 views.clerical = async (root) => {
-  const isClerical = dept()?.code === 'CLER';
+  const isClerical = Boolean(dept()?.modules?.clerical);
   const canManage = state.user.role === 'owner'
     || (['head', 'supervisor'].includes(state.user.role) && state.user.department_id === state.deptId && isClerical);
   const canCreate = state.user.role !== 'auditor' && isClerical;
@@ -3724,8 +3749,8 @@ views.clerical = async (root) => {
 
 // ===== Accounts and payroll =====
 views.accounts = async (root) => {
-  if (dept()?.code !== 'ACC') {
-    root.innerHTML = `<div class="card">${esc(t('accounts'))} · No access</div>`;
+  if (!dept()?.modules?.accounts) {
+    root.innerHTML = `<div class="card">${esc(t('moduleUnavailable'))}</div>`;
     return;
   }
   let tab = 'documents';
@@ -4028,6 +4053,19 @@ views.accounts = async (root) => {
 
 // ===== Setup: custom fields, record types, trades, employees =====
 views.admin = async (root, panel) => {
+  if (state.user.role === 'auditor') {
+    await loadConfig();
+    const d = dept();
+    const availableModules = DEPARTMENT_MODULES.filter((module) => moduleAvailableForDepartment(module, d));
+    root.innerHTML = `<h2>Setup: ${esc(d.name)}</h2><section class="card" id="department-module-settings">
+      <h3>${t('moduleAssignments')}</h3><p class="muted small">${t('moduleReadOnly')}</p>
+      <div class="grid cols">${availableModules.map((module) => `<div class="card"><b>${t(module.label)}</b>
+        <span class="pill ${d.modules?.[module.key] ? 'done' : 'idle'}">${t(d.modules?.[module.key] ? 'moduleEnabled' : 'moduleDisabled')}</span>
+        ${module.key === 'fleet_gps' && d.modules?.fleet_gps ? `<p class="muted small">${t('moduleFleetWorkerHint')}</p>` : ''}
+        ${module.key === 'camera_wall' && d.modules?.camera_wall ? `<p class="muted small">${t('moduleCameraWorkerHint')}</p>` : ''}</div>`).join('')}</div>
+      ${!DEPARTMENT_CHOICES.some((choice) => choice.code === d.code) ? `<p class="muted small">${t('moduleTelephoneCustomHint')}</p>` : ''}</section>`;
+    return;
+  }
   const FT = ['text', 'textarea', 'number', 'date', 'datetime', 'time', 'select', 'multiselect', 'checkbox', 'phone', 'url', 'email', 'currency', 'percent', 'rating', 'lookup_user', 'lookup_trade', 'lookup_record', 'calculated', 'section', 'signature_text', 'geo', 'qr_code'];
   let showAllSections = false;
   let fieldMode = 'simple';
@@ -4102,6 +4140,7 @@ views.admin = async (root, panel) => {
       { done: cameraCount > 0, label: t('firstCameraReady'), hash: d?.code === 'SSR' ? '#/wall' : '#/admin' },
       { done: otherEmployees > 0, label: t('firstEmployeeReady'), hash: '#/admin' },
     ];
+    const availableDepartmentModules = DEPARTMENT_MODULES.filter((module) => moduleAvailableForDepartment(module, d));
     const cameraWallEnabled = Boolean(d?.modules?.camera_wall);
     const cameraSetupReady = cameraWallSetupComplete(cfg.recordTypes);
     const cameraFields = new Set((cameraRegister?.fields || []).map((field) => field.key));
@@ -4112,6 +4151,16 @@ views.admin = async (root, panel) => {
     };
     root.innerHTML = `<h2>Setup: ${esc(d.name)}</h2>
       <div class="muted small" style="margin-bottom:12px">Everything here is defined by the department itself: no programmer needed. Changes apply immediately for the whole department.</div>
+      <section class="card" id="department-module-settings" style="margin-bottom:14px">
+        <h3 style="margin-top:0">${t('moduleAssignments')}</h3><p class="muted small">${t('moduleAssignmentsDescription')}</p>
+        <div class="form-grid">${availableDepartmentModules.map((module) => `<label class="check">
+          <input type="checkbox" data-module-toggle="${esc(module.key)}" data-dept-id="${Number(d.id)}"
+            ${d.modules?.[module.key] ? 'checked' : ''} ${state.user.role === 'owner' ? '' : 'disabled'}>
+          <span>${t(module.label)} <span class="muted small">· ${t(d.modules?.[module.key] ? 'moduleEnabled' : 'moduleDisabled')}</span></span></label>`).join('')}</div>
+        ${d?.modules?.fleet_gps ? `<p class="muted small">${t('moduleFleetWorkerHint')}</p>` : ''}
+        ${d?.modules?.camera_wall ? `<p class="muted small">${t('moduleCameraWorkerHint')}</p>` : ''}
+        ${!DEPARTMENT_CHOICES.some((choice) => choice.code === d.code) ? `<p class="muted small">${t('moduleTelephoneCustomHint')}</p>` : ''}
+      </section>
       ${state.user.role === 'owner' ? `<section class="card" id="offline-pin-policy-panel" style="margin-bottom:14px"><h3 style="margin-top:0">${t('offlinePinPolicy')}</h3>
         <p class="muted small">${t('offlinePinPolicyDescription')}</p>
         <form id="offline-pin-policy-form" class="form-grid">
@@ -4300,6 +4349,31 @@ views.admin = async (root, panel) => {
     $('#toggle-setup-sections', root)?.addEventListener('click', () => {
       showAllSections = !showAllSections;
       setSetupSections();
+    });
+    $$('[data-module-toggle]', root).forEach((input) => {
+      input.onchange = guard(async () => {
+        const departmentId = Number(input.dataset.deptId);
+        const module = DEPARTMENT_MODULES.find((item) => item.key === input.dataset.moduleToggle);
+        if (!module) throw new Error('Unknown department module');
+        const enabled = input.checked;
+        if (!confirm(t('moduleChangeConfirm')
+          .replace('{action}', t(enabled ? 'enable' : 'disable'))
+          .replace('{module}', t(module.label)))) {
+          input.checked = !enabled;
+          return;
+        }
+        try {
+          const result = await api('PUT', `/departments/${departmentId}/modules`, { modules: { [module.key]: enabled } });
+          state.depts = state.depts.map((item) => Number(item.id) === departmentId ? { ...item, modules: result.modules } : item);
+          await loadConfig();
+          layout();
+          route();
+          toast(`${t(module.label)} ${t(enabled ? 'moduleEnabled' : 'moduleDisabled')}`);
+        } catch (error) {
+          input.checked = !enabled;
+          throw error;
+        }
+      });
     });
     $('#offline-pin-policy-form', root)?.addEventListener('submit', guard(async (event) => {
       event.preventDefault();

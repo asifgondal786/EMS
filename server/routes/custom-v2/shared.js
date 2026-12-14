@@ -8,6 +8,7 @@ const { writeSchemaSnapshot, restoreSnapshot } = require('../../config-history')
 const { attachFieldFiles } = require('../../custom-field-file-records');
 const { emitDept, emitUser } = require('../../realtime');
 const { createTask } = require('../tasks');
+const { departmentHasModule } = require('../../department-modules');
 const PRESETS = require('../../presets/registers.json');
 
 const FIELD_TYPES = new Set([
@@ -17,7 +18,9 @@ const FIELD_TYPES = new Set([
   'signature_text', 'geo', 'qr_code',
 ]);
 const ROLES = new Set(['owner', 'head', 'supervisor', 'staff', 'field', 'auditor', 'itadmin']);
-const httpErr = (status, error, extra) => Object.assign(new Error(error), { status, extra });
+const httpErr = (status, error, extra) => Object.assign(new Error(error), {
+  status, extra, ...(extra && extra.code ? { code: extra.code } : {}),
+});
 
 function objectValue(value, label) {
   if (value === undefined || value === null || value === '') return null;
@@ -243,12 +246,16 @@ function canConfigure(user, departmentId) {
 async function getField(id) {
   const field = await db.prepare('SELECT * FROM field_defs WHERE id=?').get(id);
   if (!field) throw httpErr(404, 'Field not found');
+  if (field.scope === 'record' && field.record_type_id) await getRecordType(field.record_type_id);
   return field;
 }
 
 async function getRecordType(id) {
   const type = await db.prepare('SELECT * FROM record_types WHERE id=?').get(id);
   if (!type) throw httpErr(404, 'Register not found');
+  if (type.code === 'camera' && !await departmentHasModule(type.department_id, 'camera_wall')) {
+    throw httpErr(404, 'Camera Wall is not enabled for this department', { code: 'department_module_disabled' });
+  }
   return type;
 }
 
@@ -480,6 +487,7 @@ function recordOrder(rt, definitions, sort, direction) {
 
 async function writeRecordV2(req, res, rt, existing = null, options = {}) {
   const operation = existing ? 'edit' : 'create';
+  await getRecordType(rt.id);
   if (!canWriteRegister(req.user, rt, operation)) return res.status(403).json({ error: `You cannot ${operation} records in this register` });
   if (existing && registerPermissions(rt).ownerScope && Number(existing.created_by) !== Number(req.user.id) && !canManageDept(req.user, rt.department_id)) {
     return res.status(403).json({ error: 'You can only edit records you created' });

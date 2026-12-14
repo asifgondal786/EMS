@@ -3,9 +3,16 @@ const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { emitDept, emitTaskUpdate, emitOrg } = require('../realtime');
 const { todayLocal, addDays } = require('../time');
-const { departmentHasModule } = require('../department-modules');
+const { departmentForModule, departmentHasModule } = require('../department-modules');
 
 const r = asyncRouter();
+const unavailableModule = (res) => res.status(404).json({
+  error: 'Technical module is not enabled for this department',
+  code: 'department_module_disabled',
+});
+function emptyOrUnavailable(req, res) {
+  return req.query.dept ? unavailableModule(res) : res.json({ department_id: null, rows: [] });
+}
 const PRIORITIES = ['urgent', 'high', 'normal', 'low'];
 const SLA_MINUTES = { urgent: 60, high: 240, normal: 480, low: 1440 };
 const TICKET_STATUSES = ['received', 'assigned', 'on_the_way', 'working', 'fixed', 'closed', 'reopened'];
@@ -16,9 +23,13 @@ const validDate = (value) => {
   const parsed = Date.parse(`${value}T00:00:00Z`);
   return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
 };
-async function activeTechDept() {
-  const department = await db.prepare("SELECT id, name FROM departments WHERE code='TECH' AND active=1 ORDER BY id LIMIT 1").get();
-  return department && await departmentHasModule(department.id, 'technical') ? department : null;
+async function activeTechDept(req) {
+  return departmentForModule({
+    key: 'technical',
+    requestedDepartmentId: req.query.dept ?? (req.body || {}).department_id,
+    userDepartmentId: req.user.department_id,
+    fallbackCode: 'TECH',
+  });
 }
 
 const selectTicket = `SELECT tk.*, req.full_name AS requester_name, asg.full_name AS assigned_to_name,
@@ -29,8 +40,9 @@ const selectTicket = `SELECT tk.*, req.full_name AS requester_name, asg.full_nam
   LEFT JOIN tasks t ON t.id=tk.task_id`;
 
 r.get('/tech/tickets', auth, async (req, res) => {
-  const tech = await activeTechDept();
-  if (!tech) return res.json({ department_id: null, rows: [] });
+  const tech = await activeTechDept(req);
+  if (!tech) return emptyOrUnavailable(req, res);
+  if (req.query.dept && !canAccessDept(req.user, tech.id)) return res.status(403).json({ error: 'No access to Technical tickets' });
   const isTechManager = canManageDept(req.user, tech.id) || seesAllDepts(req.user);
   let rows;
   if (isTechManager) {
@@ -48,8 +60,11 @@ r.get('/tech/tickets', auth, async (req, res) => {
 
 r.post('/tech/tickets', auth, async (req, res) => {
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
-  const tech = await activeTechDept();
-  if (!tech) return res.status(404).json({ error: 'Technical department is not active' });
+  const tech = await activeTechDept(req);
+  if (!tech) return unavailableModule(res);
+  if ((req.query.dept || (req.body || {}).department_id) && !canAccessDept(req.user, tech.id)) {
+    return res.status(403).json({ error: 'No access to Technical tickets' });
+  }
   const body = req.body || {};
   const title = String(body.title || '').trim();
   const location = String(body.location || '').trim();
@@ -109,6 +124,8 @@ r.post('/tech/tickets/:id/status', auth, async (req, res) => {
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
   const ticket = await db.prepare('SELECT * FROM tech_tickets WHERE id=?').get(req.params.id);
   if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
+  if (!canAccessDept(req.user, ticket.department_id)) return res.status(403).json({ error: 'No access to this ticket' });
+  if (!await departmentHasModule(ticket.department_id, 'technical')) return res.status(404).json({ error: 'Technical module is not enabled for this department', code: 'department_module_disabled' });
   const isMgr = canManageDept(req.user, ticket.department_id);
   if (!isMgr && req.user.id !== ticket.assigned_to) {
     return res.status(403).json({ error: 'Only the assigned technician or Technical supervisor can update ticket status' });
@@ -164,6 +181,7 @@ r.post('/tech/tickets/:id/feedback', auth, async (req, res) => {
   const ticket = await db.prepare('SELECT * FROM tech_tickets WHERE id=?').get(req.params.id);
   if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
   if (ticket.requester_id !== req.user.id) return res.status(403).json({ error: 'Only the requester can rate this fix' });
+  if (!await departmentHasModule(ticket.department_id, 'technical')) return res.status(404).json({ error: 'Technical module is not enabled for this department', code: 'department_module_disabled' });
   if (!['fixed', 'closed'].includes(ticket.status)) return res.status(409).json({ error: 'Ticket must be marked fixed before rating' });
   const rating = Number((req.body || {}).rating);
   const comment = String((req.body || {}).comment || '').trim();
@@ -201,8 +219,8 @@ r.post('/tech/tickets/:id/feedback', auth, async (req, res) => {
 });
 
 r.post('/tech/tickets/check-sla', auth, async (req, res) => {
-  const tech = await activeTechDept();
-  if (!tech) return res.status(404).json({ error: 'Technical department is not active' });
+  const tech = await activeTechDept(req);
+  if (!tech) return unavailableModule(res);
   if (!canManageDept(req.user, tech.id)) return res.status(403).json({ error: 'Only Technical supervisors or head can run SLA escalation' });
   const ts = now();
   const overdue = await db.prepare(`SELECT id, title FROM tech_tickets
@@ -223,8 +241,8 @@ r.post('/tech/tickets/check-sla', auth, async (req, res) => {
 
 // ---------------- Preventive Maintenance Schedules ----------------
 r.get('/tech/pm', auth, async (req, res) => {
-  const tech = await activeTechDept();
-  if (!tech) return res.json({ department_id: null, rows: [] });
+  const tech = await activeTechDept(req);
+  if (!tech) return emptyOrUnavailable(req, res);
   if (!canAccessDept(req.user, tech.id)) return res.status(403).json({ error: 'No access to Technical PM schedules' });
   const rows = await db.prepare(`SELECT p.*, u.full_name AS assignee_name
     FROM tech_pm_schedules p LEFT JOIN users u ON u.id=p.assignee_id
@@ -233,8 +251,8 @@ r.get('/tech/pm', auth, async (req, res) => {
 });
 
 r.post('/tech/pm', auth, async (req, res) => {
-  const tech = await activeTechDept();
-  if (!tech) return res.status(404).json({ error: 'Technical department is not active' });
+  const tech = await activeTechDept(req);
+  if (!tech) return unavailableModule(res);
   if (!canManageDept(req.user, tech.id)) return res.status(403).json({ error: 'Only Technical supervisors, head or owner can create PM schedules' });
   const body = req.body || {};
   const assetName = String(body.asset_name || '').trim();
@@ -263,8 +281,8 @@ r.post('/tech/pm', auth, async (req, res) => {
 });
 
 r.post('/tech/pm/run', auth, async (req, res) => {
-  const tech = await activeTechDept();
-  if (!tech) return res.status(404).json({ error: 'Technical department is not active' });
+  const tech = await activeTechDept(req);
+  if (!tech) return unavailableModule(res);
   if (!canManageDept(req.user, tech.id)) return res.status(403).json({ error: 'Only Technical supervisors, head or owner can run PM schedules' });
   const today = todayLocal();
   const due = await db.prepare('SELECT * FROM tech_pm_schedules WHERE department_id=? AND active=1 AND next_run_date<=?').all(tech.id, today);

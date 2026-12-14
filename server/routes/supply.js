@@ -2,19 +2,30 @@ const asyncRouter = require('../async-router');
 const { db, now, audit } = require('../db');
 const { auth, canAccessDept, canManageDept, seesAllDepts } = require('../auth');
 const { emitDept } = require('../realtime');
-const { departmentHasModule } = require('../department-modules');
+const { departmentForModule } = require('../department-modules');
 
 const r = asyncRouter();
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
 const conflict = (error) => error.code === '23505' || String(error.code || '').startsWith('SQLITE_CONSTRAINT');
-async function activeSupDept() {
-  const department = await db.prepare("SELECT id, name FROM departments WHERE code='SUP' AND active=1 ORDER BY id LIMIT 1").get();
-  return department && await departmentHasModule(department.id, 'supply') ? department : null;
+const unavailableModule = (res) => res.status(404).json({
+  error: 'Supply module is not enabled for this department',
+  code: 'department_module_disabled',
+});
+function emptyOrUnavailable(req, res) {
+  return req.query.dept ? unavailableModule(res) : res.json({ department_id: null, rows: [] });
+}
+async function activeSupDept(req) {
+  return departmentForModule({
+    key: 'supply',
+    requestedDepartmentId: req.query.dept ?? (req.body || {}).department_id,
+    userDepartmentId: req.user.department_id,
+    fallbackCode: 'SUP',
+  });
 }
 
 r.get('/supply/items', auth, async (req, res) => {
-  const sup = await activeSupDept();
-  if (!sup) return res.json({ department_id: null, rows: [] });
+  const sup = await activeSupDept(req);
+  if (!sup) return emptyOrUnavailable(req, res);
   if (!canAccessDept(req.user, sup.id)) return res.status(403).json({ error: 'No access to Supply items' });
   const q = String(req.query.q || '').trim().toLowerCase();
   let rows = await db.prepare('SELECT * FROM supply_items WHERE department_id=? AND active=1 ORDER BY name').all(sup.id);
@@ -23,16 +34,16 @@ r.get('/supply/items', auth, async (req, res) => {
 });
 
 r.get('/supply/alerts', auth, async (req, res) => {
-  const sup = await activeSupDept();
-  if (!sup) return res.json({ department_id: null, rows: [] });
+  const sup = await activeSupDept(req);
+  if (!sup) return emptyOrUnavailable(req, res);
   if (!canAccessDept(req.user, sup.id)) return res.status(403).json({ error: 'No access to Supply alerts' });
   const rows = await db.prepare('SELECT * FROM supply_items WHERE department_id=? AND active=1 AND current_qty<=min_qty ORDER BY (current_qty - min_qty) ASC, name').all(sup.id);
   res.json({ department_id: sup.id, rows });
 });
 
 r.post('/supply/items', auth, async (req, res) => {
-  const sup = await activeSupDept();
-  if (!sup) return res.status(404).json({ error: 'Supply department is not active' });
+  const sup = await activeSupDept(req);
+  if (!sup) return unavailableModule(res);
   if (!canManageDept(req.user, sup.id)) return res.status(403).json({ error: 'Only Supply supervisors, head or owner can add store items' });
   const b = req.body || {};
   const itemCode = String(b.item_code || '').trim().toUpperCase();
@@ -69,8 +80,8 @@ r.post('/supply/items', auth, async (req, res) => {
 });
 
 r.get('/supply/ledger', auth, async (req, res) => {
-  const sup = await activeSupDept();
-  if (!sup) return res.json({ department_id: null, rows: [] });
+  const sup = await activeSupDept(req);
+  if (!sup) return emptyOrUnavailable(req, res);
   if (!canAccessDept(req.user, sup.id)) return res.status(403).json({ error: 'No access to Supply ledger' });
   const itemId = req.query.item_id ? Number(req.query.item_id) : null;
   const rows = await db.prepare(`SELECT l.*, i.item_code, i.name AS item_name, i.unit, u.full_name AS created_by_name
@@ -82,8 +93,8 @@ r.get('/supply/ledger', auth, async (req, res) => {
 
 r.post('/supply/grn', auth, async (req, res) => {
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
-  const sup = await activeSupDept();
-  if (!sup) return res.status(404).json({ error: 'Supply department is not active' });
+  const sup = await activeSupDept(req);
+  if (!sup) return unavailableModule(res);
   if (!canAccessDept(req.user, sup.id) || (req.user.department_id !== sup.id && req.user.role !== 'owner')) {
     return res.status(403).json({ error: 'Only Supply staff or owner can record GRN receipts' });
   }
@@ -128,8 +139,8 @@ const selectIndent = `SELECT ind.*, i.item_code, i.name AS item_name, i.unit, i.
   LEFT JOIN users iu ON iu.id=ind.issued_by`;
 
 r.get('/supply/indents', auth, async (req, res) => {
-  const sup = await activeSupDept();
-  if (!sup) return res.json({ department_id: null, rows: [] });
+  const sup = await activeSupDept(req);
+  if (!sup) return emptyOrUnavailable(req, res);
   const isSupOrAll = seesAllDepts(req.user) || req.user.department_id === sup.id;
   let rows;
   if (isSupOrAll) {
@@ -145,8 +156,8 @@ r.get('/supply/indents', auth, async (req, res) => {
 
 r.post('/supply/indents', auth, async (req, res) => {
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors cannot raise indents' });
-  const sup = await activeSupDept();
-  if (!sup) return res.status(404).json({ error: 'Supply department is not active' });
+  const sup = await activeSupDept(req);
+  if (!sup) return unavailableModule(res);
   const b = req.body || {};
   const itemId = Number(b.item_id);
   const qty = Number(b.qty_requested);
@@ -167,8 +178,8 @@ r.post('/supply/indents', auth, async (req, res) => {
 });
 
 r.post('/supply/indents/:id/decide', auth, async (req, res) => {
-  const sup = await activeSupDept();
-  if (!sup) return res.status(404).json({ error: 'Supply department is not active' });
+  const sup = await activeSupDept(req);
+  if (!sup) return unavailableModule(res);
   if (!canManageDept(req.user, sup.id)) return res.status(403).json({ error: 'Only Supply supervisors, head or owner can approve or reject indents' });
   const decision = String((req.body || {}).decision || '').trim();
   const note = String((req.body || {}).note || '').trim();
@@ -189,8 +200,8 @@ r.post('/supply/indents/:id/decide', auth, async (req, res) => {
 
 r.post('/supply/indents/:id/issue', auth, async (req, res) => {
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
-  const sup = await activeSupDept();
-  if (!sup) return res.status(404).json({ error: 'Supply department is not active' });
+  const sup = await activeSupDept(req);
+  if (!sup) return unavailableModule(res);
   if (!canAccessDept(req.user, sup.id) || (req.user.department_id !== sup.id && req.user.role !== 'owner')) {
     return res.status(403).json({ error: 'Only Supply staff or owner can issue stock' });
   }
@@ -229,8 +240,8 @@ r.post('/supply/indents/:id/issue', auth, async (req, res) => {
 
 // ---------------- Stock-take & Variance Approval ----------------
 r.get('/supply/stock-take', auth, async (req, res) => {
-  const sup = await activeSupDept();
-  if (!sup) return res.json({ department_id: null, rows: [] });
+  const sup = await activeSupDept(req);
+  if (!sup) return emptyOrUnavailable(req, res);
   if (!canAccessDept(req.user, sup.id)) return res.status(403).json({ error: 'No access to Supply stock-take' });
   const rows = await db.prepare(`SELECT st.*, i.item_code, i.name AS item_name, i.unit, cu.full_name AS counted_by_name, au.full_name AS approved_by_name
     FROM supply_stock_takes st JOIN supply_items i ON i.id=st.item_id
@@ -241,8 +252,8 @@ r.get('/supply/stock-take', auth, async (req, res) => {
 
 r.post('/supply/stock-take', auth, async (req, res) => {
   if (req.user.role === 'auditor') return res.status(403).json({ error: 'Auditors have read-only access' });
-  const sup = await activeSupDept();
-  if (!sup) return res.status(404).json({ error: 'Supply department is not active' });
+  const sup = await activeSupDept(req);
+  if (!sup) return unavailableModule(res);
   if (!canAccessDept(req.user, sup.id) || (req.user.department_id !== sup.id && req.user.role !== 'owner')) {
     return res.status(403).json({ error: 'Only Supply staff or owner can submit stock-take counts' });
   }
@@ -268,8 +279,8 @@ r.post('/supply/stock-take', auth, async (req, res) => {
 });
 
 r.post('/supply/stock-take/:id/decide', auth, async (req, res) => {
-  const sup = await activeSupDept();
-  if (!sup) return res.status(404).json({ error: 'Supply department is not active' });
+  const sup = await activeSupDept(req);
+  if (!sup) return unavailableModule(res);
   if (!canManageDept(req.user, sup.id)) return res.status(403).json({ error: 'Only Supply supervisors, head or owner can approve stock-take adjustments' });
   const decision = String((req.body || {}).decision || '').trim();
   if (!['approved', 'rejected'].includes(decision)) return res.status(400).json({ error: 'Decision must be approved or rejected' });
