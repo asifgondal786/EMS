@@ -286,10 +286,10 @@ async function unlockVault(pin, metadata) {
   }
 }
 
-const api = Object.freeze({ FORMAT_VERSION, KDF_ITERATIONS, validatePin, createVault, unlockVault });
+const vaultCryptoApi = Object.freeze({ FORMAT_VERSION, KDF_ITERATIONS, validatePin, createVault, unlockVault });
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = api;
+  module.exports = vaultCryptoApi;
 } else {
-  globalThis.EMSVaultCrypto = api;
+  globalThis.EMSVaultCrypto = vaultCryptoApi;
 }

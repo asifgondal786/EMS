@@ -1,6 +1,6 @@
 # Offline device PIN unlock - design proposal
 
-Status: VAULT-1 adds a standalone WebCrypto format/KDF prototype and tests. VAULT-2 adds an unused storage/state-machine layer and adapter tests. VAULT-3 adds a default-off plaintext migration and tests. None of these modules is loaded by the app. No UI, network, session, server, schema, or service-worker integration is included. The server-side device-management slice is implemented by PR #53; the client vault, local unlock, conversion, and wipe behavior remain approval-gated.
+Status: VAULT-1 adds a standalone WebCrypto format/KDF prototype and tests. VAULT-2 adds an unused storage/state-machine layer and adapter tests. VAULT-3 adds a default-off plaintext migration and tests. VAULT-4 adds a default-off encrypted session-snapshot manager and app wiring. The vault feature remains disabled by default; no server, schema, session authorization, or PIN UI integration is included. The server-side device-management slice is implemented by PR #53; client vault enrollment and unlock UI remain approval-gated.
 
 ## 1. Goal and non-goals
 
@@ -246,9 +246,15 @@ Keep the existing plaintext stores only during a migration transaction. After su
 
 ### Existing `sessionStorage` snapshot — mandatory implementation gate
 
-The current `OFFLINE_SESSION_KEY` snapshot in `public/app.js` is plain session-storage JSON containing the user, departments, department ID, and role/display state. It is not in the IndexedDB vault and is not server authorization. Before enabling any vault enrollment or unlock, implementation must stop writing and reading this plaintext snapshot and remove stale copies. Store only the minimum required display snapshot encrypted inside the vault, restore it only after PIN unlock, and never treat it as current authorization. Do not migrate access/refresh tokens or use this snapshot to authorize requests. This requirement concerns `OFFLINE_SESSION_KEY`; it does not silently change the existing same-tab access-token lifecycle.
+The current `OFFLINE_SESSION_KEY` snapshot in `public/app.js` was plain session-storage JSON containing the user, departments, department ID, and role/display state. VAULT-4 replaces that behavior only when `SESSION_SNAPSHOT_VAULT_ENABLED` is true: it never reads or writes `ecmsOfflineSession`, removes stale copies, and stores only the bounded display snapshot encrypted in the vault. The snapshot is restored only when the vault is already unlocked; missing/locked data falls back to the existing password login screen with bilingual guidance. It is not server authorization. The access token remains in the existing `sessionStorage` lifecycle and is never copied into the vault. The default-off path retains the previous sessionStorage behavior.
 
 The seven-day maximum is already represented by PR #43's `offline_login_policy.max_age_days` constraint (`1..7`) in both the SQLite migration and PostgreSQL migration; the owner API accepts only values in that range. The fixed numeric 6–8 digit PIN rule is client validation, not a server-stored policy or credential. No schema change is required for either approved rule, and the server must continue storing no PIN, hash, salt, or key.
+
+### VAULT-4 encrypted session snapshot
+
+`public/session-snapshot.js` is a standalone, default-off manager. When disabled, it preserves the existing `ecmsOfflineSession` read/write behavior. When enabled, it removes the legacy key, writes only the bounded display snapshot through `vault-store`'s encrypted record API, and restores it only from an unlocked vault. It never stores or reads access/refresh tokens. Missing, locked, corrupt, or unavailable snapshots return a safe password-login fallback; no new screen or authorization path is introduced.
+
+The app loads the vault crypto/store/snapshot scripts, so the service-worker shell cache advances from `ecms-shell-v40` to `ecms-shell-v41`. The feature remains off by default and does not change existing login/logout behavior until explicitly enabled.
 
 ### VAULT-2 storage and state
 
@@ -411,6 +417,13 @@ Never disable the plaintext legacy store before verification. Never write a "vau
 | `MIG-008` other-user isolation | Migrate one user with another user's records present | Only target-user cache/outbox is removed; other records remain |
 | `MIG-009` 1001-record outbox | Migrate a 1001-item ordered outbox | Count, sequence, IDs and hashes remain exact; runtime is reported without a phone estimate |
 | `MIG-010` real IndexedDB migration | Run in headless Chromium with actual legacy/vault databases | Migration, reopen, exact outbox order, and idempotent retry pass |
+| `SESSION-001` flag off regression | Run existing session flow with the flag disabled | Legacy sessionStorage behavior remains unchanged |
+| `SESSION-002` flag on encrypted snapshot | Enroll/unlock, save and restore the bounded snapshot | SessionStorage contains no user/role/department snapshot; vault record restores only after unlock |
+| `SESSION-003` missing/locked snapshot | Disable/unlock or remove snapshot | Password login fallback appears with English/Urdu guidance; no authorization is inferred |
+| `SESSION-004` stale legacy copy | Seed `ecmsOfflineSession` before flag-on restore | Legacy key is removed and never read |
+| `SESSION-005` token exclusion | Inspect vault records after snapshot save | Access/refresh tokens are absent |
+| `SESSION-006` logout cleanup | Save snapshot, then logout | Legacy key and encrypted snapshot are removed; vault outbox remains untouched |
+| `SESSION-007` real IndexedDB snapshot | Run in headless Chromium | Encrypted snapshot survives reopen and is unavailable while locked |
 | `REAUTH-001` reconnect sync | Unlock offline, go online, sync | Replay blocked until normal password login and server device/policy/role checks |
 | `REPLAY-001` transient failure | Return 5xx during replay | Mutation remains queued with retry state and ordering |
 | `REPLAY-002` authorization failure | Return 401/403 or changed role/department | Replay stops; no silent discard; appropriate reauthentication/re-enrollment UI |
@@ -439,18 +452,22 @@ Each PR must be independently gated, default OFF, reversible, and without a live
    - Add standalone migration, target-user source adapter, staged verification/hash manifest, active publication, retry cleanup, and memory/Chromium tests.
    - Keep `OFFLINE_SESSION_KEY` untouched; do not load modules by the app.
    - Rollback: flag OFF and delete only test fixture records.
-5. **Server enrollment binding**
+5. **Encrypted session snapshot, default OFF (VAULT-4)**
+   - Replace plaintext `OFFLINE_SESSION_KEY` behavior behind a default-off flag, add bounded encrypted snapshot methods, bilingual fallback, app wiring, and memory/Chromium tests.
+   - Keep tokens and authorization outside the vault; do not add PIN UI or server enrollment.
+   - Rollback: flag OFF, leave prior sessionStorage behavior, and delete only test fixture records.
+6. **Server enrollment binding**
    - Integrate with existing owner policy and PR #53 device APIs.
    - Require eligible fixed roles, normal password, and recent session.
    - Rollback: disable policy and revoke test devices.
-6. **PIN setup, unlock and lockout UI**
+7. **PIN setup, unlock and lockout UI**
    - Add explicit Setup/Unlock/Lock screens and 380px/RTL coverage.
    - Default OFF; no PIN-created server session.
    - Rollback: hide UI and keep normal login unchanged.
-7. **Wipe, expiry and reconnect reauthentication**
+8. **Wipe, expiry and reconnect reauthentication**
    - Implement approved expiry lock with preserved outbox, successful online password/device/policy revalidation, and the six-attempt vault/cache/outbox wipe with bilingual warnings.
    - Preserve the outbox on expiry; delete it only for the explicitly approved sixth failed attempt or confirmed erase/policy wipe.
    - Rollback: disable vault feature, preserve legacy cache until migration policy is reviewed.
-8. **Threat/security verification**
+9. **Threat/security verification**
    - Run the names in Section 19, copied-storage reset, KDF benchmark, XSS review, crash/quota, and headed offline matrix.
    - Release only after all approved NEEDS DECISION items are resolved.

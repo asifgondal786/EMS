@@ -343,6 +343,8 @@ async function main() {
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
     await page.locator('#side').waitFor({ state: 'visible' });
     await page.locator('#view > [data-route-generation] > *').first().waitFor({ state: 'visible' });
+    assert.equal(await page.evaluate(() => Boolean(sessionStorage.getItem('ecmsOfflineSession'))), true,
+      'Default-off session snapshot regression changed legacy sessionStorage behavior.');
     const login401s = unauthorizedResponses.filter((response) => response.screen === 'login');
     assert.equal(login401s.length, 2, 'Login flow did not produce only the expected unauthenticated and invalid-password responses.');
     assert.ok(login401s.some((response) => response.method === 'POST' && response.path === '/api/auth/refresh'));
