@@ -1,6 +1,6 @@
 # Offline device PIN unlock - design proposal
 
-Status: VAULT-1 adds a standalone WebCrypto format/KDF prototype and tests; the module is not loaded by the app. No IndexedDB, UI, network, session, server, schema, or service-worker integration is included. The server-side device-management slice is implemented by PR #53; the client vault, local unlock, conversion, and wipe behavior remain approval-gated.
+Status: VAULT-1 adds a standalone WebCrypto format/KDF prototype and tests. VAULT-2 adds an unused storage/state-machine layer and adapter tests. Neither module is loaded by the app. No UI, network, session, server, schema, or service-worker integration is included. The server-side device-management slice is implemented by PR #53; the client vault, local unlock, conversion, and wipe behavior remain approval-gated.
 
 ## 1. Goal and non-goals
 
@@ -134,7 +134,7 @@ The offline UI must not display stale role/channel data as current authorization
 
 Apply the decided policy per local vault: the first two consecutive incorrect PINs do not add a timed delay; the third starts a 10-minute local lock. The account is not blocked. Further wrong attempts must not shorten or reset an active lock. On the fifth total incorrect PIN, clearly warn that one more incorrect attempt will erase the vault, cached chat, and unsent messages. On six total incorrect attempts, wipe the wrapped DEK, vault, cache, and outbox, then require online password login and enrollment again. Never silently lose queued messages before the sixth failure. A successful unlock resets the consecutive-failure count; changing the PIN requires online password re-authentication.
 
-Persist the attempt count and lock deadline outside the encrypted records so the local UI can enforce the policy. Use bounded backoff state and a monotonic timer while the app remains open, while persisting a wall-clock deadline for restart recovery. Do not make the user wait longer than the documented lockout due solely to clock anomalies; record the uncertainty and require online revalidation if the clock moves backwards materially. This remains a deterrent, not a tamper-proof control: a copied IndexedDB can be cloned/reset and brute-forced offline. Persisted lock deadlines depend on the device clock and can be weakened by an attacker who can alter local storage or time.
+Persist the attempt count and lock deadline in a versioned, integrity-authenticated attempt journal outside the encrypted records so the local UI can enforce the policy. The journal is checked before every state transition and any invalid shape/signature fails closed. Use bounded backoff state and a monotonic timer while the app remains open, while persisting a wall-clock deadline for restart recovery. Do not make the user wait longer than the documented lockout due solely to clock anomalies; record the uncertainty and require online revalidation if the clock moves backwards more than five minutes. This remains a deterrent, not a tamper-proof control: a copied IndexedDB can be cloned/reset and brute-forced offline. Persisted lock deadlines depend on the device clock and can be weakened by an attacker who can alter local storage or time.
 
 Provide a manual **Lock device** action. Lock after five minutes of inactivity or when the app has been backgrounded for five minutes. On lock, remove decrypted chat from the DOM, stop rendering, drop references to the key and plaintext data, and require the PIN again. Do not keep sensitive strings in logs, error reports, clipboard, browser notifications, or service-worker caches. JavaScript cannot promise immediate zeroization of garbage-collected memory.
 
@@ -194,7 +194,7 @@ The marker is best-effort local state: clearing all site data may also remove it
 | Device count | One enrolled device per user. New enrollment revokes the prior device/session. |
 | Eligible roles | Fixed allowlist: `head`, `supervisor`, `staff`, `field`. New roles are denied by default. |
 | Replacement behavior | Replacing a device immediately revokes the old device and all bound sessions. Warn that unsent offline messages may remain stranded; the old device is not remotely wiped. |
-| Clock rollback | Fail closed beyond the documented clock-tolerance boundary and require online password revalidation. Exact tolerance and warning behavior remain implementation details. |
+| Clock rollback | Fail closed when the device clock moves backward by more than five minutes and require online password revalidation. |
 | Re-authentication | Online account-password re-authentication is mandatory before sync after PIN unlock. A PIN never creates a server session. |
 | User switching | Do not inspect, sync, or delete the previous user's queue/cache when another account logs in. Keep each user's encrypted vault isolated. |
 | Offline logout | Persist `logout pending`; on next online boot process server logout/revocation before refresh or session restore. Require password login afterwards. |
@@ -224,7 +224,7 @@ The marker is best-effort local state: clearing all site data may also remove it
 
 The approved behavior in Section 11 is the baseline. These decisions remain open:
 
-1. **Clock tolerance and recovery details:** define the tolerated clock drift and exact recovery UX while preserving the approved fail-closed behavior (lock and require online password re-authentication on rollback). Options: a small fixed tolerance (**recommended**, simple but device-clock dependent); a tolerance calibrated from the last online time; or fail closed on any backwards movement, which is stricter but risks false positives. Offline there is no trustworthy server clock.
+No clock-tolerance decision remains open. VAULT-2 fixes the tolerance at five minutes; a larger backward move locks the vault and requires online password reauthentication before revalidation.
 
 Retention/expiry, legacy plaintext conversion failure/quota behavior, and sixth-attempt wipe behavior are decided in Section 11 and are no longer open questions.
 
@@ -236,11 +236,11 @@ Use separate object-store records rather than placing all ciphertext in one data
 
 | Record | Outside ciphertext | Inside ciphertext / protected |
 |---|---|---|
-| Vault metadata | Format version, vault/device/user IDs, KDF name/version/iterations, salt, wrap IV, wrapped DEK, attempt count, lock deadline, last online reauth time, policy age | No PIN, PIN hash, salt copy, plaintext DEK, token, or recovery secret |
+| Vault metadata | Format version, vault/device/user IDs, KDF name/version/iterations, salt, wrap IV, wrapped DEK, last online reauth time, policy age | No PIN, PIN hash, salt copy, plaintext DEK, token, or recovery secret |
 | Chat cache | Opaque record key, vault/device/user IDs, record type, sequence/timestamp metadata, IV, format version | Channel ID/name, message ID/text, sender/display data, acknowledgements, read/cursor state |
 | Mutation outbox | Opaque key, idempotency key, queue sequence/status, IV, format, timestamps | HTTP method, URL/body, channel/user context, voice or other payload if later approved |
 | Pending logout marker | Minimal user ID and pending state | No vault key or plaintext chat |
-| Lock/wipe state | Consecutive failures, lock deadline, wipe marker, clock anomaly marker | No PIN attempts or PIN-derived values |
+| Attempt journal | Format version, consecutive failures, lock deadline, phase, nonce, integrity tag | No PIN attempts or PIN-derived values |
 
 Keep the existing plaintext stores only during a migration transaction. After successful conversion, plaintext cache/outbox records must be deleted from the same IndexedDB origin. The service worker must not cache plaintext or ciphertext records; its cache remains public shell assets only.
 
@@ -249,6 +249,12 @@ Keep the existing plaintext stores only during a migration transaction. After su
 The current `OFFLINE_SESSION_KEY` snapshot in `public/app.js` is plain session-storage JSON containing the user, departments, department ID, and role/display state. It is not in the IndexedDB vault and is not server authorization. Before enabling any vault enrollment or unlock, implementation must stop writing and reading this plaintext snapshot and remove stale copies. Store only the minimum required display snapshot encrypted inside the vault, restore it only after PIN unlock, and never treat it as current authorization. Do not migrate access/refresh tokens or use this snapshot to authorize requests. This requirement concerns `OFFLINE_SESSION_KEY`; it does not silently change the existing same-tab access-token lifecycle.
 
 The seven-day maximum is already represented by PR #43's `offline_login_policy.max_age_days` constraint (`1..7`) in both the SQLite migration and PostgreSQL migration; the owner API accepts only values in that range. The fixed numeric 6–8 digit PIN rule is client validation, not a server-stored policy or credential. No schema change is required for either approved rule, and the server must continue storing no PIN, hash, salt, or key.
+
+### VAULT-2 storage and state
+
+`public/vault-store.js` is a standalone adapter-based layer. It exposes a memory adapter for Node tests and an IndexedDB adapter for browser tests. The active generation pointer, encrypted vault metadata/state, encrypted outbox, and authenticated attempt journal are separate records. Enrollment writes a complete generation atomically; the active pointer is committed only with that generation. A crash or quota failure leaves the prior active generation unchanged and does not delete the outbox. State and outbox records are encrypted with the unlocked DEK. The attempt journal uses a deterministic integrity tag over its versioned fields and fails closed on shape/signature failure. It is client-side tamper evidence, not a server-enforced or reset-proof counter.
+
+The state machine supports `vault_disabled`, `vault_locked`, `vault_unlocked`, `backoff_locked`, `retention_expired`, `clock_rollback`, and `wiped`. A sixth failed attempt or replace/revoke/wipe removes all records for that user/device. Expiry and clock rollback lock the vault and preserve the encrypted outbox; online revalidation starts a new age window. No storage module is loaded by `index.html`, `app.js`, or `sw.js`.
 
 ## 15. WebCrypto format and parameter policy
 
@@ -309,7 +315,7 @@ The state record and attempt counter are outside the ciphertext. They are not se
 2. **Unlock:** locate vault -> check expiry/clock/revoke state -> derive key -> unwrap DEK -> verify snapshot/cache -> set in-memory unlocked state.
 3. **Lockout:** first/second failure no delay; third starts 10-minute persisted lock; fifth displays the sixth-attempt warning; sixth wipes.
 4. **Lock:** clear plaintext DOM, stop decrypted cache work, drop in-memory DEK/wrapping key references, require PIN again.
-5. **Expiry:** no server reliance while offline; check both wall-clock deadline and a bounded monotonic timer; at expiry lock and preserve the outbox, then require online password login and server device/policy revalidation before access/replay. Only successful revalidation starts a new age window. Rollback beyond the selected tolerance fails closed and requires online password revalidation.
+5. **Expiry:** no server reliance while offline; check both wall-clock deadline and a bounded monotonic timer; at expiry lock and preserve the outbox, then require online password login and server device/policy revalidation before access/replay. Only successful revalidation starts a new age window. A backward clock move of more than five minutes fails closed and requires online password revalidation.
 6. **Replace:** owner replaces server device -> old device and sessions revoke -> new local vault must complete its own enrollment; old offline instance only sees revoke on reconnect and must wipe after the server checks status.
 7. **Reconnect:** PIN unlock alone cannot replay -> normal password authentication -> server account/role/policy/device verification -> bind a new session to active device -> decrypt/replay supported mutations.
 8. **Wipe:** display exact unsent operation/data-loss consequence, preserve no plaintext copy, delete encrypted vault/cache/outbox atomically where possible, and require online password re-enrollment. This is not remote wipe.
@@ -369,8 +375,8 @@ Never disable the plaintext legacy store before verification. Never write a "vau
 | `LOCK-002` third and persisted lock | Enter the third wrong PIN, close/reopen the app | Deadline remains fixed; no unlock attempt until expiry |
 | `LOCK-003` bilingual wipe warning | Trigger failed-attempt prompts before each retry, then reach the fifth failure | English and Urdu clearly warn that the sixth wrong attempt wipes the vault, cache, and unsent messages; fifth failure emphasizes that the next wrong attempt wipes |
 | `WIPE-001` sixth attempt | Enter the sixth wrong PIN | Vault metadata, ciphertext, cache and mutation outbox are cleared; online password re-enrollment required |
-| `WIPE-002` copied reset counter | Copy IndexedDB after lock, reset count in another copy | Offline unlock remains blocked by KDF cost/PIN entropy; no server-account unlock; test documents no reset-proof guarantee |
-| `CLOCK-001` rollback | Move wall clock backwards past tolerance after enrollment | Vault fails closed and requires online password revalidation |
+| `WIPE-002` copied reset counter | Copy IndexedDB after lock, reset count in another copy | Integrity failure blocks the copied state; the test documents that a fully controlled attacker can still rewrite a client-only journal |
+| `CLOCK-001` rollback | Move wall clock backwards more than five minutes after enrollment | Vault locks and requires online password revalidation |
 | `CLOCK-002` forward clock | Move wall clock forward beyond expiry | Vault locks, preserves the unsent outbox, blocks access/replay, and requires online password login plus server device/policy revalidation |
 | `XSS-001` locked origin script | Inject same-origin script while locked | It cannot access DEK/plaintext vault payload or capture offline-only PIN data through app APIs |
 | `XSS-002` unlocked origin script | Inject same-origin script after PIN unlock | Test demonstrates script can read plaintext; risk remains documented and UI/XSS mitigations are verified |
@@ -383,6 +389,10 @@ Never disable the plaintext legacy store before verification. Never write a "vau
 | `CONV-002` quota failure | Force `QuotaExceededError` | Legacy and staged data remain, vault disabled, no pending mutation lost, retry is possible |
 | `CONV-003` crash mid-migration | Abort between staged write and active generation commit | Recovery detects incomplete generation, never enables it, does not drop either store |
 | `CONV-004` plaintext+ciphertext merge | Create same queued mutation in both generations | Merge preserves one idempotency key and sequence; no duplicate replay or silent loss |
+| `STORE-001` atomic crash recovery | Fail a staged generation before active-pointer commit | Prior active generation and outbox remain; incomplete generation is not selected |
+| `STORE-002` quota failure | Reject an atomic write with quota failure | Prior active generation and outbox remain; no partial state or outbox update |
+| `STORE-003` other-user isolation | Enroll two users and wipe one | The second user's generation, journal, state and outbox remain untouched |
+| `STORE-004` real IndexedDB persistence | Enroll/unlock/lock/reopen in headless Chromium | The same encrypted outbox survives reopen and unlock through the real IndexedDB adapter |
 | `REAUTH-001` reconnect sync | Unlock offline, go online, sync | Replay blocked until normal password login and server device/policy/role checks |
 | `REPLAY-001` transient failure | Return 5xx during replay | Mutation remains queued with retry state and ordering |
 | `REPLAY-002` authorization failure | Return 401/403 or changed role/department | Replay stops; no silent discard; appropriate reauthentication/re-enrollment UI |
@@ -403,18 +413,22 @@ Each PR must be independently gated, default OFF, reversible, and without a live
    - Add staged stores, manifest, migration/verification and quota/crash fixtures.
    - Keep legacy plaintext data until verification succeeds.
    - Rollback: retain legacy stores and do not set vault active.
-3. **Server enrollment binding**
+3. **Vault storage and state machine (VAULT-2)**
+   - Add adapter-based storage, authenticated attempt journal, atomic generation commit, lockout/expiry/rollback/wipe transitions, and memory plus real IndexedDB tests.
+   - No app integration or plaintext migration.
+   - Rollback: leave module unused and delete only test fixture records.
+4. **Server enrollment binding**
    - Integrate with existing owner policy and PR #53 device APIs.
    - Require eligible fixed roles, normal password, and recent session.
    - Rollback: disable policy and revoke test devices.
-4. **PIN setup, unlock and lockout UI**
+5. **PIN setup, unlock and lockout UI**
    - Add explicit Setup/Unlock/Lock screens and 380px/RTL coverage.
    - Default OFF; no PIN-created server session.
    - Rollback: hide UI and keep normal login unchanged.
-5. **Wipe, expiry and reconnect reauthentication**
+6. **Wipe, expiry and reconnect reauthentication**
    - Implement approved expiry lock with preserved outbox, successful online password/device/policy revalidation, and the six-attempt vault/cache/outbox wipe with bilingual warnings.
    - Preserve the outbox on expiry; delete it only for the explicitly approved sixth failed attempt or confirmed erase/policy wipe.
    - Rollback: disable vault feature, preserve legacy cache until migration policy is reviewed.
-6. **Threat/security verification**
+7. **Threat/security verification**
    - Run the names in Section 19, copied-storage reset, KDF benchmark, XSS review, crash/quota, and headed offline matrix.
    - Release only after all approved NEEDS DECISION items are resolved.
