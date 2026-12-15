@@ -666,6 +666,43 @@ function createVaultStore(options = {}) {
     return session.context.decryptRecord(loaded.outbox);
   }
 
+  async function putSnapshot(snapshot) {
+    const session = await requireUnlocked();
+    const bytes = storeTextEncoder.encode(JSON.stringify(snapshot));
+    const encrypted = await session.context.encryptRecord('chat_cache', 'session-snapshot', bytes);
+    await adapter.atomicWrite([
+      { key: `${generationPrefix(session.userId, session.deviceId, session.active.generation)}snapshot`, value: encrypted },
+    ]);
+  }
+
+  async function getSnapshot() {
+    const session = await requireUnlocked();
+    const loaded = await load(session.userId, session.deviceId);
+    const key = `${generationPrefix(session.userId, session.deviceId, session.active.generation)}snapshot`;
+    if (!loaded || !loaded.state) return null;
+    const record = await adapter.get(key);
+    if (!record) return null;
+    let bytes;
+    try {
+      bytes = await session.context.decryptRecord(record);
+    } catch {
+      throw new Error('Vault snapshot integrity failure');
+    }
+    try {
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      throw new Error('Vault snapshot integrity failure');
+    }
+  }
+
+  async function deleteSnapshot({ userId, deviceId }) {
+    assertString(userId, 'User ID');
+    assertString(deviceId, 'Device ID');
+    const active = await adapter.get(activeKey(userId, deviceId));
+    if (!active) return;
+    await adapter.delete(`${generationPrefix(userId, deviceId, active.generation)}snapshot`);
+  }
+
   async function verifySnapshot({ pin, userId, deviceId, verification }) {
     assertString(userId, 'User ID');
     assertString(deviceId, 'Device ID');
@@ -729,6 +766,9 @@ function createVaultStore(options = {}) {
     revalidate,
     putOutbox,
     getOutbox,
+    putSnapshot,
+    getSnapshot,
+    deleteSnapshot,
     verifySnapshot,
     replace,
     revoke,

@@ -5,16 +5,21 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], inactiveDepts: [], deptId: null, config: null, socket: null, pollTimer: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null, offlineMode: false, pendingLogout: false };
+const state = { token: sessionStorage.getItem('ecmsToken'), user: null, depts: [], inactiveDepts: [], deptId: null, config: null, socket: null, pollTimer: null, lang: localStorage.getItem('ecmsLang') || 'en', cleanup: null, onEvent: null, offlineMode: false, pendingLogout: false, snapshotFallback: false };
 const routeGeneration = window.createRouteGeneration();
 let refreshInFlight = null;
 let sessionResumeInFlight = null;
 let pendingLogoutInFlight = null;
 let deferredInstallPrompt = null;
 let appInstalled = false;
-const OFFLINE_SESSION_KEY = 'ecmsOfflineSession';
 const PENDING_LOGOUT_TIMEOUT_MS = 15000;
 const VOICE_NOTES_UNAVAILABLE_CODE = 'voice_notes_unavailable';
+const sessionSnapshot = window.EMSSessionSnapshot.createSessionSnapshotManager({
+  vaultStore: window.EMSVaultStore.createVaultStore({
+    adapter: window.EMSVaultStore.createIndexedDbAdapter(),
+    cryptoApi: window.EMSVaultCrypto,
+  }),
+});
 
 const I18N = {
   en: { live: 'Live Dashboard', my: 'My Day', tasks: 'Tasks', tickets: 'Fault Tickets', supply: 'Supply & Indents', fleet: 'Fleet & GPS', chat: 'Chat Boards', eod: 'End-of-Day', attendance: 'Attendance', roster: 'Shift roster', leave: 'Leave requests', visitors: 'Visitors', patrol: 'Patrol', secops: 'Security Ops', handover: 'Shift handover', incidents: 'Incidents', panic: 'Panic alert', gateLog: 'Vehicle & material', equipment: 'Keys & equipment', clockIn: 'Clock in', clockOut: 'Clock out', clockQr: 'QR', clockGps: 'GPS', present: 'On shift', finished: 'Shift finished', notClocked: 'Not clocked in', recordedBy: 'Recorded by', teamAttendance: 'Department attendance', wall: 'Camera Wall', admin: 'Setup', registers: 'Registers', logout: 'Log out', newTask: 'New task', login: 'Log in', username: 'Username', password: 'Password', changePassword: 'Change password', kiosk: 'Kiosk / ID card', passwordLogin: 'Password login', employeeId: 'Employee ID', pin: '6–8 digit PIN', scanId: 'Scan ID QR', setKioskPin: 'Set kiosk PIN' },
@@ -91,6 +96,7 @@ Object.assign(I18N.en, {
   offlinePinDeviceNoRecords: 'No device records.',
   offlinePinDeviceConfirmRevoke: 'Revoke {name} and immediately end its bound sessions?',
   offlinePinDevicePasswordPrompt: 'Enter your current password to confirm device revocation:',
+  offlineSnapshotUnavailable: 'The saved offline session is unavailable or locked. Sign in online to continue.',
   addFirstCamera: 'Add your first camera', noRegisters: 'No registers yet.', createFirstRegister: 'Create your first register',
   noEmployees: 'No employees in this department yet.', addFirstEmployee: 'Add your first employee',
   clerical: 'Documents & Dispatch', documents: 'Documents', templates: 'Templates', dispatch: 'Diary / Dispatch',
@@ -666,6 +672,7 @@ Object.assign(I18N.ur, {
   offlinePinDeviceNoRecords: 'کوئی ڈیوائس درج نہیں۔',
   offlinePinDeviceConfirmRevoke: '{name} کو منسوخ کر کے اس کے منسلک سیشن فوراً ختم کریں؟',
   offlinePinDevicePasswordPrompt: 'ڈیوائس منسوخ کرنے کی تصدیق کے لیے اپنا موجودہ پاس ورڈ درج کریں:',
+  offlineSnapshotUnavailable: 'محفوظ آف لائن سیشن دستیاب یا ان لاک نہیں۔ جاری رکھنے کے لیے آن لائن سائن ان کریں۔',
   addFirstCamera: 'پہلا کیمرہ شامل کریں', noRegisters: 'ابھی کوئی رجسٹر نہیں۔', createFirstRegister: 'پہلا رجسٹر بنائیں',
   noEmployees: 'اس شعبے میں ابھی کوئی ملازم نہیں۔', addFirstEmployee: 'پہلا ملازم شامل کریں',
   clerical: 'دستاویزات و ڈاک', documents: 'دستاویزات', templates: 'نمونے', dispatch: 'ڈائری / ڈاک',
@@ -1466,7 +1473,7 @@ async function syncOfflineQueue(retryBlocked = false) {
   if ((synced || location.hash === '#/chat') && state.user) route();
 }
 
-function saveOfflineSession() {
+async function saveOfflineSession() {
   if (!state.user) return;
   const snapshot = {
     user: {
@@ -1479,14 +1486,20 @@ function saveOfflineSession() {
     deptId: state.deptId,
     savedAt: new Date().toISOString(),
   };
-  sessionStorage.setItem(OFFLINE_SESSION_KEY, JSON.stringify(snapshot));
+  await sessionSnapshot.save({ userId: state.user.id, snapshot });
 }
 
-function restoreOfflineSession() {
+async function restoreOfflineSession() {
   if (!state.token) return false;
+  const userId = window.EMSSessionSnapshot.tokenUserId(state.token);
+  if (!userId) return false;
   let snapshot;
-  try { snapshot = JSON.parse(sessionStorage.getItem(OFFLINE_SESSION_KEY) || 'null'); }
-  catch { return false; }
+  try { snapshot = await sessionSnapshot.restore({ userId }); }
+  catch (error) {
+    console.error('Could not restore the encrypted offline session:', error.message);
+    snapshot = null;
+  }
+  if (!snapshot && sessionSnapshot.enabled) state.snapshotFallback = true;
   if (!snapshot || !snapshot.user || !Number.isSafeInteger(Number(snapshot.user.id)) || !Array.isArray(snapshot.depts)) return false;
   state.user = snapshot.user;
   state.depts = snapshot.depts;
@@ -1513,7 +1526,7 @@ async function resumeOnlineSession(syncQueue = true) {
       state.deptId = state.user.department_id || (state.depts[0] && state.depts[0].id);
       await loadConfig();
       state.offlineMode = false;
-      saveOfflineSession();
+      await saveOfflineSession();
       connectSocket();
       layout();
       if (syncQueue) await syncOfflineQueue();
@@ -1805,6 +1818,7 @@ function loginScreen(forceRender = false) {
       <label for="kiosk-pin">${t('pin')}</label><input id="kiosk-pin" type="password" inputmode="numeric" pattern="[0-9]{6,8}" maxlength="8" autocomplete="one-time-code" required>
       <div class="pin-pad">${'1234567890'.split('').map((n) => `<button class="btn sec" type="button" data-pin="${n}">${n}</button>`).join('')}<button class="btn sec" type="button" data-pin="clear">⌫</button></div>
       <button class="btn green big grow" type="submit">🪪 ${t('login')}</button></form>
+    ${state.snapshotFallback ? `<div class="card" role="status"><p>${t('offlineSnapshotUnavailable')}</p></div>` : ''}
     ${state.pendingLogout ? `<div class="card" role="status"><p id="pending-logout-status">${t('logoutPendingNotice')}</p></div>` : ''}
     <div class="row end" style="margin-top:14px"><button class="btn sec" type="button" id="lang">${state.lang === 'en' ? 'اردو' : 'English'}</button></div></div></div>`;
   const passwordForm = $('#lf'); const kioskForm = $('#kiosk-login');
@@ -1820,7 +1834,7 @@ function loginScreen(forceRender = false) {
   const doLogin = async (body) => {
     await processPendingLogout();
     if (state.pendingLogout) return;
-    try { const r = await api('POST', '/auth/login', body); state.token = r.token; sessionStorage.setItem('ecmsToken', r.token); await boot(); }
+    try { const r = await api('POST', '/auth/login', body); state.token = r.token; state.snapshotFallback = false; sessionStorage.setItem('ecmsToken', r.token); await boot(); }
     catch (err) { toast(err.message, true); }
   };
   passwordForm.onsubmit = async (e) => {
@@ -1889,9 +1903,11 @@ function confirmDiscardOutbox(messageCount, otherCount) {
   });
 }
 
-function endSession({ skipServerLogout = false } = {}) {
+async function endSession({ skipServerLogout = false } = {}) {
   if (!skipServerLogout) fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
-  sessionStorage.removeItem('ecmsToken'); sessionStorage.removeItem(OFFLINE_SESSION_KEY);
+  const userId = state.user && state.user.id;
+  sessionStorage.removeItem('ecmsToken');
+  await sessionSnapshot.clear({ userId });
   localStorage.removeItem('ecmsToken'); state.token = null; state.user = null; state.offlineMode = false;
   if (state.cleanup) { state.cleanup(); state.cleanup = null; }
   state.onEvent = null;
@@ -1901,8 +1917,8 @@ function endSession({ skipServerLogout = false } = {}) {
   loginScreen();
 }
 
-function expireSession() {
-  endSession();
+async function expireSession() {
+  await endSession();
 }
 
 async function processPendingLogout() {
@@ -1913,7 +1929,7 @@ async function processPendingLogout() {
     catch (error) {
       state.pendingLogout = true;
       console.error('Could not check for a pending logout:', error.message);
-      if (state.user || state.token) endSession({ skipServerLogout: true });
+      if (state.user || state.token) await endSession({ skipServerLogout: true });
       if (!$('#lf')) loginScreen();
       updatePendingLogoutStatus(t('logoutPendingFailed'));
       return true;
@@ -1926,7 +1942,7 @@ async function processPendingLogout() {
     }
 
     state.pendingLogout = true;
-    if (state.user || state.token) endSession({ skipServerLogout: true });
+    if (state.user || state.token) await endSession({ skipServerLogout: true });
     if (!$('#lf')) loginScreen();
     updatePendingLogoutStatus();
     try {
@@ -1968,7 +1984,7 @@ async function processPendingLogout() {
 async function logout() {
   const userId = state.user && Number(state.user.id);
   if (!userId) {
-    endSession();
+    await endSession();
     return;
   }
   const queued = await window.ecmsOffline.list(userId);
@@ -1978,7 +1994,7 @@ async function logout() {
   }
   await window.ecmsOffline.markLogoutPending(userId);
   state.pendingLogout = true;
-  endSession({ skipServerLogout: true });
+  await endSession({ skipServerLogout: true });
   await processPendingLogout();
 }
 
@@ -2035,25 +2051,25 @@ function forcedPasswordScreen() {
 async function boot() {
   if (await processPendingLogout()) return;
   if (!state.token) {
-    try { await refreshAccessToken(); } catch { return restoreOfflineSession() || loginScreen(); }
+    try { await refreshAccessToken(); } catch { return await restoreOfflineSession() || loginScreen(); }
   }
   try {
     state.user = await api('GET', '/me');
     if (state.user.must_change_password) return forcedPasswordScreen();
     state.depts = await api('GET', '/departments');
   } catch (error) {
-    if ((!error.status || error.status >= 500) && restoreOfflineSession()) return;
+    if ((!error.status || error.status >= 500) && await restoreOfflineSession()) return;
     return loginScreen();
   }
   state.deptId = state.user.department_id || (state.depts[0] && state.depts[0].id);
   if (!state.deptId) { emptyOrganizationScreen(); return; }
   try { await loadConfig(); }
   catch (error) {
-    if ((!error.status || error.status >= 500) && restoreOfflineSession()) return;
+    if ((!error.status || error.status >= 500) && await restoreOfflineSession()) return;
     throw error;
   }
   state.offlineMode = false;
-  saveOfflineSession();
+  await saveOfflineSession();
   connectSocket();
   layout();
   route();

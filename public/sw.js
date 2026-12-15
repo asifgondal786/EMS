@@ -1,8 +1,9 @@
 /* Cache the public shell only. Authenticated API responses are never cached. */
 'use strict';
-const CACHE = 'ecms-shell-v40';
+const CACHE = 'ecms-shell-v41';
 const SHELL = [
   '/', '/index.html', '/style.css', '/app.js', '/offline-store.js',
+  '/vault-crypto.js', '/vault-store.js', '/session-snapshot.js',
   '/field-conditions.js', '/route-generation.js', '/manifest.json',
   '/icons/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png',
