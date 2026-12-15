@@ -1679,20 +1679,45 @@ async function main() {
       await technicalBoard.waitFor({ state: 'visible' });
       await technicalBoard.click();
       await offlinePage.getByText('Please update your task status before leaving the site.', { exact: false }).waitFor({ state: 'visible' });
-      await offlinePage.evaluate(async () => { await navigator.serviceWorker.ready; });
-      const cachedChat = await offlinePage.evaluate(async () => {
+      const cacheTarget = await offlinePage.evaluate(async () => {
         const user = await fetch('/api/me', {
           headers: { Authorization: `Bearer ${sessionStorage.getItem('ecmsToken')}` },
         }).then((response) => response.json());
         const channels = await window.ecmsOffline.getChatChannels(user.id);
         const channel = channels.find((item) => item.name === 'tech-board');
-        const messages = channel ? await window.ecmsOffline.getChatMessages(user.id, channel.id) : [];
+        return { userId: user.id, channelId: channel && channel.id };
+      });
+      assert(cacheTarget.channelId, 'The Technical chat channel was not available before offline reload.');
+      await offlinePage.waitForFunction(async ({ userId, channelId }) => {
+        const db = await new Promise((resolve, reject) => {
+          const request = indexedDB.open('ecms-offline', 2);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        const entry = await new Promise((resolve, reject) => {
+          const transaction = db.transaction('chat_cache', 'readonly');
+          const request = transaction.objectStore('chat_cache').get(`${userId}:messages:${channelId}`);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        db.close();
+        return Array.isArray(entry && entry.value) && entry.value.length >= 1;
+      }, cacheTarget);
+      await offlinePage.evaluate(async () => { await navigator.serviceWorker.ready; });
+      await offlinePage.waitForFunction(async () => {
+        const cache = await caches.open('ecms-shell-v41');
+        const paths = (await cache.keys()).map((request) => new URL(request.url).pathname);
+        return ['/index.html', '/app.js', '/offline-store.js', '/vault-crypto.js', '/vault-store.js', '/session-snapshot.js']
+          .every((path) => paths.includes(path));
+      });
+      const cachedChat = await offlinePage.evaluate(async ({ userId, channelId }) => {
+        const messages = await window.ecmsOffline.getChatMessages(userId, channelId);
         return {
-          userId: user.id,
-          channelId: channel && channel.id,
+          userId,
+          channelId,
           messages: messages.map((message) => message.body),
         };
-      });
+      }, cacheTarget);
       assert(cachedChat.channelId, 'The Technical chat channel was not cached before offline reload.');
       assert(cachedChat.messages.some((body) => /Please update your task status before leaving the site/i.test(body)),
         'The seeded chat history was not cached before offline reload.');
