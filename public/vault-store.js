@@ -82,6 +82,16 @@ function normalizeBytes(value, name) {
   throw new TypeError(`${name} must be a byte buffer`);
 }
 
+function cacheRecordKey(key) {
+  assertString(key, 'Cache record key');
+  return `cache:${toBase64Url(storeTextEncoder.encode(key))}`;
+}
+
+async function digestBytes(bytes) {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', normalizeBytes(bytes, 'Digest input'));
+  return toBase64Url(new Uint8Array(digest));
+}
+
 function validateAdapter(adapter) {
   for (const method of ['get', 'put', 'delete', 'list', 'atomicWrite', 'atomicDelete']) {
     if (!adapter || typeof adapter[method] !== 'function') {
@@ -326,17 +336,34 @@ function createVaultStore(options = {}) {
     await adapter.atomicWrite([{ key: `${generationPrefix(userId, deviceId, active.generation)}state`, value: encrypted }]);
   }
 
-  async function enroll({ pin, userId, deviceId, retentionDays = DEFAULT_RETENTION_DAYS, outbox = new Uint8Array() }) {
+  async function enroll({
+    pin,
+    userId,
+    deviceId,
+    retentionDays = DEFAULT_RETENTION_DAYS,
+    outbox = new Uint8Array(),
+    cacheRecords = [],
+    verification = null,
+  }) {
     assertString(userId, 'User ID');
     assertString(deviceId, 'Device ID');
     validateRetentionDays(retentionDays);
+    if (!Array.isArray(cacheRecords)) throw new TypeError('Cache records must be an array');
     const existing = await adapter.get(activeKey(userId, deviceId));
     if (existing) throw new Error('Vault is already enrolled');
+    const cacheKeys = new Set();
+    for (const record of cacheRecords) {
+      assertExactKeys(record, ['key', 'bytes'], 'Cache record');
+      assertString(record.key, 'Cache record key');
+      if (cacheKeys.has(record.key)) throw new TypeError('Cache record keys must be unique');
+      cacheKeys.add(record.key);
+    }
 
     const created = await cryptoApi.createVault(pin, { deviceId, userId });
     const generation = randomId();
     const attemptSalt = toBase64Url(globalThis.crypto.getRandomValues(new Uint8Array(16)));
     const journal = await createJournal(userId, deviceId, attemptSalt);
+    const prefix = generationPrefix(userId, deviceId, generation);
     const authenticatedAt = normalizeNow(now());
     const state = {
       schemaVersion: STORE_FORMAT_VERSION,
@@ -347,12 +374,33 @@ function createVaultStore(options = {}) {
     };
     const encryptedState = await created.encryptRecord('chat_cache', 'vault-state', storeTextEncoder.encode(JSON.stringify(state)));
     const encryptedOutbox = await created.encryptRecord('mutations', 'vault-outbox', normalizeBytes(outbox, 'Outbox'));
-    const prefix = generationPrefix(userId, deviceId, generation);
-    await adapter.atomicWrite([
+    const encryptedCache = [];
+    for (const record of cacheRecords) {
+      encryptedCache.push({
+        key: `${prefix}cache:${toBase64Url(storeTextEncoder.encode(record.key))}`,
+        value: await created.encryptRecord('chat_cache', cacheRecordKey(record.key), normalizeBytes(record.bytes, 'Cache record')),
+      });
+    }
+    const stagedEntries = [
       { key: `${prefix}metadata`, value: created.metadata },
       { key: `${prefix}state`, value: encryptedState },
       { key: `${prefix}journal`, value: journal },
       { key: `${prefix}outbox`, value: encryptedOutbox },
+      ...encryptedCache,
+    ];
+    const incomplete = await adapter.list(prefix);
+    if (incomplete.length) await adapter.atomicDelete(incomplete.map((entry) => entry.key));
+    await adapter.atomicWrite(stagedEntries);
+    if (verification) {
+      await verifySnapshotRecords({
+        context: created,
+        prefix,
+        outbox: encryptedOutbox,
+        cache: encryptedCache,
+        verification,
+      });
+    }
+    await adapter.atomicWrite([
       { key: activeKey(userId, deviceId), value: { formatVersion: STORE_FORMAT_VERSION, generation, attemptSalt } },
     ]);
     current = {
@@ -363,6 +411,43 @@ function createVaultStore(options = {}) {
       journal,
     };
     return { status: 'vault_enrolled', userId, deviceId };
+  }
+
+  async function verifySnapshotRecords({ context, prefix, outbox, cache, verification }) {
+    assertExactKeys(verification, ['outboxHash', 'cacheCount', 'cacheHashes'], 'Snapshot verification');
+    if (!Number.isInteger(verification.cacheCount) || verification.cacheCount < 0
+      || !verification.cacheHashes || typeof verification.cacheHashes !== 'object'
+      || Array.isArray(verification.cacheHashes)) {
+      throw new TypeError('Snapshot verification is invalid');
+    }
+    if (cache.length !== verification.cacheCount
+      || Object.keys(verification.cacheHashes).length !== verification.cacheCount) {
+      throw new Error('Vault migration verification failed');
+    }
+    let decryptedOutbox;
+    try {
+      decryptedOutbox = await context.decryptRecord(outbox);
+    } catch {
+      throw new Error('Vault migration verification failed');
+    }
+    if (await digestBytes(decryptedOutbox) !== verification.outboxHash) {
+      throw new Error('Vault migration verification failed');
+    }
+    for (const entry of cache) {
+      const recordKey = entry.value.recordKey;
+      const key = recordKey.slice('cache:'.length);
+      const decodedKey = new TextDecoder().decode(fromBase64Url(key, 'Cache record key'));
+      let decryptedCache;
+      try {
+        decryptedCache = await context.decryptRecord(entry.value);
+      } catch {
+        throw new Error('Vault migration verification failed');
+      }
+      if (!Object.prototype.hasOwnProperty.call(verification.cacheHashes, decodedKey)
+        || await digestBytes(decryptedCache) !== verification.cacheHashes[decodedKey]) {
+        throw new Error('Vault migration verification failed');
+      }
+    }
   }
 
   async function recordFailure(loaded, timestamp) {
@@ -581,6 +666,28 @@ function createVaultStore(options = {}) {
     return session.context.decryptRecord(loaded.outbox);
   }
 
+  async function verifySnapshot({ pin, userId, deviceId, verification }) {
+    assertString(userId, 'User ID');
+    assertString(deviceId, 'Device ID');
+    const loaded = await load(userId, deviceId);
+    if (loaded.status === 'vault_disabled') throw new Error('Vault is not enrolled');
+    let context;
+    if (current && current.context && current.userId === userId && current.deviceId === deviceId) {
+      context = current.context;
+    } else {
+      context = await cryptoApi.unlockVault(pin, loaded.metadata);
+    }
+    const cacheEntries = await adapter.list(`${generationPrefix(userId, deviceId, loaded.active.generation)}cache:`);
+    await verifySnapshotRecords({
+      context,
+      prefix: generationPrefix(userId, deviceId, loaded.active.generation),
+      outbox: loaded.outbox,
+      cache: cacheEntries,
+      verification,
+    });
+    return { status: 'verified' };
+  }
+
   async function wipe({ userId, deviceId, reason = 'explicit_wipe' }) {
     assertString(userId, 'User ID');
     assertString(deviceId, 'Device ID');
@@ -622,6 +729,7 @@ function createVaultStore(options = {}) {
     revalidate,
     putOutbox,
     getOutbox,
+    verifySnapshot,
     replace,
     revoke,
     wipe,
