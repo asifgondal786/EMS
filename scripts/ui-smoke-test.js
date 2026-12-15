@@ -1650,6 +1650,103 @@ async function main() {
         console.log(`PASS new department route ${result.code} ${result.route} rendered without an application error`);
       }
     }
+
+    const offlineReloadContext = await browser.newContext({
+      viewport: { width: 380, height: 844 },
+      serviceWorkers: 'allow',
+    });
+    try {
+      const offlinePage = await offlineReloadContext.newPage();
+      const offlineIssues = [];
+      offlinePage.on('console', (message) => {
+        if (message.type() === 'error') offlineIssues.push(redact(message.text()));
+      });
+      offlinePage.on('pageerror', (error) => offlineIssues.push(redact(error.message)));
+      offlinePage.on('crash', () => offlineIssues.push('page crashed'));
+
+      await offlinePage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await offlinePage.locator('#lf').waitFor({ state: 'visible' });
+      await offlinePage.getByLabel('Username').fill(owner.username);
+      await offlinePage.getByLabel('Password').fill(owner.password);
+      await offlinePage.getByRole('button', { name: 'Log in', exact: true }).click();
+      await offlinePage.locator('#side').waitFor({ state: 'visible' });
+      await offlinePage.locator('#menu').click();
+      await offlinePage.locator('#side.open').waitFor({ state: 'visible' });
+      await offlinePage.getByRole('link', { name: 'Chat Boards' }).click();
+      await offlinePage.waitForFunction(() => window.location.hash === '#/chat');
+      await offlinePage.locator('#view > [data-route-generation] > *').first().waitFor({ state: 'visible' });
+      const technicalBoard = offlinePage.locator('.chlist a[data-c]').filter({ hasText: 'tech-board' });
+      await technicalBoard.waitFor({ state: 'visible' });
+      await technicalBoard.click();
+      await offlinePage.getByText('Please update your task status before leaving the site.', { exact: false }).waitFor({ state: 'visible' });
+      await offlinePage.evaluate(async () => { await navigator.serviceWorker.ready; });
+      const cachedChat = await offlinePage.evaluate(async () => {
+        const user = await fetch('/api/me', {
+          headers: { Authorization: `Bearer ${sessionStorage.getItem('ecmsToken')}` },
+        }).then((response) => response.json());
+        const channels = await window.ecmsOffline.getChatChannels(user.id);
+        const channel = channels.find((item) => item.name === 'tech-board');
+        const messages = channel ? await window.ecmsOffline.getChatMessages(user.id, channel.id) : [];
+        return {
+          userId: user.id,
+          channelId: channel && channel.id,
+          messages: messages.map((message) => message.body),
+        };
+      });
+      assert(cachedChat.channelId, 'The Technical chat channel was not cached before offline reload.');
+      assert(cachedChat.messages.some((body) => /Please update your task status before leaving the site/i.test(body)),
+        'The seeded chat history was not cached before offline reload.');
+
+      await offlineReloadContext.setOffline(true);
+      await offlinePage.reload({ waitUntil: 'domcontentloaded' });
+      await offlinePage.locator('#view').getByText('Cached history is read-only.', { exact: false }).waitFor({ state: 'visible' });
+      await offlinePage.getByText('Please update your task status before leaving the site.', { exact: false }).waitFor({ state: 'visible' });
+      assert.equal(await offlinePage.locator('#lf').count(), 0, 'Same-tab offline reload returned to login.');
+      assert.equal(await offlinePage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
+        'Same-tab offline chat overflows at 380px.');
+      assert.equal(offlineIssues.length, 0, `Same-tab offline reload had browser errors: ${offlineIssues.join('; ')}`);
+      console.log('PASS same-tab offline reload opens cached read-only chat');
+
+      const freshOfflinePage = await offlineReloadContext.newPage();
+      const freshOfflineIssues = [];
+      freshOfflinePage.on('console', (message) => {
+        if (message.type() === 'error') freshOfflineIssues.push(redact(message.text()));
+      });
+      freshOfflinePage.on('pageerror', (error) => freshOfflineIssues.push(redact(error.message)));
+      freshOfflinePage.on('crash', () => freshOfflineIssues.push('page crashed'));
+      await freshOfflinePage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await freshOfflinePage.locator('#lf').waitFor({ state: 'visible' });
+      assert.equal(await freshOfflinePage.locator('#view').count(), 0, 'Fresh offline start restored a session without a tab token.');
+      assert.equal(await freshOfflinePage.getByText('Please update your task status before leaving the site.', { exact: false }).count(), 0,
+        'Fresh offline start exposed cached chat without an authenticated tab session.');
+      assert.equal(await freshOfflinePage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
+        'Fresh offline login overflows at 380px.');
+      assert.equal(freshOfflineIssues.length, 0, `Fresh offline start had browser errors: ${freshOfflineIssues.join('; ')}`);
+      await freshOfflinePage.close();
+      console.log('PASS fresh offline start requires online sign-in');
+
+      await offlineReloadContext.setOffline(false);
+      await offlinePage.waitForFunction(() => document.querySelector('#sync-status')?.textContent?.includes('Online'));
+      const logoutResponse = offlinePage.waitForResponse((response) =>
+        new URL(response.url()).pathname === '/api/auth/logout'
+        && response.request().method() === 'POST');
+      await offlinePage.locator('#logout').click();
+      assert.equal((await logoutResponse).status(), 200, 'Offline reload fixture logout failed.');
+      await offlinePage.locator('#lf').waitFor({ state: 'visible' });
+      await offlineReloadContext.setOffline(true);
+      await offlinePage.reload({ waitUntil: 'domcontentloaded' });
+      await offlinePage.locator('#lf').waitFor({ state: 'visible' });
+      assert.equal(await offlinePage.getByText('Please update your task status before leaving the site.', { exact: false }).count(), 0,
+        'Offline reload exposed cached chat after logout.');
+      assert.equal(await offlinePage.locator('#side').count(), 0, 'Offline reload restored a session after logout.');
+      assert.equal(await offlinePage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
+        'Post-logout offline login overflows at 380px.');
+      assert.equal(offlineIssues.length, 0, `Post-logout offline reload had browser errors: ${offlineIssues.join('; ')}`);
+      console.log('PASS offline reload after logout shows no prior session or chat');
+    } finally {
+      await offlineReloadContext.close();
+    }
+
     console.log(`UI smoke suite passed: 6 flow groups, 11 owner routes, ${Date.now() - startedAt}ms.`);
   } finally {
     const cleanupErrors = [];
