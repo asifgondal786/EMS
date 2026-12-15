@@ -1,0 +1,198 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const {
+  CLOCK_ROLLBACK_TOLERANCE_MS,
+  createMemoryAdapter,
+  createVaultStore,
+} = require('../public/vault-store');
+const cryptoApi = require('../public/vault-crypto');
+
+const PIN = '582941';
+const WRONG_PIN = '582942';
+const USER_A = 'user-a';
+const DEVICE_A = 'device-a';
+
+function makeStore(adapter = createMemoryAdapter(), clock = { value: 1_800_000_000_000 }) {
+  return {
+    adapter,
+    store: createVaultStore({ adapter, cryptoApi, now: () => clock.value }),
+    clock,
+  };
+}
+
+async function enroll(store, overrides = {}) {
+  return store.enroll({
+    pin: PIN,
+    userId: USER_A,
+    deviceId: DEVICE_A,
+    retentionDays: 7,
+    outbox: new TextEncoder().encode('queued-message'),
+    ...overrides,
+  });
+}
+
+async function run() {
+  {
+    const { store, clock } = makeStore();
+    await enroll(store);
+    assert.deepEqual(await store.getStatus({ userId: USER_A, deviceId: DEVICE_A }), {
+      status: 'vault_locked',
+      failedAttempts: 0,
+      lockUntil: null,
+      warning: false,
+    });
+    assert.deepEqual(await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A }), {
+      status: 'vault_locked',
+      failedAttempts: 1,
+      lockUntil: null,
+      warning: false,
+    });
+    assert.equal((await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A })).failedAttempts, 2);
+    const third = await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    assert.equal(third.status, 'backoff_locked');
+    assert.equal(third.lockUntil, clock.value + 10 * 60 * 1000);
+    await assert.rejects(store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A }), /Vault is locked/);
+    clock.value = third.lockUntil;
+    assert.equal((await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A })).status, 'vault_unlocked');
+  }
+
+  {
+    const { store, clock } = makeStore();
+    await enroll(store);
+    assert.equal((await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A })).failedAttempts, 1);
+    assert.equal((await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A })).failedAttempts, 2);
+    const third = await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    assert.equal(third.status, 'backoff_locked');
+    clock.value = third.lockUntil;
+    const fourth = await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    assert.equal(fourth.failedAttempts, 4);
+    clock.value = fourth.lockUntil;
+    const fifth = await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    assert.equal(fifth.failedAttempts, 5);
+    assert.equal(fifth.warning, true);
+    clock.value = fifth.lockUntil;
+    assert.deepEqual(await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A }), {
+      status: 'wiped',
+      reason: 'sixth_failed_attempt',
+    });
+    assert.deepEqual(await store.getStatus({ userId: USER_A, deviceId: DEVICE_A }), { status: 'vault_disabled' });
+  }
+
+  {
+    const { store, adapter, clock } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    await store.putOutbox(new TextEncoder().encode('preserved-outbox'));
+    assert.deepEqual(await store.getOutbox(), new TextEncoder().encode('preserved-outbox'));
+    await store.lock();
+    clock.value += 7 * 24 * 60 * 60 * 1000;
+    assert.equal((await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A })).status, 'retention_expired');
+    assert.equal((await store.getStatus({ userId: USER_A, deviceId: DEVICE_A })).status, 'retention_expired');
+    const snapshot = adapter.snapshot();
+    assert.equal(JSON.stringify(snapshot).includes('preserved-outbox'), false);
+    assert.equal(JSON.stringify(snapshot).includes(PIN), false);
+    await store.revalidate({
+      pin: PIN,
+      userId: USER_A,
+      deviceId: DEVICE_A,
+      lastAuthenticatedAt: clock.value,
+    });
+    assert.deepEqual(await store.getOutbox(), new TextEncoder().encode('preserved-outbox'));
+  }
+
+  {
+    const { store, clock } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    await store.lock();
+    clock.value = 1_800_000_000_000 - CLOCK_ROLLBACK_TOLERANCE_MS - 1;
+    assert.equal((await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A })).status, 'clock_rollback');
+    await store.revalidate({
+      pin: PIN,
+      userId: USER_A,
+      deviceId: DEVICE_A,
+      lastAuthenticatedAt: clock.value,
+    });
+    assert.equal((await store.getStatus({ userId: USER_A, deviceId: DEVICE_A })).status, 'vault_unlocked');
+  }
+
+  {
+    const { store, adapter } = makeStore();
+    await enroll(store);
+    const active = await adapter.get(`vault-active:${USER_A}:${DEVICE_A}`);
+    const prefix = `vault:${USER_A}:${DEVICE_A}:${active.generation}:`;
+    const journal = await adapter.get(`${prefix}journal`);
+    await adapter.put(`${prefix}journal`, { ...journal, failedAttempts: 0, tag: 'tampered' });
+    await assert.rejects(store.getStatus({ userId: USER_A, deviceId: DEVICE_A }), /Vault integrity failure/);
+    await adapter.put(`${prefix}journal`, journal);
+    const state = await adapter.get(`${prefix}state`);
+    await adapter.put(`${prefix}state`, { ...state, ciphertext: 'tampered' });
+    await assert.rejects(store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A }), /Vault integrity failure/);
+  }
+
+  {
+    const adapter = createMemoryAdapter();
+    const failingAdapter = {
+      ...adapter,
+      atomicWrite: async () => { throw new Error('Quota exceeded'); },
+    };
+    const failingStore = createVaultStore({ adapter: failingAdapter, cryptoApi, now: () => 1_800_000_000_000 });
+    await assert.rejects(enroll(failingStore), /Quota exceeded/);
+    assert.deepEqual(await createVaultStore({ adapter, cryptoApi, now: () => 1_800_000_000_000 })
+      .getStatus({ userId: USER_A, deviceId: DEVICE_A }), { status: 'vault_disabled' });
+  }
+
+  {
+    const { store, adapter } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    await store.putOutbox(new TextEncoder().encode('original-outbox'));
+    const original = adapter.snapshot();
+    const failingAdapter = {
+      ...adapter,
+      atomicWrite: async () => { throw new Error('Interrupted write'); },
+    };
+    const failingStore = createVaultStore({ adapter: failingAdapter, cryptoApi, now: () => 1_800_000_000_000 });
+    await assert.rejects(failingStore.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A }), /Interrupted write/);
+    assert.deepEqual(adapter.snapshot(), original);
+  }
+
+  {
+    const { store } = makeStore();
+    await enroll(store);
+    await enroll(store, { userId: 'user-b', deviceId: 'device-b', outbox: new TextEncoder().encode('user-b-outbox') });
+    await store.revoke({ userId: USER_A, deviceId: DEVICE_A });
+    assert.deepEqual(await store.getStatus({ userId: USER_A, deviceId: DEVICE_A }), { status: 'vault_disabled' });
+    assert.equal((await store.getStatus({ userId: 'user-b', deviceId: 'device-b' })).status, 'vault_locked');
+  }
+
+  const logCalls = [];
+  const originalLog = console.log;
+  const originalWarn = console.warn;
+  const originalError = console.error;
+  console.log = (...args) => logCalls.push(args);
+  console.warn = (...args) => logCalls.push(args);
+  console.error = (...args) => logCalls.push(args);
+  try {
+    const { store } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+  } finally {
+    console.log = originalLog;
+    console.warn = originalWarn;
+    console.error = originalError;
+  }
+  assert.deepEqual(logCalls, []);
+}
+
+module.exports = { run };
+
+if (require.main === module) {
+  run()
+    .then(() => console.log('PASS vault store state machine and storage tests'))
+    .catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    });
+}
