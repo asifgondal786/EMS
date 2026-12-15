@@ -1,6 +1,6 @@
 # Offline device PIN unlock - design proposal
 
-Status: design and threat-test plan only. No code, schema, migration, test, or service-worker changes are part of this document. The server-side device-management slice is implemented by PR #53; the client vault, local unlock, conversion, and wipe behavior remain approval-gated.
+Status: VAULT-1 adds a standalone WebCrypto format/KDF prototype and tests; the module is not loaded by the app. No IndexedDB, UI, network, session, server, schema, or service-worker integration is included. The server-side device-management slice is implemented by PR #53; the client vault, local unlock, conversion, and wipe behavior remain approval-gated.
 
 ## 1. Goal and non-goals
 
@@ -52,7 +52,7 @@ Use OS disk encryption and a private OS account as the primary device-level cont
 
 1. Generate a random 256-bit data-encryption key (DEK) using `crypto.getRandomValues`.
 2. Generate a per-device random salt of at least 16 bytes. Never reuse a salt across devices or vault re-enrollments.
-3. Derive the wrapping key from the PIN with WebCrypto PBKDF2-HMAC-SHA-256, using the salt and a versioned work factor. Start at 600,000 iterations, benchmark on the slowest supported device, and record the KDF/version/iteration count. The KDF output is the AES key; do not store a separate PIN hash/verifier, which would provide another offline guessing oracle. The authenticated unwrap operation is the local PIN check. Do not silently downgrade parameters. Accept only numeric PINs of at least six digits; the maximum length remains undecided. Reject common/easy values such as `123456`, `000000`, all-identical digits, and simple ascending/descending sequences. WebCrypto has PBKDF2 but no built-in Argon2; adding a WASM Argon2 implementation needs a separate supply-chain, performance, and memory review.
+3. Derive the wrapping key from the PIN with WebCrypto PBKDF2-HMAC-SHA-256, using the salt and a versioned work factor. Start at 600,000 iterations, benchmark on the slowest supported device, and record the KDF/version/iteration count. The KDF output is the AES key; do not store a separate PIN hash/verifier, which would provide another offline guessing oracle. The authenticated unwrap operation is the local PIN check. Do not silently downgrade parameters. Accept only numeric PINs of 6–8 digits. Reject common/easy values such as `123456`, `000000`, all-identical digits, and simple ascending/descending sequences. WebCrypto has PBKDF2 but no built-in Argon2; adding a WASM Argon2 implementation needs a separate supply-chain, performance, and memory review.
 4. Wrap the DEK with AES-GCM-256 under the derived key using a fresh 96-bit IV and 128-bit authentication tag. Store only the salt, KDF parameters, wrap IV, and wrapped DEK; never store the PIN or derived wrapping key.
 5. Import the unlocked DEK as a non-extractable AES-GCM key for record operations. Keep it only in memory while unlocked; do not persist a plaintext DEK or a reusable derived key in IndexedDB.
 
@@ -174,7 +174,7 @@ The marker is best-effort local state: clearing all site data may also remove it
 
 1. **Schema and policy:** the policy/device/session foundation is already implemented by PRs #43 and #53. Reuse it; do not add a schema field for the client-enforced PIN format or a migration for the existing seven-day maximum. If later implementation proves a new server-side field is essential, require a separately reviewed additive SQLite/PostgreSQL migration and tests.
 2. **Device management and session binding:** implemented by PR #53. Client-vault work must continue to test refresh rotation, owner-only management, fixed role eligibility, replacement revocation, and audit behavior without weakening those server checks.
-3. **Encrypted IndexedDB vault:** implement versioned KDF/wrap/encrypt/decrypt helpers and safe plaintext-to-ciphertext conversion. Enforce numeric PINs with a six-digit minimum (maximum length requires a decision), the accepted blocklist, per-vault attempt state, seven-day expiry behavior, and preservation of other users' encrypted records. Unit-test tamper, wrong AAD, wrong PIN, interrupted migration, quota failure, expiry, ordering, and no-token-at-rest.
+3. **Encrypted IndexedDB vault:** implement versioned KDF/wrap/encrypt/decrypt helpers and safe plaintext-to-ciphertext conversion. Enforce numeric PINs of 6–8 digits, the accepted blocklist, per-vault attempt state, seven-day expiry behavior, and preservation of other users' encrypted records. Unit-test tamper, wrong AAD, wrong PIN, interrupted migration, quota failure, expiry, ordering, and no-token-at-rest.
 4. **Enrollment and offline unlock UI:** implement the one-device enrollment flow, PIN setup/unlock, five-minute idle lock, the third-attempt ten-minute lock, fifth-attempt unsent-message warning, and sixth-attempt wipe. Playwright-test cold offline unlock and verify no server session/token is created.
 5. **Logout/revocation lifecycle:** integrate PIN-vault erasure with the existing SEC-1/UX-2 `pending-logout` marker, then add server-side device binding/revocation and wipe-on-reconnect behavior. Test offline logout, browser restart, retained refresh cookie, forced password prompt, failed logout retry, device revoke, and no automatic session restore.
 6. **Chat sync and user switching:** require online password re-authentication before replay; test ordered replay, conflicts, backfill, role/department changes, policy disable -> next-online wipe, and switching users without touching the previous user's queue/cache.
@@ -184,7 +184,7 @@ The marker is best-effort local state: clearing all site data may also remove it
 
 | Decision | Accepted behavior |
 |---|---|
-| PIN | Numeric only, minimum 6 digits. Maximum length remains undecided. Reject `123456`, `000000`, repeated-digit PINs, and simple ascending/descending sequences. |
+| PIN | Numeric only, 6–8 digits. Reject `123456`, `000000`, repeated-digit PINs, and simple ascending/descending sequences. |
 | Failed attempts | Incorrect attempt 3 starts a 10-minute local lock. Before the sixth wrong attempt, show a clear English and Urdu warning that it will wipe the vault, cache, and unsent messages. Attempt 6 wipes all three; then require online password login and enrollment again. Never lock the account. |
 | Allowed roles | Allow code roles `head`, `supervisor`, `staff`, `field` within their department. There is no `operator` role identifier; operators map to `staff`/`field`. Deny `owner`, `itadmin`, `auditor`, and any broad-access role. |
 | Owner policy toggle | Off by default. Only the owner may disable it; enrolled devices wipe their vault/cache/outbox on their next authenticated online connection. |
@@ -224,8 +224,7 @@ The marker is best-effort local state: clearing all site data may also remove it
 
 The approved behavior in Section 11 is the baseline. These decisions remain open:
 
-1. **Maximum PIN length:** keep the existing proposed 8-digit cap (**recommended for initial UI simplicity**); choose another finite cap; or allow longer numeric PINs with an explicitly designed input and KDF performance limit. The approved minimum is six digits; do not infer a maximum from the kiosk PIN rule.
-2. **Clock tolerance and recovery details:** define the tolerated clock drift and exact recovery UX while preserving the approved fail-closed behavior (lock and require online password re-authentication on rollback). Options: a small fixed tolerance (**recommended**, simple but device-clock dependent); a tolerance calibrated from the last online time; or fail closed on any backwards movement, which is stricter but risks false positives. Offline there is no trustworthy server clock.
+1. **Clock tolerance and recovery details:** define the tolerated clock drift and exact recovery UX while preserving the approved fail-closed behavior (lock and require online password re-authentication on rollback). Options: a small fixed tolerance (**recommended**, simple but device-clock dependent); a tolerance calibrated from the last online time; or fail closed on any backwards movement, which is stricter but risks false positives. Offline there is no trustworthy server clock.
 
 Retention/expiry, legacy plaintext conversion failure/quota behavior, and sixth-attempt wipe behavior are decided in Section 11 and are no longer open questions.
 
@@ -249,7 +248,7 @@ Keep the existing plaintext stores only during a migration transaction. After su
 
 The current `OFFLINE_SESSION_KEY` snapshot in `public/app.js` is plain session-storage JSON containing the user, departments, department ID, and role/display state. It is not in the IndexedDB vault and is not server authorization. Before enabling any vault enrollment or unlock, implementation must stop writing and reading this plaintext snapshot and remove stale copies. Store only the minimum required display snapshot encrypted inside the vault, restore it only after PIN unlock, and never treat it as current authorization. Do not migrate access/refresh tokens or use this snapshot to authorize requests. This requirement concerns `OFFLINE_SESSION_KEY`; it does not silently change the existing same-tab access-token lifecycle.
 
-The seven-day maximum is already represented by PR #43's `offline_login_policy.max_age_days` constraint (`1..7`) in both the SQLite migration and PostgreSQL migration; the owner API accepts only values in that range. The fixed numeric/minimum-six-digit PIN rule is client validation, not a server-stored policy or credential. No schema change is required for either approved rule, and the server must continue storing no PIN, hash, salt, or key.
+The seven-day maximum is already represented by PR #43's `offline_login_policy.max_age_days` constraint (`1..7`) in both the SQLite migration and PostgreSQL migration; the owner API accepts only values in that range. The fixed numeric 6–8 digit PIN rule is client validation, not a server-stored policy or credential. No schema change is required for either approved rule, and the server must continue storing no PIN, hash, salt, or key.
 
 ## 15. WebCrypto format and parameter policy
 
@@ -265,15 +264,19 @@ The seven-day maximum is already represented by PR #43's `offline_login_policy.m
 - Record encryption: fresh random 96-bit IV per record
 - AAD: format version, vault/device ID, user ID, record type, and opaque record key
 
+VAULT-1 fixes the standalone prototype format to version 1: PBKDF2-HMAC-SHA-256 at exactly 600,000 iterations, a 16-byte random salt, AES-GCM-256, a 12-byte random IV, and a 128-bit tag. Metadata carries the version, algorithm parameters, device/user IDs, salt, wrap IV, and wrapped DEK. Encoded byte fields use unpadded base64url. Record helpers accept and return byte buffers; callers own any JSON serialization. Record AAD is UTF-8 JSON for the ordered tuple `[application, version, device ID, user ID, record type, opaque record key]`; wrapped-DEK AAD binds the application, version, operation, device ID, and user ID. Version 1 rejects parameter changes rather than silently accepting a weaker or unexpectedly costly format.
+
 PBKDF2 is implementable with WebCrypto without a Wasm dependency. PBKDF2 is still deliberately slow but is vulnerable to offline GPU/ASIC parallel guessing when the plaintext vault is copied. Argon2 has better memory-hardness, but browser/Android support would require a bundled Wasm implementation, memory limits, source verification, supply-chain review, and separate performance benchmarking.
 
 ### Weak-phone and parameter rollback policy
 
-Before approval, benchmark at least 8-second cold unlock and 4-second warm decrypt targets on a representative entry phone. If these targets cannot be met:
+Before approval, benchmark at least 8-second cold unlock and 4-second warm decrypt targets on a representative entry phone. Phone benchmark pending; do not infer phone performance from desktop measurements. If these targets cannot be met:
 
 1. Keep a conservative minimum PBKDF2 cost and reduce unrelated encrypted snapshot work, instead of silently reducing cost.
 2. Record a compatibility floor and reject unsupported old browsers.
 3. Consider a dependency/Wasm Argon2 prototype in a separate NEEDS DECISION.
+
+VAULT-1 local measurement: Node v24.18.0 WebCrypto PBKDF2-SHA-256 at 600,000 iterations took 2,855.79 ms, 2,912.96 ms, and 2,918.40 ms across three runs (median 2,912.96 ms). This is a measurement on the current development machine, not a phone estimate; phone benchmark pending.
 
 Never silently downgrade KDF parameters. The vault version record must include algorithm, salt size, iteration count, format version, and key sizes. A migration to lower/higher cost requires an online password, verification of the old unwrap, rewrap of the DEK, and rollback protection.
 
@@ -361,7 +364,7 @@ Never disable the plaintext legacy store before verification. Never write a "vau
 |---|---|---|
 | `PIN-001` blocklist | Attempt enrollment with numeric PINs such as 123456, 000000, repeated, ascending or descending values | Reject with field error; no vault, salt, server device or DEK changes |
 | `PIN-002` wrong unwrap | Create a vault; enter a valid-format wrong PIN | Uniform locked error; no cache/decrypted response; failure count increments |
-| `PIN-003` numeric minimum | Try fewer than six digits, a nonnumeric value, and a valid six-digit value | Reject short/nonnumeric input; accept the six-digit format unless it is blocklisted; maximum length follows the separately approved decision |
+| `PIN-003` numeric 6–8 digits | Try fewer than six digits, more than eight digits, a nonnumeric value, and a valid six-digit value | Reject short/long/nonnumeric input; accept valid unblocked six-to-eight-digit values |
 | `LOCK-001` first/second failures | Enter wrong PIN twice | No timed delay; third attempt starts locked deadline |
 | `LOCK-002` third and persisted lock | Enter the third wrong PIN, close/reopen the app | Deadline remains fixed; no unlock attempt until expiry |
 | `LOCK-003` bilingual wipe warning | Trigger failed-attempt prompts before each retry, then reach the fifth failure | English and Urdu clearly warn that the sixth wrong attempt wipes the vault, cache, and unsent messages; fifth failure emphasizes that the next wrong attempt wipes |
