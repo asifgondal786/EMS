@@ -1,6 +1,6 @@
 # Offline device PIN unlock - design proposal
 
-Status: VAULT-1 adds a standalone WebCrypto format/KDF prototype and tests. VAULT-2 adds an unused storage/state-machine layer and adapter tests. Neither module is loaded by the app. No UI, network, session, server, schema, or service-worker integration is included. The server-side device-management slice is implemented by PR #53; the client vault, local unlock, conversion, and wipe behavior remain approval-gated.
+Status: VAULT-1 adds a standalone WebCrypto format/KDF prototype and tests. VAULT-2 adds an unused storage/state-machine layer and adapter tests. VAULT-3 adds a default-off plaintext migration and tests. None of these modules is loaded by the app. No UI, network, session, server, schema, or service-worker integration is included. The server-side device-management slice is implemented by PR #53; the client vault, local unlock, conversion, and wipe behavior remain approval-gated.
 
 ## 1. Goal and non-goals
 
@@ -256,6 +256,14 @@ The seven-day maximum is already represented by PR #43's `offline_login_policy.m
 
 The state machine supports `vault_disabled`, `vault_locked`, `vault_unlocked`, `backoff_locked`, `retention_expired`, `clock_rollback`, and `wiped`. A sixth failed attempt or replace/revoke/wipe removes all records for that user/device. Expiry and clock rollback lock the vault and preserve the encrypted outbox; online revalidation starts a new age window. No storage module is loaded by `index.html`, `app.js`, or `sw.js`.
 
+### VAULT-3 plaintext migration
+
+`public/vault-migration.js` is a standalone, default-off migration layer. Its `VAULT_MIGRATION_ENABLED` constant is false and `migrateLegacyData` returns a disabled result unless the caller explicitly enables it. It reads only the target user's `ecms-offline` mutations and chat cache, preserves mutation sequence and idempotency keys, stages a complete encrypted vault generation, decrypts every staged record, and compares exact record count plus SHA-256 hashes before publishing the active pointer. Legacy plaintext is deleted only after verification and only while the migration is enabled.
+
+The active pointer and legacy database are separate IndexedDB databases, so their commit/cleanup cannot be one transaction. The safe boundary is: stage and verify → publish active pointer → delete target-user plaintext. A crash after publication leaves plaintext in place and the next run verifies the active vault before cleanup. A crash before publication leaves plaintext and no active vault. Quota or crypto failure leaves the prior generation and plaintext untouched. Re-running is idempotent; once plaintext is gone, an existing active vault is accepted without re-enrollment.
+
+The migration does not alter `OFFLINE_SESSION_KEY`. Resolving that plaintext session snapshot remains a mandatory VAULT-4 prerequisite before vault enablement. No migration module is loaded by `index.html`, `app.js`, or `sw.js`; therefore the service-worker cache version remains `ecms-shell-v40`.
+
 ## 15. WebCrypto format and parameter policy
 
 ### Candidate format
@@ -393,6 +401,16 @@ Never disable the plaintext legacy store before verification. Never write a "vau
 | `STORE-002` quota failure | Reject an atomic write with quota failure | Prior active generation and outbox remain; no partial state or outbox update |
 | `STORE-003` other-user isolation | Enroll two users and wipe one | The second user's generation, journal, state and outbox remain untouched |
 | `STORE-004` real IndexedDB persistence | Enroll/unlock/lock/reopen in headless Chromium | The same encrypted outbox survives reopen and unlock through the real IndexedDB adapter |
+| `MIG-001` successful migration | Seed plaintext mutations/cache and enable migration | Exact count/order/IDs and hashes verify; plaintext is deleted only after active publication |
+| `MIG-002` flag off | Run with migration disabled | No vault or legacy data changes |
+| `MIG-003` staged-write crash | Fail the staged generation write | No active vault; plaintext remains; retry succeeds |
+| `MIG-004` verification crash/tamper | Fail decrypt or alter staged ciphertext | Active pointer remains absent; plaintext remains; retry does not delete |
+| `MIG-005` active-publish crash | Fail the active-pointer write | Staged generation is incomplete and ignored; plaintext remains; retry succeeds |
+| `MIG-006` cleanup crash | Fail target-user legacy deletion after publication | Vault remains verified; plaintext remains; retry verifies then cleans |
+| `MIG-007` idempotent retry | Re-run after cleanup | Existing active vault is accepted; no re-enrollment or duplicate records |
+| `MIG-008` other-user isolation | Migrate one user with another user's records present | Only target-user cache/outbox is removed; other records remain |
+| `MIG-009` 1001-record outbox | Migrate a 1001-item ordered outbox | Count, sequence, IDs and hashes remain exact; runtime is reported without a phone estimate |
+| `MIG-010` real IndexedDB migration | Run in headless Chromium with actual legacy/vault databases | Migration, reopen, exact outbox order, and idempotent retry pass |
 | `REAUTH-001` reconnect sync | Unlock offline, go online, sync | Replay blocked until normal password login and server device/policy/role checks |
 | `REPLAY-001` transient failure | Return 5xx during replay | Mutation remains queued with retry state and ordering |
 | `REPLAY-002` authorization failure | Return 401/403 or changed role/department | Replay stops; no silent discard; appropriate reauthentication/re-enrollment UI |
@@ -417,18 +435,22 @@ Each PR must be independently gated, default OFF, reversible, and without a live
    - Add adapter-based storage, authenticated attempt journal, atomic generation commit, lockout/expiry/rollback/wipe transitions, and memory plus real IndexedDB tests.
    - No app integration or plaintext migration.
    - Rollback: leave module unused and delete only test fixture records.
-4. **Server enrollment binding**
+4. **Plaintext migration, default OFF (VAULT-3)**
+   - Add standalone migration, target-user source adapter, staged verification/hash manifest, active publication, retry cleanup, and memory/Chromium tests.
+   - Keep `OFFLINE_SESSION_KEY` untouched; do not load modules by the app.
+   - Rollback: flag OFF and delete only test fixture records.
+5. **Server enrollment binding**
    - Integrate with existing owner policy and PR #53 device APIs.
    - Require eligible fixed roles, normal password, and recent session.
    - Rollback: disable policy and revoke test devices.
-5. **PIN setup, unlock and lockout UI**
+6. **PIN setup, unlock and lockout UI**
    - Add explicit Setup/Unlock/Lock screens and 380px/RTL coverage.
    - Default OFF; no PIN-created server session.
    - Rollback: hide UI and keep normal login unchanged.
-6. **Wipe, expiry and reconnect reauthentication**
+7. **Wipe, expiry and reconnect reauthentication**
    - Implement approved expiry lock with preserved outbox, successful online password/device/policy revalidation, and the six-attempt vault/cache/outbox wipe with bilingual warnings.
    - Preserve the outbox on expiry; delete it only for the explicitly approved sixth failed attempt or confirmed erase/policy wipe.
    - Rollback: disable vault feature, preserve legacy cache until migration policy is reviewed.
-7. **Threat/security verification**
+8. **Threat/security verification**
    - Run the names in Section 19, copied-storage reset, KDF benchmark, XSS review, crash/quota, and headed offline matrix.
    - Release only after all approved NEEDS DECISION items are resolved.
