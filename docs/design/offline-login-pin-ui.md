@@ -44,7 +44,7 @@ Changing the PIN requires online password re-authentication. It re-wraps the sam
 - If offline and no local enrolled vault is discoverable, show the existing password login with a clear “online sign-in required” explanation. Do not show a PIN field for an unregistered device.
 - If offline and an enrolled vault is discoverable, offer “Unlock this device” as a separate local action. Do not wait for or imply a server refresh, and do not create an authenticated session after PIN entry.
 - Decrypted display data is available only after successful unlock. Until then, do not reveal cached user, role, department, channel names, or messages.
-- A fresh tab with no session token must be supported by an explicit local-vault discovery design before implementation. See [NEEDS DECISION: cold-start discovery](#5-needs-decision).
+- A fresh tab with no session token must be supported by an explicit local-vault discovery design before implementation. See [cold-start vault discovery NEEDS DECISION](#55-cold-start-vault-discovery--needs-decision).
 
 ## 3. Screen and navigation behavior
 
@@ -133,67 +133,67 @@ All strings must be in the app's English and Urdu dictionaries, escaped when ins
 
 Do not vary the wrong-PIN message to reveal whether a record, PIN, or authentication tag was invalid. The fifth-failure warning is intentionally specific about the consequence.
 
-## 5. NEEDS DECISION
+## 5. Recorded decisions
 
-Options and recommendations below are proposals, not accepted decisions. The referenced source design currently records a five-minute idle/background lock; this task separately asks that duration to be decided, so confirm whether that recorded value stands or is superseded.
+### 5.1 Owner-initiated enrollment
 
-### 5.1 Where enrollment begins, and how the server API is used
+**Accepted:** the owner allows the target user, then the target user signs in online and enters their account password again on their own device before setting the offline PIN. The owner never sees or handles the PIN, and the PIN or PIN-derived material is never sent to or stored on the server.
 
-**Constraint:** `POST /api/auth/offline-devices` is owner-only and verifies the acting owner's current password. It registers a target user/device; it is not a self-service endpoint for a `head`, `supervisor`, `staff`, or `field` user. The current Setup page exposes policy and device list/revoke, but not enrollment or replacement forms.
+**PR #53 support check:** PR #53 has the server pieces for owner authorization/lifecycle: owner-only policy/device endpoints, owner password confirmation for mutations, fixed eligible roles, replacement/revoke, and bound-session revocation. It does **not** implement the accepted hand-off exactly:
 
-| Option | Flow | Trade-off |
-|---|---|---|
-| A. Owner-initiated device registration, then user completes PIN setup (recommended) | Owner selects one target user/device and confirms the owner's password. The target user later signs in online and confirms their own password before local migration/PIN setup. | Matches the existing server authorization contract; adds a hand-off and two distinct password confirmations. An incomplete local enrollment must leave an owner-visible record to retry or revoke. |
-| B. Prompt at the target user's first online login after owner pre-registration | Owner still creates the server device record first. On the target user's next normal password login, prompt to finish local PIN setup; user may defer. | Less hunting for settings, but still requires owner pre-registration and a safe defer path. A first-login prompt must not implicitly enroll or migrate data. |
-| C. Target-user self-service from a user menu | User starts enrollment and confirms their own password. Keep the owner-only policy toggle and role allowlist. | Natural self-service UX, but the existing owner-only POST returns 403 to the target user. Requires a separately approved, additive server contract and security tests; do not weaken the existing owner route. |
+- `POST /api/auth/offline-devices` immediately creates an active server device record for a selected user. It has no owner “allowed/pending” state or target-user acknowledgement/claim step.
+- The normal login route authenticates a target password, but there is no API/contract proving a recent target-user password confirmation specifically for vault/PIN setup or tying that confirmation to an owner allowance.
+- The routes have no target-vault/PIN setup completion endpoint. This is correct: a server enrollment endpoint must not receive PIN/key material. The missing piece is a client/UI hand-off plus lifecycle status and owner-visible incomplete-device handling. An additive pending/claimed server contract is required if owner allowance must precede active server enrollment; it must not be inferred from the existing POST.
+- Existing owner Setup UI does not provide owner enrollment/replacement forms.
 
-**Recommendation:** A for the first pilot, with B as a later discoverability improvement. Use the existing owner-only endpoint until a self-service API is separately approved. The owner password and target user's password have different purposes and must never be confused or sent in the PIN payload.
+Exact gap: VAULT-6 needs the owner allow/register UI and, if the accepted owner-allow-then-user-complete flow requires a pending state, an additive server lifecycle contract. Existing `POST` supports immediate owner-registered-device creation, not target consent/PIN setup. No proposed API may receive PIN, PIN hash, salt, wrapped key, DEK, or derived key.
 
-### 5.2 Idle/background auto-lock duration
+### 5.2 Idle lock
 
-**Constraint:** `offline-login-pin.md` currently records five minutes for inactivity and backgrounding, plus manual lock. The new request calls this an open decision.
+**Accepted:** lock after five minutes of inactivity or five minutes in the background. Manual lock remains. Reset semantics for input/scroll/background time must be specified in implementation tests.
 
-| Option | Behavior | Trade-off |
-|---|---|---|
-| A. 2 minutes | Lock after 2 minutes idle/background. | Reduces exposure on shared devices; more frequent unlocks and interrupted work. |
-| B. 5 minutes (recommended baseline) | Keep the value already recorded in the source design. | Consistent with prior approved text; moderate usability/security balance. |
-| C. 10 minutes | Lock after 10 minutes idle/background. | Fewer interruptions; longer exposure on an unattended device. |
+### 5.3 Biometrics / WebAuthn
 
-**Recommendation:** Retain five minutes unless the owner explicitly supersedes the earlier decision. Define whether input, scrolling, and background time reset the timer before implementation.
+**Accepted:** no biometric/WebAuthn option in this release. It requires separate design and review later.
 
-### 5.3 Biometric / WebAuthn option
+### 5.4 Kiosk and offline PIN entry points
 
-**Constraint:** The current design has no biometric/WebAuthn option. Device biometrics are mediated by browser/platform capabilities; they are not equivalent to a PIN and must not silently become a server-auth factor.
+**Accepted:** separate entry points. “Kiosk / ID card” is server-checked login that creates a server session. “Unlock this device” is local-only offline vault unlock and never creates/restores a server session or sends the offline PIN to a login endpoint.
 
-| Option | Behavior | Trade-off |
-|---|---|---|
-| A. No biometric option in VAULT-6+ (recommended) | PIN remains the only local unlock factor. | Smallest review surface and predictable cross-browser behavior. |
-| B. Separate WebAuthn/passkey unlock proposal | Add a later, separately reviewed local WebAuthn design and fallback. | May improve usability, but needs compatibility, recovery, origin, and credential-lifecycle analysis. |
-| C. Platform-biometric prompt as a convenience wrapper | Use a browser-supported platform authenticator only if it can safely gate local key use. | Browser APIs do not expose a universal “biometric PIN”; capability, user-verification guarantees, and fallback vary. High risk of misleading users. |
+## 5.5 Cold-start vault discovery — NEEDS DECISION
 
-**Recommendation:** A for the first pilot; no biometric button, label, or implied capability until a separate WebAuthn decision and threat review.
+**Constraint:** a cold offline tab has no access JWT in `sessionStorage`, while `vault-store.getStatus()` and `unlock()` require `userId` and `deviceId`. `session-snapshot.js` can create a local random `ecmsVaultDeviceId`; PR #53 returns a different server device UUID. The app cannot currently use `tokenUserId()` to locate the vault in a fresh tab. A locator is not authentication and cannot prove revocation while offline.
 
-### 5.4 Distinguish kiosk PIN from offline device PIN
+### Option A — Plaintext non-secret locator
 
-| Option | Behavior | Trade-off |
-|---|---|---|
-| A. Separate entry points and explicit names (recommended) | Keep “Kiosk / ID card” for server login. Show “Unlock this device” only when a local vault is discoverable. Explain that it does not sign in. | Clear distinction; requires separate copy and focus paths. |
-| B. Keep adjacent tabs but add explanatory text | Maintain login tabs with distinct “Kiosk PIN” and “Offline device PIN” labels and descriptions. | Fewer layout changes, but users may still confuse two numeric PINs. |
-| C. One shared PIN field | Infer purpose from connectivity or username. | Ambiguous and unsafe: the kiosk PIN is server-verified and creates a session; offline PIN is local-only. Not recommended. |
+Persist plaintext `userId`, `deviceId`, and display name as a non-secret local locator. Vault data remains encrypted and only the PIN/key flow may decrypt it.
 
-**Recommendation:** A. Never send an offline PIN to `/api/auth/login` or use the kiosk PIN as a vault key.
+- **Leaks:** origin storage/browser backups reveal account/user and server-device identifiers plus display name, account/device existence, and approximate usage metadata.
+- **XSS/shared profile:** same-origin script can read, enumerate, mutate, or delete the locator and misroute the UI. It must not gain PIN, derived key, DEK, or plaintext through the locator. CSP/escaping are necessary; XSS remains a severe same-origin risk. Other people using the same browser profile can see/enumerate accounts/devices, but protected data still requires the PIN except where PIN or an unlocked key is already available.
+- **Clear storage:** deleting the origin removes discovery and may make the vault appear unregistered; it must not claim remote revoke or recovery.
+- **Multi-user phone:** require strict per-user/device isolation or explicit account selection; no switch may read/sync/delete another user's cache/outbox. OS/browser-profile separation is preferred.
+- **Revoked device:** while offline, no remote status is reliable. Only a previously received durable tombstone may be honored; otherwise stop replay and require reconnect/server revalidation. Never claim remote wipe or revoke while offline.
+- **Fail closed/PIN-key rules:** validate locator shape/binding; never authenticate a vault from plaintext locator metadata. Ciphertext AAD must bind canonical IDs and unwrap/decrypt must remain the only plaintext gate. PIN, hash, derived/wrapping key, DEK, wrapped key/salt copies, tokens, and chat payload must not enter the locator or server. Integrity/ID mismatch gives a uniform failure and no partial plaintext.
 
-### 5.5 Cold-start vault discovery and device identity
+### Option B — Opaque local locator plus canonical server UUID
 
-**Constraint:** A cold offline tab has no access JWT from `sessionStorage`, while `vault-store.getStatus()` and `unlock()` currently require both `userId` and `deviceId`. `session-snapshot.js` can create a local random `ecmsVaultDeviceId`; PR #53 returns a different server device UUID. A new tab cannot use `tokenUserId()` to find the vault. No approved lookup contract is defined.
+Store an opaque random local index/key pointing to an authenticated vault record. Bind canonical PR #53 server device UUID and user ID inside encrypted metadata and validate against an authenticated manifest.
 
-| Option | Discovery approach | Trade-off |
-|---|---|---|
-| A. Persist a minimal local locator linking the registered server device ID to the vault (recommended for investigation) | Use a random opaque locator and only the minimum non-secret metadata required to find the vault; authenticate all IDs through the existing AAD before releasing data. | Supports a no-token cold start, but the exact locator fields and metadata leakage need threat review. It is not authentication. |
-| B. Ask the user to identify the account/device before PIN entry | Use a locally available identifier as a lookup hint, then authenticate the vault before displaying any profile data. | Avoids an automatic account list, but may leak whether a local account exists and requires choosing an identifier that can be resolved offline. |
-| C. Add an explicit server-device-to-local-vault mapping contract | Bind a canonical server UUID and local vault locator during online enrollment. | Strong lifecycle linkage, but requires additional server/API design and must not store cryptographic material server-side. |
+- This leaks less account/display metadata, but origin storage/XSS can still learn opaque vault presence/count and can enumerate or substitute records.
+- It supports JWT-free cold lookup while keeping canonical IDs and names out of the simple plaintext locator.
+- Mutation/substitution needs shape, AAD, and binding checks plus reconnect server checks. Multi-user selection and list integrity need a separate design.
 
-**Recommendation:** Decide one canonical identifier and locator before implementation. Prefer the PR #53 server device UUID as the revocation/session-binding identity, with a minimal local discovery locator; explicitly keep user IDs and other display data inside authenticated/encrypted records where practical. Confirm how the store can locate a record without a JWT and how the local `ecmsVaultDeviceId` is handled.
+### Option C — Server-assisted mapping contract
+
+Bind the PR #53 server device UUID to a random local vault locator during online enrollment, in an additive, reviewed server/client mapping contract.
+
+- It offers the clearest lifecycle and owner-visible incomplete/pending state, but adds another source of truth/API and a mapping metadata surface.
+- Offline discovery remains local after provisioning; revocation still needs durable tombstones plus reconnect/server revalidation.
+- It has the largest implementation/review surface and cryptographic secrets/PIN must remain client-only.
+
+**Recommendation:** Option B for further design, provided account/device selection and encrypted binding are specified. Prefer PR #53's UUID as the canonical server/session/revoke identity and an opaque local locator for JWT-free discovery. Option A is simpler for a single vault/profile but unnecessarily exposes account/device metadata. Option C is appropriate only if owner pending/claimed lifecycle cannot be represented safely with existing registration plus an incomplete-local-enrollment record.
+
+**Owner decision required:** choose A, B, or C and define cold-start account/device selection, locator integrity, and multi-user behavior. This section remains NEEDS DECISION and must not be implemented as assumed behavior.
 
 ## 6. Rollout, pilot, and rollback
 
@@ -261,7 +261,7 @@ Run real Playwright/Chromium coverage with service workers enabled for offline c
 - `backoff_locked`: first/second attempts have no timed delay; third starts ten minutes; restart preserves deadline; attempts during lock, cancel, and clock edits do not reset/bypass it.
 - Fifth failure shows bilingual next-attempt wipe warning; sixth wrong PIN wipes only the target user's vault/cache/outbox and leads to online password login. Another user's records remain.
 - Expiry and clock rollback lock access/replay but preserve the encrypted outbox; successful online password/device/policy revalidation is required.
-- Manual, idle, and background lock clear decrypted DOM/UI and prevent subsequent chat actions; test the approved duration after decision.
+- Manual, idle, and background lock clear decrypted DOM/UI and prevent subsequent chat actions; test the accepted five-minute idle/background duration.
 - Replace/revoke shows bilingual loss/offline-device warning, server sessions are revoked, old offline device is not claimed to be remotely wiped, and reconnect stops replay before any wipe.
 - Reconnect requires normal password authentication and server checks before queue replay; offline PIN does not mint a token or cause API mutation/replay.
 - Migration success verifies IDs/order/count/hash before removing legacy data; failure, quota exhaustion, tab closure, and crash retain the plaintext source and keep the vault disabled. Explicit retry is idempotent.
@@ -302,4 +302,4 @@ Do not combine a production/default-on toggle with any implementation PR. A rele
 - [Owner policy/device routes and kiosk PIN route](../../server/routes/org.js)
 - [Role allowlist and refresh-session/device binding](../../server/auth.js)
 
-**Before implementation:** resolve every item in Section 5, especially enrollment authority, the cold-start user/device locator, and whether five-minute auto-lock remains the accepted value. Keep the client feature flag and owner policy off until the approved pilot and its rollback have been verified.
+**Before implementation:** resolve the cold-start user/device locator in Section 5.5. Keep the client feature flag and owner policy off until the approved pilot and rollback have been verified.
