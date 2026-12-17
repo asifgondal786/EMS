@@ -44,7 +44,7 @@ Changing the PIN requires online password re-authentication. It re-wraps the sam
 - If offline and no local enrolled vault is discoverable, show the existing password login with a clear “online sign-in required” explanation. Do not show a PIN field for an unregistered device.
 - If offline and an enrolled vault is discoverable, offer “Unlock this device” as a separate local action. Do not wait for or imply a server refresh, and do not create an authenticated session after PIN entry.
 - Decrypted display data is available only after successful unlock. Until then, do not reveal cached user, role, department, channel names, or messages.
-- A fresh tab with no session token must be supported by an explicit local-vault discovery design before implementation. See [cold-start vault discovery NEEDS DECISION](#55-cold-start-vault-discovery--needs-decision).
+- A fresh tab with no session token must be supported by an explicit local-vault discovery design before implementation. See [accepted cold-start Option B](#55-cold-start-vault-discovery--accepted-option-b).
 
 ## 3. Screen and navigation behavior
 
@@ -160,40 +160,11 @@ Exact gap: VAULT-6 needs the owner allow/register UI and, if the accepted owner-
 
 **Accepted:** separate entry points. “Kiosk / ID card” is server-checked login that creates a server session. “Unlock this device” is local-only offline vault unlock and never creates/restores a server session or sends the offline PIN to a login endpoint.
 
-## 5.5 Cold-start vault discovery — NEEDS DECISION
+## 5.5 Cold-start vault discovery — accepted Option B
 
-**Constraint:** a cold offline tab has no access JWT in `sessionStorage`, while `vault-store.getStatus()` and `unlock()` require `userId` and `deviceId`. `session-snapshot.js` can create a local random `ecmsVaultDeviceId`; PR #53 returns a different server device UUID. The app cannot currently use `tokenUserId()` to locate the vault in a fresh tab. A locator is not authentication and cannot prove revocation while offline.
+**Accepted:** use an opaque random local locator that points to the local vault, with the canonical PR #53 server device UUID and user ID bound inside encrypted vault metadata and validated against an authenticated local manifest. The opaque locator is not authentication. The user/device IDs and display name are not plaintext in the locator. Multi-user phone/account selection remains open for VAULT-7.
 
-### Option A — Plaintext non-secret locator
-
-Persist plaintext `userId`, `deviceId`, and display name as a non-secret local locator. Vault data remains encrypted and only the PIN/key flow may decrypt it.
-
-- **Leaks:** origin storage/browser backups reveal account/user and server-device identifiers plus display name, account/device existence, and approximate usage metadata.
-- **XSS/shared profile:** same-origin script can read, enumerate, mutate, or delete the locator and misroute the UI. It must not gain PIN, derived key, DEK, or plaintext through the locator. CSP/escaping are necessary; XSS remains a severe same-origin risk. Other people using the same browser profile can see/enumerate accounts/devices, but protected data still requires the PIN except where PIN or an unlocked key is already available.
-- **Clear storage:** deleting the origin removes discovery and may make the vault appear unregistered; it must not claim remote revoke or recovery.
-- **Multi-user phone:** require strict per-user/device isolation or explicit account selection; no switch may read/sync/delete another user's cache/outbox. OS/browser-profile separation is preferred.
-- **Revoked device:** while offline, no remote status is reliable. Only a previously received durable tombstone may be honored; otherwise stop replay and require reconnect/server revalidation. Never claim remote wipe or revoke while offline.
-- **Fail closed/PIN-key rules:** validate locator shape/binding; never authenticate a vault from plaintext locator metadata. Ciphertext AAD must bind canonical IDs and unwrap/decrypt must remain the only plaintext gate. PIN, hash, derived/wrapping key, DEK, wrapped key/salt copies, tokens, and chat payload must not enter the locator or server. Integrity/ID mismatch gives a uniform failure and no partial plaintext.
-
-### Option B — Opaque local locator plus canonical server UUID
-
-Store an opaque random local index/key pointing to an authenticated vault record. Bind canonical PR #53 server device UUID and user ID inside encrypted metadata and validate against an authenticated manifest.
-
-- This leaks less account/display metadata, but origin storage/XSS can still learn opaque vault presence/count and can enumerate or substitute records.
-- It supports JWT-free cold lookup while keeping canonical IDs and names out of the simple plaintext locator.
-- Mutation/substitution needs shape, AAD, and binding checks plus reconnect server checks. Multi-user selection and list integrity need a separate design.
-
-### Option C — Server-assisted mapping contract
-
-Bind the PR #53 server device UUID to a random local vault locator during online enrollment, in an additive, reviewed server/client mapping contract.
-
-- It offers the clearest lifecycle and owner-visible incomplete/pending state, but adds another source of truth/API and a mapping metadata surface.
-- Offline discovery remains local after provisioning; revocation still needs durable tombstones plus reconnect/server revalidation.
-- It has the largest implementation/review surface and cryptographic secrets/PIN must remain client-only.
-
-**Recommendation:** Option B for further design, provided account/device selection and encrypted binding are specified. Prefer PR #53's UUID as the canonical server/session/revoke identity and an opaque local locator for JWT-free discovery. Option A is simpler for a single vault/profile but unnecessarily exposes account/device metadata. Option C is appropriate only if owner pending/claimed lifecycle cannot be represented safely with existing registration plus an incomplete-local-enrollment record.
-
-**Owner decision required:** choose A, B, or C and define cold-start account/device selection, locator integrity, and multi-user behavior. This section remains NEEDS DECISION and must not be implemented as assumed behavior.
+Vault discovery must fail closed on shape, manifest, AAD, or canonical-ID mismatch. PIN/key material, ciphertext payloads, and tokens are not put in the locator or sent to the server. Offline revocation remains limited to locally durable prior tombstones and reconnect/server revalidation; local discovery must not claim remote revoke or wipe.
 
 ## 6. Rollout, pilot, and rollback
 
@@ -302,4 +273,4 @@ Do not combine a production/default-on toggle with any implementation PR. A rele
 - [Owner policy/device routes and kiosk PIN route](../../server/routes/org.js)
 - [Role allowlist and refresh-session/device binding](../../server/auth.js)
 
-**Before implementation:** resolve the cold-start user/device locator in Section 5.5. Keep the client feature flag and owner policy off until the approved pilot and rollback have been verified.
+**Before implementation:** implement the accepted Option B locator and leave multi-user account selection open for VAULT-7. Keep the client feature flag and owner policy off until the approved pilot and rollback have been verified.
