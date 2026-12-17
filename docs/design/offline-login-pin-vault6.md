@@ -1,6 +1,6 @@
 # VAULT-6 design — owner device lifecycle and PIN enrollment hand-off
 
-**Status:** Design only. No code, test, migration, public UI, policy, or deployment change is included. Keep the client feature flag and offline policy off until approval.
+**Status:** Design only. No code, test, migration, public UI, policy, or deployment change is included. Keep the client feature flag and offline policy off until approval. No NEEDS DECISION remains.
 
 **Related decisions:** [Offline PIN UI design](./offline-login-pin-ui.md), especially accepted owner-initiated enrollment and cold-start Option B.
 
@@ -32,11 +32,12 @@ Owner is the only role allowed to mutate allow, replace, and revoke. Auditors re
 | `vaultOwnerReplaceWarning` | Replacement revokes the old device and its bound sessions immediately. The old offline device cannot be remotely wiped. Unsent messages may be stranded. | تبدیلی سے پرانی ڈیوائس اور اس کے منسلک سیشن فوراً منسوخ ہوں گے۔ آف لائن پرانی ڈیوائس کو دور سے نہیں مٹایا جا سکتا۔ نہ بھیجے گئے پیغامات شاید دستیاب نہ رہیں۔ |
 | `vaultOwnerRevokeWarning` | Revoking ends this device's bound server sessions. An offline device cannot be remotely wiped. | منسوخ کرنے سے اس ڈیوائس کے منسلک سرور سیشن ختم ہوں گے۔ آف لائن ڈیوائس کو دور سے نہیں مٹایا جا سکتا۔ |
 | `vaultPendingStatus` | Waiting for target to complete enrollment | ہدف صارف کے اندراج مکمل کرنے کا انتظار |
-| `vaultClaimedStatus` | Target setup complete | ہدف صارف کا سیٹ اپ مکمل |
+| `vaultClaimedStatus` | Claimed — completing device setup | دعویٰ ہو گیا — ڈیوائس سیٹ اپ مکمل ہو رہا ہے |
 | `vaultExpiredStatus` | Allowance expired | اجازت کی مدت ختم |
 | `vaultOwnerPasswordPrompt` | Enter your current password to confirm | تصدیق کے لیے اپنا موجودہ پاس ورڈ درج کریں |
 | `vaultPendingExpiry` | Allowance expires {time} | اجازت {time} تک ختم ہوگی |
 | `vaultTargetClaimPrompt` | Confirm your account password to continue device setup | ڈیوائس سیٹ اپ جاری رکھنے کے لیے اپنے اکاؤنٹ کا پاس ورڈ تصدیق کریں |
+| `vaultCompletionAck` | Device reported setup complete | ڈیوائس نے سیٹ اپ مکمل ہونے کی اطلاع دی |
 
 ### 380px / RTL behavior
 
@@ -52,7 +53,7 @@ Owner is the only role allowed to mutate allow, replace, and revoke. Auditors re
 2. Owner enters a device name and current password.
 3. Owner sees pending allowance, expiry, target, and cancel/revoke action.
 4. Target signs in normally and must complete fresh password confirmation before local vault/PIN setup.
-5. The target is shown a pending allowance specific to the target account/device name. Claim records the device UUID and target completion; actual local vault success is a separate client lifecycle update.
+5. The target is shown a pending allowance specific to the target account/device name. Successful claim records the target/device/request binding and setup state; local completion is a separate client acknowledgment.
 6. Replace/revoke uses the current password-confirmed #53 endpoints/contract. Replace warning precedes confirmation.
 
 Owner cannot see or enter the target PIN, and owner controls must not prefill or proxy a target password.
@@ -101,7 +102,7 @@ Names are contract proposals for implementation approval:
 | `GET /api/auth/offline-device-requests` | owner/auditor | Owner full lifecycle metadata; auditor redacted status/timestamps, no target identity/name unless that is already approved by the existing redaction policy. |
 | `POST /api/auth/offline-device-requests/:id/cancel` | owner | Cancel pending/claimed request; owner password confirmation. |
 | `POST /api/auth/offline-device-requests/:id/claim` | target | Prove fresh target password and bind this authenticated target to request; never accept PIN/key material. |
-| `POST /api/auth/offline-device-requests/:id/complete` | target | Complete server lifecycle after target local vault generation/migration has succeeded. Send only canonical device/request IDs and completion proof; exact local-success proof is a NEEDS DECISION item below. |
+| `POST /api/auth/offline-device-requests/:id/complete` | target | Receive target client status acknowledgment. Send only canonical device/request IDs and ack; server cannot verify local setup. |
 
 Could the target claim/complete be split? Claim should prove account/target and return a short-lived claim capability. Completion should be an authenticated target call tied to that capability; retry must be idempotent.
 
@@ -115,15 +116,22 @@ Could the target claim/complete be split? Claim should prove account/target and 
    - policy remains enabled;
    - active device/pending conflicts are resolved;
    - password equals target's current password.
-4. Server records `claimed_at`; no PIN or key is sent.
-5. Target performs local vault creation/migration; only after local success calls complete. Server creates/activates canonical #53 device, binds new sessions as #53 already does, and marks request completed.
-6. Local failure keeps target's pending/claimed request; plaintext remains and vault is not enabled. Server should not mark complete or active.
+4. Server records `claimed_at` and activates the canonical #53 device record only then; no activation occurs at owner allow/pending. No PIN/key is sent.
+5. Claimed is setup in progress, not offline-ready/completed. The server must not bind new sessions or create offline access until completion acknowledgment and all existing #53/policy/role guards pass. Existing sessions should be handled by the approved completion transition, not granted by the pending request.
+6. Target performs local vault creation/migration; it calls complete with a client status acknowledgment. The server records the acknowledgment and lifecycle state.
+7. Local failure keeps target pending/claimed; plaintext remains and vault is not enabled. Server must not present local setup as verified.
 
-“Fresh password” can mean password re-entry immediately before claim/complete, not merely an existing access token. Exact freshness window needs approval. Recommended: claim requires password re-entry and remains valid for a short bounded setup window (15–30 minutes); complete may require same setup capability rather than password re-entry. This is a NEEDS DECISION.
+### Finalized fresh-password claim
 
-### Pending expiry
+The target password re-entry is server-verified for exactly five minutes and one use. The claim capability is bound to the target user and the specific request/device and must not be accepted for another user or device. An existing access/refresh session alone is insufficient. Reuse, wrong target/device/request binding, expiry, policy/role/account invalidation, or any mismatch fails closed. A claim password proof is not stored as a PIN or cryptographic secret.
 
-Pending/claimed requests expire after an owner-configured or fixed short setup interval. Recommended 30 minutes for claimed, 24 hours for pending, but owner-configured expiry is an open implementation decision. Expiry must not delete target plaintext or active server devices. Expired pending/claimed requests require owner re-allow; active completed devices remain unaffected.
+### Finalized pending expiry
+
+Pending/claimed requests expire after a fixed 48 hours. Expiry ends only the allowance/request; it must not delete target plaintext or active completed devices. The owner may allow again or revoke/cancel as applicable. Expired requests must not activate or obtain sessions/offline access; an active completed #53 device is unaffected.
+
+### Local completion acknowledgement
+
+Completion is a client status acknowledgement only: “device reported setup complete,” not “verified.” The server cannot verify local cryptographic/vault success from this ack. The ack payload must contain no PIN, hash, salt, key, wrapped key, DEK, ciphertext, or other secret. The server records the ack and lifecycle state for audit/UI; offline readiness remains subject to later server/policy/device checks and cannot be inferred from this acknowledgement.
 
 ### Replace/revoke
 
@@ -135,6 +143,17 @@ Replacement should create a pending request or require owner allow for the repla
 - target outbox stranded warning remains.
 
 Revoke keeps existing owner password confirmation and bound-session revocation. Pending requests for a revoked user/device are cancelled/expired by server policy.
+
+### Existing #53 active-device migration and rollback
+
+Existing `offline_login_devices` rows, including active/revoked records and `auth_sessions.device_id` bindings, are migrated/introduced data, not rebuilt from pending requests.
+
+- Additive rollout leaves every pre-existing active #53 device active and unchanged.
+- Additive request rows and pending UUID reservations do not create an `offline_login_devices` row or change `auth_sessions` until successful claim (and policy-specific setup state then prevents offline/session use until completion).
+- Existing legacy `POST /api/auth/offline-devices` remains compatible, but is legacy/immediate-active behavior and must not be the owner UI used for the new pending/claim flow. Migration should document whether new UI calls it or disables it for that release.
+- On claim, the canonical #53 device record may become active in setup state; if a prior active device exists, the one-device invariant and replace policy decide whether to reject or execute the separately approved replacement lifecycle. A claimed setup device must remain non-offline-ready until completion acknowledgement and guards pass. Session binding and normal `newSession` lookup must consult setup completion so a claimed-but-incomplete device cannot acquire sessions/offline access.
+- Feature rollback does not revoke or rename pre-existing #53 active devices. Pending/claimed requests should be cancelled/expired and only devices created exclusively for unfinished additive requests should be deactivated/revoked under an explicit rollback procedure. Never silently revoke or delete a legacy active device.
+- Database rollback: additive request tables/indexes must be inert or reversible through the repository's additive-migration policy; do not drop #53 tables or alter existing active-device/session data. If pending-request storage cannot be safely downgraded, release rollback disables the feature and leaves it inert rather than guessing.
 
 ### Guards and redaction
 
@@ -222,6 +241,12 @@ Every PR: default OFF, no live provider/production dependency, owner guards pres
 - **VL6-002** Owner password wrong; pending record and #53 state unchanged.
 - **VL6-003** Target cannot claim another user's request; enumerating/cross-user access is denied/redacted.
 - **VL6-004** Target claim requires fresh password; existing stale JWT/cookie alone cannot claim.
+- **VL6-004A** Fresh claim is valid for five minutes and one use only; replay, cross-user, cross-device, and cross-request use fail closed.
+- **VL6-004B** Pending request and owner allow do not activate #53 or create sessions/offline access; only successful claim can activate setup state.
+- **VL6-004C** Claimed-but-not-completed state cannot create offline access or bind sessions; completion ack is recorded as “device reported,” not verified.
+- **VL6-004D** Fixed 48-hour pending/claimed expiry cannot obtain access; owner reallow and explicit revoke/cancel behavior pass.
+- **VL6-004E** A pre-existing #53 active device and sessions survive additive rollout unchanged; pending/claim rows do not alter or revoke them unless the approved replacement flow is used.
+- **VL6-004F** Rollback cancels pending/claimed requests and only deactivates/revokes devices created exclusively for unfinished additive requests, never silently changing legacy #53 data.
 - **VL6-005** Policy disabled, target role changed/ineligible, account inactive, or active conflict: claim/complete fails closed.
 - **VL6-006** Pending/claimed expiry; no plaintext deletion, no active #53 device, owner reallow required.
 - **VL6-007** Target completes without successful local vault; server remains pending/unactive.
@@ -236,11 +261,13 @@ Every PR: default OFF, no live provider/production dependency, owner guards pres
 - **VL6-016** SQLite/PostgreSQL migration parity and RLS/server-only verification.
 - **VL6-017** 380px/desktop English/Urdu Setup RTL drawer/layout, keyboard/focus and destructive confirmation.
 
-## 8. NEEDS DECISION
+## 8. Finalized decisions
 
-1. **Fresh-password window:** exact claim/complete freshness window and whether complete requires password re-entry.
-2. **Pending/claimed expiry:** fixed 24h/30m defaults vs owner-configurable durations.
-3. **Local-completion proof:** how the target proves local vault/migration success without sending cryptographic secrets (opaque local generation/commit ID, server challenge, or separate signed client attestation).
+No open NEEDS DECISION remains in this document:
+
+1. Target fresh-password claim: five-minute, one-use server verification bound to target user/request/device.
+2. Pending/claimed expiry: fixed 48 hours.
+3. Local completion: client status acknowledgement only, shown as “device reported setup complete,” not verified. The server cannot verify it and must not infer offline readiness from it.
 
 ## 9. Biggest risks
 
