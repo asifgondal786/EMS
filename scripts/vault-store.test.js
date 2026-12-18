@@ -169,6 +169,45 @@ async function run() {
   }
 
   {
+    const { store, clock } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    const third = await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    assert.equal(third.status, 'backoff_locked');
+    assert.equal(third.failedAttempts, 3);
+    clock.value -= 10 * 60 * 1000 + CLOCK_ROLLBACK_TOLERANCE_MS;
+    const rollback = await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    assert.equal(rollback.status, 'clock_rollback');
+    assert.equal((await store.getStatus({ userId: USER_A, deviceId: DEVICE_A })).failedAttempts, 3,
+      'Clock rollback must not reset the consecutive-failure counter.');
+
+    let sixth;
+    for (let attempt = 4; attempt <= 6; attempt += 1) {
+      sixth = await store.revalidate({
+        pin: WRONG_PIN,
+        userId: USER_A,
+        deviceId: DEVICE_A,
+        lastAuthenticatedAt: clock.value,
+      });
+    }
+    assert.equal(sixth.status, 'wiped');
+    assert.deepEqual(await store.getStatus({ userId: USER_A, deviceId: DEVICE_A }), { status: 'vault_disabled' });
+  }
+
+  {
+    const adapter = createMemoryAdapter();
+    const first = createVaultStore({ adapter, cryptoApi, now: () => 1_800_000_000_000 });
+    await enroll(first);
+    await first.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    await first.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    await first.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    const restarted = createVaultStore({ adapter, cryptoApi, now: () => 1_800_000_000_000 + 60 * 1000 });
+    await assert.rejects(restarted.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A }), /Vault is locked/,
+      'A restarted store retains the wall-clock backoff but not the in-memory monotonic timer.');
+  }
+
+  {
     const { store } = makeStore();
     await enroll(store);
     const settled = await Promise.allSettled(Array.from({ length: 10 }, () =>
@@ -261,6 +300,26 @@ async function run() {
     });
     assert.equal(failure.failedAttempts, 1);
     assert.equal((await store.getStatus({ userId: USER_A, deviceId: DEVICE_A })).failedAttempts, 1);
+  }
+
+  {
+    const { store, clock } = makeStore();
+    await enroll(store);
+    let sixth;
+    for (let attempt = 1; attempt <= 6; attempt += 1) {
+      if (attempt >= 4) {
+        const locked = await store.getStatus({ userId: USER_A, deviceId: DEVICE_A });
+        clock.value = locked.lockUntil;
+      }
+      sixth = await store.verifySnapshot({
+        pin: WRONG_PIN,
+        userId: USER_A,
+        deviceId: DEVICE_A,
+        verification: { outboxHash: '', cacheCount: 0, cacheHashes: {} },
+      });
+    }
+    assert.equal(sixth.status, 'wiped');
+    assert.deepEqual(await store.getStatus({ userId: USER_A, deviceId: DEVICE_A }), { status: 'vault_disabled' });
   }
 
   const logCalls = [];

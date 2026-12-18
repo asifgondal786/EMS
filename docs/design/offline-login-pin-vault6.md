@@ -205,6 +205,8 @@ No code changes occur in this design. The implementation should need the followi
 
 ## 6. PR sequence
 
+**First code PR:** `VAULT-6B` is the first implementation PR and is server-only. It adds the additive pending/claimed/completed schema and lifecycle, fixed 48-hour expiry, five-minute/one-use target claim, owner/target/auditor guards, and no PIN UI or vault/client integration. It is default OFF.
+
 The first implementation PR is **VAULT-6B** (server only): additive pending/claimed/completed lifecycle, migrations, RLS/server-only policy, owner/target guards, fixed 48-hour expiry, and one-use five-minute target claim. It does not add UI or client vault code.
 
 ### VAULT-6A — design/flag/test contract
@@ -278,6 +280,11 @@ No open NEEDS DECISION remains in this document:
 1. A pending/claim lifecycle can drift from #53 active-device/session semantics and create two sources of truth.
 2. “Fresh password” may be weak or duplicated unless implemented as bounded reauthentication tied to one request.
 3. Option B cold discovery and canonical-ID binding can fail closed correctly only with a reviewed locator/manifest/AAD contract; compromise or substitution must not become authentication.
+4. Current mutex/serialization is single-tab only; two tabs/instances can still lose counter/outbox updates until VAULT-OUTBOX/TASK B Web Locks is implemented.
+5. `backoffMonotonic` is memory-only and disappears on store restart; restart backoff relies on the persisted wall-clock deadline and is therefore weaker against forward clock changes.
+6. A second migration pass does not currently append post-snapshot legacy messages to an already enrolled vault; this is unresolved and requires a VAULT-7 or later merge decision.
+
+Plaintext keys or identifiers in legacy or locator boundaries belong in the VAULT-6E plaintext-key/locator review; no server or report may contain PIN, derived key, DEK, wrapped DEK, or salt.
 
 ## 10. FOUND BUG / unknown
 

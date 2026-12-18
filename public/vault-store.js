@@ -512,12 +512,14 @@ function createVaultStore(options = {}) {
   async function recordFailure(loaded, timestamp) {
     const { userId, deviceId } = loaded;
     const failedAttempts = loaded.journal.failedAttempts + 1;
-    let phase = 'vault_locked';
+    let phase = ['retention_expired', 'clock_rollback'].includes(loaded.journal.phase)
+      ? loaded.journal.phase
+      : 'vault_locked';
     let lockUntil = null;
     if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
       return wipeRecords(userId, deviceId, 'sixth_failed_attempt');
     }
-    if (failedAttempts >= 3) {
+    if (failedAttempts >= 3 && !['retention_expired', 'clock_rollback'].includes(loaded.journal.phase)) {
       phase = 'backoff_locked';
       lockUntil = timestamp + LOCKOUT_MS;
       backoffMonotonic.set(bindingKey(userId, deviceId), monotonicNow() + LOCKOUT_MS);
@@ -541,6 +543,33 @@ function createVaultStore(options = {}) {
     };
   }
 
+  async function checkBackoff({ loaded, userId, deviceId, timestamp }) {
+    if (loaded.status !== 'backoff_locked' && loaded.journal.phase !== 'backoff_locked') {
+      return { loaded };
+    }
+    if (Number.isFinite(loaded.journal.lastFailureAt)
+      && timestamp + CLOCK_ROLLBACK_TOLERANCE_MS < loaded.journal.lastFailureAt) {
+      const next = await persistJournal(userId, deviceId, loaded.active, {
+        ...loaded.journal,
+        phase: 'clock_rollback',
+        lockUntil: null,
+      });
+      return { loaded: { ...loaded, status: 'clock_rollback', journal: next }, clockRollback: true };
+    }
+    const monoUntil = backoffMonotonic.get(bindingKey(userId, deviceId));
+    if (loaded.journal.lockUntil > timestamp
+      || (Number.isFinite(monoUntil) && monoUntil > monotonicNow())) {
+      throw new Error('Vault is locked');
+    }
+    backoffMonotonic.delete(bindingKey(userId, deviceId));
+    const next = await persistJournal(userId, deviceId, loaded.active, {
+      ...loaded.journal,
+      phase: 'vault_locked',
+      lockUntil: null,
+    });
+    return { loaded: { ...loaded, status: 'vault_locked', journal: next } };
+  }
+
   async function unlockImpl({ pin, userId, deviceId }) {
     assertString(userId, 'User ID');
     assertString(deviceId, 'Device ID');
@@ -550,39 +579,14 @@ function createVaultStore(options = {}) {
     const loaded = await load(userId, deviceId);
     if (loaded.status === 'vault_disabled') throw new Error('Vault is not enrolled');
     const timestamp = normalizeNow(now());
-    if (loaded.journal.phase === 'backoff_locked') {
-      if (Number.isFinite(loaded.journal.lastFailureAt)
-        && timestamp + CLOCK_ROLLBACK_TOLERANCE_MS < loaded.journal.lastFailureAt) {
-        await persistJournal(userId, deviceId, loaded.active, {
-          ...loaded.journal,
-          phase: 'clock_rollback',
-          failedAttempts: 0,
-          lockUntil: null,
-        });
-        return { status: 'clock_rollback' };
-      }
-      const monoUntil = backoffMonotonic.get(bindingKey(userId, deviceId));
-      if (loaded.journal.lockUntil > timestamp
-        || (Number.isFinite(monoUntil) && monoUntil > monotonicNow())) {
-        throw new Error('Vault is locked');
-      }
-      backoffMonotonic.delete(bindingKey(userId, deviceId));
-      loaded.journal = await persistJournal(userId, deviceId, loaded.active, {
-        ...loaded.journal,
-        phase: 'vault_locked',
-        lockUntil: null,
-      });
-    }
     if (['retention_expired', 'clock_rollback'].includes(loaded.journal.phase)) {
       throw new Error('Vault requires online reauthentication');
     }
-
-    let context;
-    try {
-      context = await cryptoApi.unlockVault(pin, loaded.metadata);
-    } catch {
-      return recordFailure({ ...loaded, userId, deviceId }, timestamp);
-    }
+    const checked = await verifyPinAttempt({ pin, userId, deviceId, loaded, timestamp: normalizeNow(now()) });
+    if (checked.status === 'pin_invalid' || checked.status === 'clock_rollback') return checked.status === 'pin_invalid'
+      ? checked.failure
+      : checked;
+    const context = checked.context;
 
     let stateBytes;
     try {
@@ -654,27 +658,14 @@ function createVaultStore(options = {}) {
     return serialize(args.userId, args.deviceId, () => unlockImpl(args));
   }
 
-  async function verifyPinAttempt({ pin, userId, deviceId }) {
-    const loaded = await load(userId, deviceId);
+  async function verifyPinAttempt(options) {
+    const { pin, userId, deviceId } = options;
+    let loaded = options.loaded || await load(userId, deviceId);
+    const timestamp = options.timestamp || normalizeNow(now());
     if (loaded.status === 'vault_disabled') throw new Error('Vault is not enrolled');
-    const timestamp = normalizeNow(now());
-    if (loaded.journal.phase === 'backoff_locked') {
-      if (Number.isFinite(loaded.journal.lastFailureAt)
-        && timestamp + CLOCK_ROLLBACK_TOLERANCE_MS < loaded.journal.lastFailureAt) {
-        await persistJournal(userId, deviceId, loaded.active, {
-          ...loaded.journal,
-          phase: 'clock_rollback',
-          failedAttempts: 0,
-          lockUntil: null,
-        });
-        return { status: 'clock_rollback' };
-      }
-      const monoUntil = backoffMonotonic.get(bindingKey(userId, deviceId));
-      if (loaded.journal.lockUntil > timestamp
-        || (Number.isFinite(monoUntil) && monoUntil > monotonicNow())) {
-        throw new Error('Vault is locked');
-      }
-    }
+    const backoff = await checkBackoff({ loaded, userId, deviceId, timestamp });
+    if (backoff.clockRollback) return { status: 'clock_rollback', failedAttempts: backoff.loaded.journal.failedAttempts };
+    loaded = backoff.loaded;
     try {
       const context = await cryptoApi.unlockVault(pin, loaded.metadata);
       return { status: 'pin_valid', context, loaded };
@@ -717,7 +708,13 @@ function createVaultStore(options = {}) {
     } else {
       const loaded = await load(userId, deviceId);
       if (!['retention_expired', 'clock_rollback'].includes(loaded.status)) throw new Error('Vault is locked');
-      const checked = await verifyPinAttempt({ pin, userId, deviceId });
+      const checked = await verifyPinAttempt({
+        pin,
+        userId,
+        deviceId,
+        loaded,
+        timestamp: normalizeNow(now()),
+      });
       if (checked.status === 'pin_invalid' || checked.status === 'clock_rollback') return checked.status === 'pin_invalid'
         ? checked.failure
         : checked;
@@ -841,7 +838,13 @@ function createVaultStore(options = {}) {
     if (current && current.context && current.userId === userId && current.deviceId === deviceId) {
       context = current.context;
     } else {
-      const checked = await verifyPinAttempt({ pin, userId, deviceId });
+      const checked = await verifyPinAttempt({
+        pin,
+        userId,
+        deviceId,
+        loaded,
+        timestamp: normalizeNow(now()),
+      });
       if (checked.status === 'pin_invalid') return checked.failure;
       if (checked.status === 'clock_rollback') return checked;
       context = checked.context;

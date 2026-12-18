@@ -76,7 +76,10 @@ function createMemoryLegacyAdapter(initial = {}) {
       records.set(key, cloneMigrationValue(record));
     },
     async deleteUserRecords(userId, snapshot) {
-      if (!snapshot || String(snapshot.userId) !== String(userId)) return;
+      if (!snapshot || String(snapshot.userId) !== String(userId)
+        || !Array.isArray(snapshot.mutations) || !Array.isArray(snapshot.chatCache)) {
+        throw new TypeError('A matching migration snapshot is required');
+      }
       const mutationKeys = new Set(snapshot.mutations.map((record) => record.idempotencyKey));
       const chatKeys = new Set(snapshot.chatCache.map((record) => record.key));
       for (const [key, record] of [...records]) {
@@ -144,7 +147,10 @@ function createLegacyIndexedDbAdapter(databaseName = 'ecms-offline') {
       });
     },
     async deleteUserRecords(userId, snapshot) {
-      if (!snapshot || String(snapshot.userId) !== String(userId)) return;
+      if (!snapshot || String(snapshot.userId) !== String(userId)
+        || !Array.isArray(snapshot.mutations) || !Array.isArray(snapshot.chatCache)) {
+        throw new TypeError('A matching migration snapshot is required');
+      }
       const mutations = new Map(snapshot.mutations.map((record) =>
         [record.idempotencyKey, canonicalize(record)]));
       const cache = new Map(snapshot.chatCache.map((record) =>

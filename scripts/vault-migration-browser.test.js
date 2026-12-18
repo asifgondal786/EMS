@@ -104,11 +104,64 @@ async function run() {
       await store.unlock({ pin: '582941', userId: '7', deviceId: 'browser-device' });
       const outbox = JSON.parse(new TextDecoder().decode(await store.getOutbox()));
       const rerun = await EMSVaultMigration.migrateLegacyData(options);
+      const scopedDbName = `ecms-offline-scoped-${crypto.randomUUID()}`;
+      const scopedDb = await new Promise((resolve, reject) => {
+        const request = indexedDB.open(scopedDbName, 2);
+        request.onupgradeneeded = () => {
+          request.result.createObjectStore('mutations', { keyPath: 'idempotencyKey' });
+          request.result.createObjectStore('chat_cache', { keyPath: 'key' });
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const scopedTx = scopedDb.transaction(['mutations', 'chat_cache'], 'readwrite');
+      const scopedMutations = scopedTx.objectStore('mutations');
+      scopedMutations.put({ idempotencyKey: 'm-snapshot', userId: 7, sequence: 1, body: 'old' });
+      scopedTx.objectStore('chat_cache').put({
+        key: '7:messages:3',
+        userId: 7,
+        value: [{ id: 41, body: 'old-cache' }],
+      });
+      await new Promise((resolve, reject) => {
+        scopedTx.oncomplete = resolve;
+        scopedTx.onerror = () => reject(scopedTx.error);
+        scopedTx.onabort = () => reject(scopedTx.error);
+      });
+      const scopedAdapter = EMSVaultMigration.createLegacyIndexedDbAdapter(scopedDbName);
+      const scopedSnapshot = await scopedAdapter.snapshot('7');
+      const addNew = scopedDb.transaction(['mutations'], 'readwrite');
+      addNew.objectStore('mutations').put({ idempotencyKey: 'm-new', userId: 7, sequence: 2, body: 'new-after-snapshot' });
+      await new Promise((resolve, reject) => {
+        addNew.oncomplete = resolve;
+        addNew.onerror = () => reject(addNew.error);
+        addNew.onabort = () => reject(addNew.error);
+      });
+      const changedMutations = scopedDb.transaction(['mutations'], 'readwrite');
+      changedMutations.objectStore('mutations').put({ idempotencyKey: 'm-snapshot', userId: 7, sequence: 1, body: 'changed-after-snapshot' });
+      await new Promise((resolve, reject) => {
+        changedMutations.oncomplete = resolve;
+        changedMutations.onerror = () => reject(changedMutations.error);
+        changedMutations.onabort = () => reject(changedMutations.error);
+      });
+      const changedCache = scopedDb.transaction(['chat_cache'], 'readwrite');
+      changedCache.objectStore('chat_cache').put({
+        key: '7:messages:3',
+        userId: 7,
+        value: [{ id: 41, body: 'changed-cache-after-snapshot' }],
+      });
+      await new Promise((resolve, reject) => {
+        changedCache.oncomplete = resolve;
+        changedCache.onerror = () => reject(changedCache.error);
+        changedCache.onabort = () => reject(changedCache.error);
+      });
+      await scopedAdapter.deleteUserRecords('7', scopedSnapshot);
+      const scopedRemaining = await scopedAdapter.snapshot('7');
       return {
         migrated,
         remaining,
         outbox,
         rerun,
+        scopedRemaining,
       };
     });
 
@@ -117,6 +170,8 @@ async function run() {
     assert.deepEqual(result.outbox.map((item) => item.idempotencyKey), ['m-1', 'm-2']);
     assert.deepEqual(result.outbox.map((item) => item.sequence), [1, 2]);
     assert.deepEqual(result.rerun, { status: 'completed', migratedMessages: 0, migratedCacheRecords: 0 });
+    assert.deepEqual(result.scopedRemaining.mutations.map((item) => item.idempotencyKey).sort(), ['m-new', 'm-snapshot']);
+    assert.deepEqual(result.scopedRemaining.chatCache.map((item) => item.key), ['7:messages:3']);
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
