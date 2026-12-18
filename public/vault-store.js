@@ -443,8 +443,6 @@ function createVaultStore(options = {}) {
       ]);
       activeCommitted = true;
     } catch (error) {
-      const staged = await adapter.list(prefix);
-      if (staged.length) await adapter.atomicDelete(staged.map((entry) => entry.key));
       throw error;
     } finally {
       if (!activeCommitted) {
@@ -753,7 +751,14 @@ function createVaultStore(options = {}) {
     const nowValue = normalizeNow(now());
     if (authenticatedAt > nowValue + CLOCK_ROLLBACK_TOLERANCE_MS
       || authenticatedAt < session.state.lastAuthenticatedAt) {
-      throw new Error('lastAuthenticatedAt is out of range');
+      if (authenticatedAt > nowValue + CLOCK_ROLLBACK_TOLERANCE_MS) {
+        const error = new Error('Device clock is more than 5 minutes behind. Correct the device clock and try again.');
+        error.code = 'DEVICE_CLOCK_BEHIND';
+        throw error;
+      }
+      const error = new Error('lastAuthenticatedAt is out of range');
+      error.code = 'LAST_AUTHENTICATED_AT_OUT_OF_RANGE';
+      throw error;
     }
     const state = {
       ...session.state,

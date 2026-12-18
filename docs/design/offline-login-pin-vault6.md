@@ -205,7 +205,7 @@ No code changes occur in this design. The implementation should need the followi
 
 ## 6. PR sequence
 
-**First code PR:** `VAULT-6B` is the first implementation PR and is server-only. It adds the additive pending/claimed/completed schema and lifecycle, fixed 48-hour expiry, five-minute/one-use target claim, owner/target/auditor guards, and no PIN UI or vault/client integration. It is default OFF.
+**First code PR:** `VAULT-6B` is the first implementation PR and is server-only. It adds the additive pending/claimed/completed schema and lifecycle, fixed 48-hour expiry, five-minute/one-use target claim, and owner/target/auditor guards. It adds no PIN UI or vault/client integration and is default OFF.
 
 ### VAULT-6A — design/flag/test contract
 
@@ -282,7 +282,7 @@ No open NEEDS DECISION remains in this document:
 5. `backoffMonotonic` is memory-only and disappears on store restart; restart backoff relies on the persisted wall-clock deadline and is therefore weaker against forward clock changes.
 6. A second migration pass does not currently append post-snapshot legacy messages to an already enrolled vault; this is unresolved and requires a VAULT-7 or later merge decision.
 
-Plaintext vault store keys currently encode `userId` and `deviceId` for IndexedDB lookup. That is metadata, not a key secret, but its plaintext/locator implications belong in VAULT-6E Option B review: avoid new plaintext account lists/display names, bind canonical IDs to encrypted metadata/AAD, and ensure clear storage/revoke behavior fails closed.
+Vault store keys currently encode `userId` and `deviceId` in plaintext (for example `vault-active:<userId>:<deviceId>`). This is metadata, not a PIN/cryptographic key, but plaintext identifiers and locator leakage belong in VAULT-6E Option B review. Avoid adding plaintext account lists or display names; bind canonical IDs to encrypted metadata/AAD and make clear-storage/revoke behavior fail closed.
 
 ## 10. FOUND BUG / unknown
 

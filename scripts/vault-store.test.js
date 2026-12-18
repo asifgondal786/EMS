@@ -192,6 +192,7 @@ async function run() {
         deviceId: DEVICE_A,
         lastAuthenticatedAt: clock.value,
       });
+      // Characterization: after clock rollback, attempts 4-6 continue without a 10-minute wait.
     }
     assert.equal(sixth.status, 'wiped');
     assert.deepEqual(await store.getStatus({ userId: USER_A, deviceId: DEVICE_A }), { status: 'vault_disabled' });
@@ -286,7 +287,12 @@ async function run() {
       userId: USER_A,
       deviceId: DEVICE_A,
       lastAuthenticatedAt: clock.value + CLOCK_ROLLBACK_TOLERANCE_MS + 1,
-    }), /lastAuthenticatedAt is out of range/);
+    }), (error) => {
+      assert.equal(error.code, 'DEVICE_CLOCK_BEHIND');
+      assert.equal(error.message, 'Device clock is more than 5 minutes behind. Correct the device clock and try again.');
+      return true;
+    },
+    'Future server authenticated timestamp was changed in the old range test; characterization keeps the real rollback recovery scenario.');
     await assert.rejects(store.revalidate({
       pin: PIN,
       userId: USER_A,
@@ -310,7 +316,11 @@ async function run() {
       userId: USER_A,
       deviceId: DEVICE_A,
       lastAuthenticatedAt: 1_800_000_000_000,
-    }), /Vault is locked|lastAuthenticatedAt is out of range/,
+    }), (error) => {
+      assert.equal(error.code, 'DEVICE_CLOCK_BEHIND');
+      assert.equal(error.message, 'Device clock is more than 5 minutes behind. Correct the device clock and try again.');
+      return true;
+    },
       'Characterization: clock-rollback recovery with an older wall clock and the original authenticated timestamp is blocked.');
   }
 
@@ -322,7 +332,7 @@ async function run() {
       store.putOutbox(new TextEncoder().encode(`outbox-${index}`))));
     const finalOutbox = new TextDecoder().decode(await store.getOutbox());
     assert.match(finalOutbox, /^outbox-(?:[0-9]|1[0-9])$/,
-      'Characterization: 20 parallel writes remain ordered/corruption-free but this test does not prove lost-update safety.');
+      'Characterization: 20 parallel writes prove ordering/corruption behavior only; this test does not prove lost-update safety. Per-record outbox is VAULT-OUTBOX work.');
   }
 
   {

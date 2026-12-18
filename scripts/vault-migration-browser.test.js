@@ -118,6 +118,7 @@ async function run() {
       const scopedMutations = scopedTx.objectStore('mutations');
       scopedMutations.put({ idempotencyKey: 'm-snapshot', userId: 7, sequence: 1, body: 'old' });
       scopedMutations.put({ idempotencyKey: 'm-delete', userId: 7, sequence: 0, body: 'unchanged-delete-me' });
+      scopedMutations.put({ idempotencyKey: 'm-delete', userId: 7, sequence: 0, body: 'unchanged-delete-me' });
       scopedTx.objectStore('chat_cache').put({
         key: '7:messages:3',
         userId: 7,
@@ -172,6 +173,8 @@ async function run() {
     assert.deepEqual(result.outbox.map((item) => item.sequence), [1, 2]);
     assert.deepEqual(result.rerun, { status: 'completed', migratedMessages: 0, migratedCacheRecords: 0 });
     assert.deepEqual(result.scopedRemaining.mutations.map((item) => item.idempotencyKey).sort(), ['m-new', 'm-snapshot']);
+    assert.equal(result.scopedRemaining.mutations.some((item) => item.idempotencyKey === 'm-delete'), false,
+      'An unchanged record from the migration snapshot must be deleted by scoped cleanup.');
     assert.deepEqual(result.scopedRemaining.chatCache.map((item) => item.key), ['7:messages:3']);
   } finally {
     if (browser) await browser.close();
