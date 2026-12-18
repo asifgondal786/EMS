@@ -97,6 +97,7 @@ Object.assign(I18N.en, {
   offlinePinDeviceConfirmRevoke: 'Revoke {name} and immediately end its bound sessions?',
   offlinePinDevicePasswordPrompt: 'Enter your current password to confirm device revocation:',
   offlineSnapshotUnavailable: 'The saved offline session is unavailable or locked. Sign in online to continue.',
+  offlineLoginNetworkError: 'You appear to be offline. Signing in needs an internet connection.',
   addFirstCamera: 'Add your first camera', noRegisters: 'No registers yet.', createFirstRegister: 'Create your first register',
   noEmployees: 'No employees in this department yet.', addFirstEmployee: 'Add your first employee',
   clerical: 'Documents & Dispatch', documents: 'Documents', templates: 'Templates', dispatch: 'Diary / Dispatch',
@@ -673,6 +674,7 @@ Object.assign(I18N.ur, {
   offlinePinDeviceConfirmRevoke: '{name} کو منسوخ کر کے اس کے منسلک سیشن فوراً ختم کریں؟',
   offlinePinDevicePasswordPrompt: 'ڈیوائس منسوخ کرنے کی تصدیق کے لیے اپنا موجودہ پاس ورڈ درج کریں:',
   offlineSnapshotUnavailable: 'محفوظ آف لائن سیشن دستیاب یا ان لاک نہیں۔ جاری رکھنے کے لیے آن لائن سائن ان کریں۔',
+  offlineLoginNetworkError: 'آپ آف لائن لگ رہے ہیں۔ سائن اِن کے لیے انٹرنیٹ کنکشن چاہیے۔',
   addFirstCamera: 'پہلا کیمرہ شامل کریں', noRegisters: 'ابھی کوئی رجسٹر نہیں۔', createFirstRegister: 'پہلا رجسٹر بنائیں',
   noEmployees: 'اس شعبے میں ابھی کوئی ملازم نہیں۔', addFirstEmployee: 'پہلا ملازم شامل کریں',
   clerical: 'دستاویزات و ڈاک', documents: 'دستاویزات', templates: 'نمونے', dispatch: 'ڈائری / ڈاک',
@@ -1811,7 +1813,7 @@ function loginScreen(forceRender = false) {
   $('#app').innerHTML = `<div class="login-wrap"><div class="login-card">
     <h1>ECMS</h1><p>Enterprise Command &amp; Management System</p>
     <div class="tabs"><button class="active" id="password-tab">${t('passwordLogin')}</button><button id="kiosk-tab">${t('kiosk')}</button></div>
-    <form id="lf"><label for="login-username">${t('username')}</label><input id="login-username" name="u" autocomplete="username" autofocus required>
+    <form id="lf"><label for="login-username">${t('username')}</label><input id="login-username" name="u" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" autofocus required>
       <label for="login-password">${t('password')}</label><input id="login-password" name="p" type="password" autocomplete="current-password" required>
       <div class="row" style="margin-top:16px"><button class="btn grow" type="submit">${t('login')}</button></div></form>
     <form id="kiosk-login" hidden><label for="kiosk-user">${t('employeeId')}</label><div class="row"><input id="kiosk-user" class="grow" autocomplete="username" required><button class="btn sec" type="button" id="scan-id">📷 ${t('scanId')}</button></div>
@@ -1831,15 +1833,22 @@ function loginScreen(forceRender = false) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   $('#lang').onclick = () => { state.lang = state.lang === 'en' ? 'ur' : 'en'; localStorage.setItem('ecmsLang', state.lang); loginScreen(true); };
-  const doLogin = async (body) => {
+  const doLogin = async (body, passwordLogin = false) => {
     await processPendingLogout();
     if (state.pendingLogout) return;
     try { const r = await api('POST', '/auth/login', body); state.token = r.token; state.snapshotFallback = false; sessionStorage.setItem('ecmsToken', r.token); await boot(); }
-    catch (err) { toast(err.message, true); }
+    catch (err) {
+      const networkFailure = passwordLogin && err.status !== 401 && (
+        !navigator.onLine
+        || err.name === 'TypeError'
+        || /failed to fetch|networkerror|load failed/i.test(String(err.message || ''))
+      );
+      toast(networkFailure ? t('offlineLoginNetworkError') : err.message, true);
+    }
   };
   passwordForm.onsubmit = async (e) => {
     e.preventDefault();
-    await doLogin({ username: e.target.u.value, password: e.target.p.value });
+    await doLogin({ username: e.target.u.value, password: e.target.p.value }, true);
   };
   kioskForm.onsubmit = async (e) => { e.preventDefault(); await doLogin({ username: $('#kiosk-user').value.trim(), pin: $('#kiosk-pin').value }); };
   $('#scan-id').onclick = guard(scanKioskId);
