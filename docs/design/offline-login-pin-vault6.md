@@ -75,6 +75,8 @@ Gap: `POST /api/auth/offline-devices` is immediate active-device creation. It ha
 
 No proposed field or endpoint receives a PIN, PIN hash, PIN-derived key, salt, wrapped DEK, DEK, or ciphertext.
 
+Plaintext server/session keys remain a separate prohibition: the server must never receive, retain, or log the local PIN, derived wrapping key, data-encryption key, wrapped DEK, or salt. If a future implementation has a plaintext key handed across a boundary, stop and move that work to the dedicated VAULT-6E/crypto review rather than guessing. The 600,000-iteration PBKDF2-SHA-256 cost is fixed for this format and is not recalibrated dynamically.
+
 Add `offline_device_enrollment_requests`:
 
 | Field | Purpose |
@@ -101,8 +103,8 @@ Names are contract proposals for implementation approval:
 | `POST /api/auth/offline-device-requests` | owner | Create pending allowance; verify owner password, policy enabled, target role/active state, and no conflicting active/pending device. |
 | `GET /api/auth/offline-device-requests` | owner/auditor | Owner full lifecycle metadata; auditor redacted status/timestamps, no target identity/name unless that is already approved by the existing redaction policy. |
 | `POST /api/auth/offline-device-requests/:id/cancel` | owner | Cancel pending/claimed request; owner password confirmation. |
-| `POST /api/auth/offline-device-requests/:id/claim` | target | Prove fresh target password and bind this authenticated target to request; never accept PIN/key material. |
-| `POST /api/auth/offline-device-requests/:id/complete` | target | Receive target client status acknowledgment. Send only canonical device/request IDs and ack; server cannot verify local setup. |
+| `POST /api/auth/offline-device-requests/:id/claim` | target | Prove fresh target password and bind this authenticated target to request; never accept PIN/key material. Claim alone is not server-verified local completion. |
+| `POST /api/auth/offline-device-requests/:id/complete` | target | Authorize the target session against the claimed request ID and claimed state, then record client status acknowledgement. Send no PIN/key material; server cannot verify local setup. |
 
 Could the target claim/complete be split? Claim should prove account/target and return a short-lived claim capability. Completion should be an authenticated target call tied to that capability; retry must be idempotent.
 
@@ -202,6 +204,8 @@ No code changes occur in this design. The implementation should need the followi
 - Local durable revoke tombstone may block future unlock/replay if already received, but offline UI must not claim a remote wipe.
 
 ## 6. PR sequence
+
+The first implementation PR is **VAULT-6B** (server only): additive pending/claimed/completed lifecycle, migrations, RLS/server-only policy, owner/target guards, fixed 48-hour expiry, and one-use five-minute target claim. It does not add UI or client vault code.
 
 ### VAULT-6A — design/flag/test contract
 

@@ -15,10 +15,15 @@ if (!webCrypto || !webCrypto.subtle) {
 
 const textEncoder = new TextEncoder();
 
-function validatePin(pin) {
+function validatePinFormat(pin) {
   if (typeof pin !== 'string' || !/^[0-9]{6,8}$/.test(pin)) {
     throw new Error('PIN must contain 6 to 8 digits');
   }
+  return true;
+}
+
+function validatePin(pin) {
+  validatePinFormat(pin);
 
   const digits = Array.from(pin, Number);
   const repeated = digits.every((digit) => digit === digits[0]);
@@ -261,7 +266,7 @@ async function createVault(pin, bindings) {
 }
 
 async function unlockVault(pin, metadata) {
-  validatePin(pin);
+  validatePinFormat(pin);
   const { salt, wrapIv, wrappedDek } = validateMetadata(metadata);
   const wrappingKey = await deriveWrappingKey(pin, salt);
   let rawDataKey;
@@ -286,7 +291,14 @@ async function unlockVault(pin, metadata) {
   }
 }
 
-const vaultCryptoApi = Object.freeze({ FORMAT_VERSION, KDF_ITERATIONS, validatePin, createVault, unlockVault });
+const vaultCryptoApi = Object.freeze({
+  FORMAT_VERSION,
+  KDF_ITERATIONS,
+  validatePinFormat,
+  validatePin,
+  createVault,
+  unlockVault,
+});
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = vaultCryptoApi;

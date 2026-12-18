@@ -96,7 +96,7 @@ async function run() {
       pin: PIN,
       userId: USER_A,
       deviceId: DEVICE_A,
-      lastAuthenticatedAt: clock.value,
+      lastAuthenticatedAt: 1_800_000_000_000,
     });
     assert.deepEqual(await store.getOutbox(), new TextEncoder().encode('preserved-outbox'));
   }
@@ -108,11 +108,12 @@ async function run() {
     await store.lock();
     clock.value = 1_800_000_000_000 - CLOCK_ROLLBACK_TOLERANCE_MS - 1;
     assert.equal((await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A })).status, 'clock_rollback');
+    clock.value = 1_800_000_000_000;
     await store.revalidate({
       pin: PIN,
       userId: USER_A,
       deviceId: DEVICE_A,
-      lastAuthenticatedAt: clock.value,
+      lastAuthenticatedAt: 1_800_000_000_000,
     });
     assert.equal((await store.getStatus({ userId: USER_A, deviceId: DEVICE_A })).status, 'vault_unlocked');
   }
@@ -165,6 +166,101 @@ async function run() {
     await store.revoke({ userId: USER_A, deviceId: DEVICE_A });
     assert.deepEqual(await store.getStatus({ userId: USER_A, deviceId: DEVICE_A }), { status: 'vault_disabled' });
     assert.equal((await store.getStatus({ userId: 'user-b', deviceId: 'device-b' })).status, 'vault_locked');
+  }
+
+  {
+    const { store } = makeStore();
+    await enroll(store);
+    const settled = await Promise.allSettled(Array.from({ length: 10 }, () =>
+      store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A })));
+    const fulfilled = settled.filter((result) => result.status === 'fulfilled').map((result) => result.value);
+    assert.equal(fulfilled.length, 3, 'Parallel attempts should be serialized and stop once the third starts backoff.');
+    assert.equal(fulfilled.at(-1).status, 'backoff_locked');
+    const status = await store.getStatus({ userId: USER_A, deviceId: DEVICE_A });
+    assert.equal(status.status, 'backoff_locked');
+    assert.equal(status.failedAttempts, 3);
+  }
+
+  {
+    const { store, adapter } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    const active = await adapter.get(`vault-active:${USER_A}:${DEVICE_A}`);
+    await adapter.put(`vault:other:device:${active.generation}:staged`, { ciphertext: 'stale-generation' });
+    await adapter.put(`vault:${USER_A}:${DEVICE_A}:another-generation:staged`, { ciphertext: 'old-generation' });
+    await store.revoke({ userId: USER_A, deviceId: DEVICE_A });
+    assert.deepEqual((await adapter.list(`vault:${USER_A}:${DEVICE_A}:`)), []);
+  }
+
+  {
+    const { store, adapter } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    const diskOnly = createVaultStore({
+      adapter,
+      cryptoApi,
+      now: () => 1_800_000_000_000,
+    });
+    assert.equal((await diskOnly.getStatus({ userId: USER_A, deviceId: DEVICE_A })).status, 'vault_locked');
+  }
+
+  {
+    const { store, clock } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    await assert.rejects(store.revalidate({
+      pin: PIN,
+      userId: USER_A,
+      deviceId: DEVICE_A,
+      lastAuthenticatedAt: clock.value + CLOCK_ROLLBACK_TOLERANCE_MS + 1,
+    }), /lastAuthenticatedAt is out of range/);
+    await assert.rejects(store.revalidate({
+      pin: PIN,
+      userId: USER_A,
+      deviceId: DEVICE_A,
+      lastAuthenticatedAt: clock.value - 365 * 24 * 60 * 60 * 1000,
+    }), /lastAuthenticatedAt is out of range/);
+  }
+
+  {
+    const { store } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    await Promise.all(Array.from({ length: 20 }, (_, index) =>
+      store.putOutbox(new TextEncoder().encode(`outbox-${index}`))));
+    const finalOutbox = new TextDecoder().decode(await store.getOutbox());
+    assert.match(finalOutbox, /^outbox-(?:[0-9]|1[0-9])$/,
+      'Parallel outbox writes produced a corrupt or lost final value.');
+  }
+
+  {
+    const { store, clock } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    await store.lock();
+    clock.value += 7 * 24 * 60 * 60 * 1000;
+    assert.equal((await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A })).status, 'retention_expired');
+    const failure = await store.revalidate({
+      pin: WRONG_PIN,
+      userId: USER_A,
+      deviceId: DEVICE_A,
+      lastAuthenticatedAt: clock.value,
+    });
+    assert.equal(failure.failedAttempts, 1);
+    assert.equal((await store.getStatus({ userId: USER_A, deviceId: DEVICE_A })).failedAttempts, 1);
+  }
+
+  {
+    const { store } = makeStore();
+    await enroll(store);
+    const failure = await store.verifySnapshot({
+      pin: WRONG_PIN,
+      userId: USER_A,
+      deviceId: DEVICE_A,
+      verification: { outboxHash: '', cacheCount: 0, cacheHashes: {} },
+    });
+    assert.equal(failure.failedAttempts, 1);
+    assert.equal((await store.getStatus({ userId: USER_A, deviceId: DEVICE_A })).failedAttempts, 1);
   }
 
   const logCalls = [];

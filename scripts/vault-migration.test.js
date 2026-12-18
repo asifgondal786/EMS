@@ -78,6 +78,42 @@ async function run() {
 
   {
     const legacy = createMemoryLegacyAdapter(legacyRecords(USER_A));
+    const baseVault = createMemoryAdapter();
+    let addedDuringMigration = false;
+    const vault = {
+      ...baseVault,
+      async atomicWrite(entries, deletes) {
+        if (!addedDuringMigration) {
+          addedDuringMigration = true;
+          legacy.putRecord('mutation-new', {
+            kind: 'mutation',
+            userId: USER_A,
+            value: {
+              idempotencyKey: 'idempotency-new',
+              userId: 1,
+              sequence: 4,
+              createdAt: '2026-01-01T00:00:04.000Z',
+              body: 'new-message-during-migration',
+            },
+          });
+        }
+        return baseVault.atomicWrite(entries, deletes);
+      },
+    };
+    await migrateLegacyData(migrationOptions(legacy, vault));
+    const remaining = legacy.snapshotAll();
+    assert.equal(Object.values(remaining).some((record) =>
+      record.kind === 'mutation' && record.value?.idempotencyKey === 'idempotency-new'), true,
+    'Migration deleted a mutation created after snapshot.');
+    const store = createVaultStore({ adapter: vault, cryptoApi });
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    const outbox = JSON.parse(new TextDecoder().decode(await store.getOutbox()));
+    assert.equal(outbox.some((item) => item.idempotencyKey === 'idempotency-new'), false,
+      'New post-snapshot mutation must remain in the legacy outbox, not migrate without a second pass.');
+  }
+
+  {
+    const legacy = createMemoryLegacyAdapter(legacyRecords(USER_A));
     const vault = createMemoryAdapter();
     const before = legacy.snapshotAll();
     const result = await migrateLegacyData(migrationOptions(legacy, vault, { enabled: false }));
@@ -140,8 +176,8 @@ async function run() {
     const vault = createMemoryAdapter();
     const crashingLegacy = {
       ...legacy,
-      async deleteUserRecords(userId) {
-        await legacy.deleteUserRecords(userId);
+      async deleteUserRecords(userId, snapshot) {
+        await legacy.deleteUserRecords(userId, snapshot);
         throw new Error('Simulated tab close after cleanup');
       },
     };

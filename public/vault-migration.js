@@ -72,11 +72,23 @@ function createMemoryLegacyAdapter(initial = {}) {
         chatCache,
       };
     },
-    async deleteUserRecords(userId) {
+    putRecord(key, record) {
+      records.set(key, cloneMigrationValue(record));
+    },
+    async deleteUserRecords(userId, snapshot) {
+      if (!snapshot || String(snapshot.userId) !== String(userId)) return;
+      const mutationKeys = new Set(snapshot.mutations.map((record) => record.idempotencyKey));
+      const chatKeys = new Set(snapshot.chatCache.map((record) => record.key));
       for (const [key, record] of [...records]) {
-        if ((record.kind === 'mutation' || record.kind === 'chat_cache') && String(record.userId) === String(userId)) {
-          records.delete(key);
-        }
+        if (String(record.userId) !== String(userId)) continue;
+        if (record.kind === 'mutation'
+          && mutationKeys.has(record.value.idempotencyKey)
+          && snapshot.mutations.some((candidate) => candidate.idempotencyKey === record.value.idempotencyKey
+            && canonicalize(candidate) === canonicalize(record.value))) records.delete(key);
+        if (record.kind === 'chat_cache'
+          && chatKeys.has(record.value.key)
+          && snapshot.chatCache.some((candidate) => candidate.key === record.value.key
+            && canonicalize(candidate) === canonicalize(record.value))) records.delete(key);
       }
     },
     snapshotAll() {
@@ -131,7 +143,12 @@ function createLegacyIndexedDbAdapter(databaseName = 'ecms-offline') {
         transaction.onabort = () => reject(transaction.error || new Error('Legacy offline storage read was interrupted'));
       });
     },
-    async deleteUserRecords(userId) {
+    async deleteUserRecords(userId, snapshot) {
+      if (!snapshot || String(snapshot.userId) !== String(userId)) return;
+      const mutations = new Map(snapshot.mutations.map((record) =>
+        [record.idempotencyKey, canonicalize(record)]));
+      const cache = new Map(snapshot.chatCache.map((record) =>
+        [record.key, canonicalize(record)]));
       const db = await open();
       return new Promise((resolve, reject) => {
         const transaction = db.transaction([MUTATIONS, CHAT_CACHE], 'readwrite');
@@ -139,11 +156,13 @@ function createLegacyIndexedDbAdapter(databaseName = 'ecms-offline') {
         const cacheStore = transaction.objectStore(CHAT_CACHE);
         const mutationRecords = mutationStore.getAll();
         mutationRecords.onsuccess = () => mutationRecords.result
-          .filter((record) => String(record.userId) === String(userId))
+          .filter((record) => String(record.userId) === String(userId)
+            && mutations.get(record.idempotencyKey) === canonicalize(record))
           .forEach((record) => mutationStore.delete(record.idempotencyKey));
         const cacheRecords = cacheStore.getAll();
         cacheRecords.onsuccess = () => cacheRecords.result
-          .filter((record) => String(record.userId) === String(userId))
+          .filter((record) => String(record.userId) === String(userId)
+            && cache.get(record.key) === canonicalize(record))
           .forEach((record) => cacheStore.delete(record.key));
         transaction.oncomplete = () => resolve();
         transaction.onerror = () => reject(transaction.error || new Error('Legacy offline records could not be deleted'));
@@ -217,7 +236,7 @@ async function migrateLegacyData(options = {}) {
     });
   }
 
-  await legacyAdapter.deleteUserRecords(options.userId);
+  await legacyAdapter.deleteUserRecords(options.userId, snapshot);
   return { status: 'completed', migratedMessages: snapshot.mutations.length, migratedCacheRecords: snapshot.chatCache.length };
 }
 

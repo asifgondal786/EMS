@@ -289,12 +289,41 @@ function createVaultStore(options = {}) {
   const adapter = options.adapter || createIndexedDbAdapter();
   const cryptoApi = options.cryptoApi || globalThis.EMSVaultCrypto;
   const now = options.now || (() => Date.now());
+  const injectedNow = typeof options.now === 'function';
   validateAdapter(adapter);
   if (!cryptoApi || typeof cryptoApi.createVault !== 'function' || typeof cryptoApi.unlockVault !== 'function') {
     throw new TypeError('A vault crypto API is required');
   }
 
   let current = null;
+  const bindingLocks = new Map();
+  const backoffMonotonic = new Map();
+
+  function bindingKey(userId, deviceId) {
+    return `${encodeURIComponent(userId)}:${encodeURIComponent(deviceId)}`;
+  }
+
+  async function serialize(userId, deviceId, action) {
+    const key = bindingKey(userId, deviceId);
+    const previous = bindingLocks.get(key) || Promise.resolve();
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    bindingLocks.set(key, gate);
+    await previous;
+    try {
+      return await action();
+    } finally {
+      release();
+      if (bindingLocks.get(key) === gate) bindingLocks.delete(key);
+    }
+  }
+
+  function monotonicNow() {
+    if (injectedNow) return normalizeNow(now());
+    return typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : now();
+  }
 
   function currentBindings() {
     if (!current) throw new Error('Vault is not enrolled');
@@ -390,19 +419,37 @@ function createVaultStore(options = {}) {
     ];
     const incomplete = await adapter.list(prefix);
     if (incomplete.length) await adapter.atomicDelete(incomplete.map((entry) => entry.key));
-    await adapter.atomicWrite(stagedEntries);
-    if (verification) {
-      await verifySnapshotRecords({
-        context: created,
-        prefix,
-        outbox: encryptedOutbox,
-        cache: encryptedCache,
-        verification,
-      });
+    let activeCommitted = false;
+    try {
+      await adapter.atomicWrite(stagedEntries);
+      const storedOutbox = await adapter.get(`${prefix}outbox`);
+      const storedCache = await adapter.list(`${prefix}cache:`);
+      if (!storedOutbox || storedCache.length !== encryptedCache.length) {
+        throw new Error('Vault migration verification failed');
+      }
+      if (verification) {
+        await verifySnapshotRecords({
+          context: created,
+          prefix,
+          outbox: storedOutbox,
+          cache: storedCache,
+          verification,
+        });
+      }
+      await adapter.atomicWrite([
+        { key: activeKey(userId, deviceId), value: { formatVersion: STORE_FORMAT_VERSION, generation, attemptSalt } },
+      ]);
+      activeCommitted = true;
+    } catch (error) {
+      const staged = await adapter.list(prefix);
+      if (staged.length) await adapter.atomicDelete(staged.map((entry) => entry.key));
+      throw error;
+    } finally {
+      if (!activeCommitted) {
+        const staged = await adapter.list(prefix);
+        if (staged.length) await adapter.atomicDelete(staged.map((entry) => entry.key));
+      }
     }
-    await adapter.atomicWrite([
-      { key: activeKey(userId, deviceId), value: { formatVersion: STORE_FORMAT_VERSION, generation, attemptSalt } },
-    ]);
     current = {
       userId,
       deviceId,
@@ -450,18 +497,30 @@ function createVaultStore(options = {}) {
     }
   }
 
+  async function wipeRecords(userId, deviceId, reason) {
+    const prefix = `vault:${encodeURIComponent(userId)}:${encodeURIComponent(deviceId)}:`;
+    const keys = await adapter.list(prefix);
+    await adapter.atomicDelete([
+      ...keys.map((entry) => entry.key),
+      activeKey(userId, deviceId),
+    ]);
+    backoffMonotonic.delete(bindingKey(userId, deviceId));
+    if (current && current.userId === userId && current.deviceId === deviceId) current = null;
+    return { status: 'wiped', reason };
+  }
+
   async function recordFailure(loaded, timestamp) {
     const { userId, deviceId } = loaded;
     const failedAttempts = loaded.journal.failedAttempts + 1;
     let phase = 'vault_locked';
     let lockUntil = null;
     if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
-      await wipe({ userId, deviceId, reason: 'sixth_failed_attempt' });
-      return { status: 'wiped', reason: 'sixth_failed_attempt' };
+      return wipeRecords(userId, deviceId, 'sixth_failed_attempt');
     }
     if (failedAttempts >= 3) {
       phase = 'backoff_locked';
       lockUntil = timestamp + LOCKOUT_MS;
+      backoffMonotonic.set(bindingKey(userId, deviceId), monotonicNow() + LOCKOUT_MS);
     }
     const next = await signJournal({
       ...loaded.journal,
@@ -482,7 +541,7 @@ function createVaultStore(options = {}) {
     };
   }
 
-  async function unlock({ pin, userId, deviceId }) {
+  async function unlockImpl({ pin, userId, deviceId }) {
     assertString(userId, 'User ID');
     assertString(deviceId, 'Device ID');
     const existing = contextFor(userId, deviceId);
@@ -492,9 +551,22 @@ function createVaultStore(options = {}) {
     if (loaded.status === 'vault_disabled') throw new Error('Vault is not enrolled');
     const timestamp = normalizeNow(now());
     if (loaded.journal.phase === 'backoff_locked') {
-      if (loaded.journal.lockUntil > timestamp) {
+      if (Number.isFinite(loaded.journal.lastFailureAt)
+        && timestamp + CLOCK_ROLLBACK_TOLERANCE_MS < loaded.journal.lastFailureAt) {
+        await persistJournal(userId, deviceId, loaded.active, {
+          ...loaded.journal,
+          phase: 'clock_rollback',
+          failedAttempts: 0,
+          lockUntil: null,
+        });
+        return { status: 'clock_rollback' };
+      }
+      const monoUntil = backoffMonotonic.get(bindingKey(userId, deviceId));
+      if (loaded.journal.lockUntil > timestamp
+        || (Number.isFinite(monoUntil) && monoUntil > monotonicNow())) {
         throw new Error('Vault is locked');
       }
+      backoffMonotonic.delete(bindingKey(userId, deviceId));
       loaded.journal = await persistJournal(userId, deviceId, loaded.active, {
         ...loaded.journal,
         phase: 'vault_locked',
@@ -578,6 +650,40 @@ function createVaultStore(options = {}) {
     return { status: 'vault_unlocked' };
   }
 
+  async function unlock(args) {
+    return serialize(args.userId, args.deviceId, () => unlockImpl(args));
+  }
+
+  async function verifyPinAttempt({ pin, userId, deviceId }) {
+    const loaded = await load(userId, deviceId);
+    if (loaded.status === 'vault_disabled') throw new Error('Vault is not enrolled');
+    const timestamp = normalizeNow(now());
+    if (loaded.journal.phase === 'backoff_locked') {
+      if (Number.isFinite(loaded.journal.lastFailureAt)
+        && timestamp + CLOCK_ROLLBACK_TOLERANCE_MS < loaded.journal.lastFailureAt) {
+        await persistJournal(userId, deviceId, loaded.active, {
+          ...loaded.journal,
+          phase: 'clock_rollback',
+          failedAttempts: 0,
+          lockUntil: null,
+        });
+        return { status: 'clock_rollback' };
+      }
+      const monoUntil = backoffMonotonic.get(bindingKey(userId, deviceId));
+      if (loaded.journal.lockUntil > timestamp
+        || (Number.isFinite(monoUntil) && monoUntil > monotonicNow())) {
+        throw new Error('Vault is locked');
+      }
+    }
+    try {
+      const context = await cryptoApi.unlockVault(pin, loaded.metadata);
+      return { status: 'pin_valid', context, loaded };
+    } catch {
+      const failure = await recordFailure({ ...loaded, userId, deviceId }, timestamp);
+      return { status: 'pin_invalid', failure };
+    }
+  }
+
   async function requireUnlocked() {
     const bindings = currentBindings();
     if (!current.context) throw new Error('Vault is locked');
@@ -600,7 +706,7 @@ function createVaultStore(options = {}) {
     return { status: 'vault_locked' };
   }
 
-  async function revalidate({ pin, userId, deviceId, lastAuthenticatedAt }) {
+  async function revalidateImpl({ pin, userId, deviceId, lastAuthenticatedAt }) {
     assertString(userId, 'User ID');
     assertString(deviceId, 'Device ID');
     const authenticatedAt = normalizeNow(lastAuthenticatedAt);
@@ -611,7 +717,11 @@ function createVaultStore(options = {}) {
     } else {
       const loaded = await load(userId, deviceId);
       if (!['retention_expired', 'clock_rollback'].includes(loaded.status)) throw new Error('Vault is locked');
-      const context = await cryptoApi.unlockVault(pin, loaded.metadata);
+      const checked = await verifyPinAttempt({ pin, userId, deviceId });
+      if (checked.status === 'pin_invalid' || checked.status === 'clock_rollback') return checked.status === 'pin_invalid'
+        ? checked.failure
+        : checked;
+      const context = checked.context;
       const stateBytes = await context.decryptRecord(loaded.state);
       let state;
       try {
@@ -629,6 +739,11 @@ function createVaultStore(options = {}) {
       }
       session = { userId, deviceId, active: loaded.active, context, state };
       current = { ...session, journal: loaded.journal };
+    }
+    const nowValue = normalizeNow(now());
+    if (authenticatedAt > nowValue + CLOCK_ROLLBACK_TOLERANCE_MS
+      || authenticatedAt < session.state.lastAuthenticatedAt) {
+      throw new Error('lastAuthenticatedAt is out of range');
     }
     const state = {
       ...session.state,
@@ -652,7 +767,11 @@ function createVaultStore(options = {}) {
     return { status: 'vault_unlocked', expiresAt: state.expiresAt };
   }
 
-  async function putOutbox(bytes) {
+  async function revalidate(args) {
+    return serialize(args.userId, args.deviceId, () => revalidateImpl(args));
+  }
+
+  async function putOutboxImpl(bytes) {
     const session = await requireUnlocked();
     const encrypted = await session.context.encryptRecord('mutations', 'vault-outbox', normalizeBytes(bytes, 'Outbox'));
     await adapter.atomicWrite([
@@ -660,10 +779,20 @@ function createVaultStore(options = {}) {
     ]);
   }
 
-  async function getOutbox() {
+  async function getOutboxImpl() {
     const session = await requireUnlocked();
     const loaded = await load(session.userId, session.deviceId);
     return session.context.decryptRecord(loaded.outbox);
+  }
+
+  async function putOutbox(bytes) {
+    const bindings = currentBindings();
+    return serialize(bindings.userId, bindings.deviceId, () => putOutboxImpl(bytes));
+  }
+
+  async function getOutbox() {
+    const bindings = currentBindings();
+    return serialize(bindings.userId, bindings.deviceId, () => getOutboxImpl());
   }
 
   async function putSnapshot(snapshot) {
@@ -703,7 +832,7 @@ function createVaultStore(options = {}) {
     await adapter.delete(`${generationPrefix(userId, deviceId, active.generation)}snapshot`);
   }
 
-  async function verifySnapshot({ pin, userId, deviceId, verification }) {
+  async function verifySnapshotImpl({ pin, userId, deviceId, verification }) {
     assertString(userId, 'User ID');
     assertString(deviceId, 'Device ID');
     const loaded = await load(userId, deviceId);
@@ -712,7 +841,10 @@ function createVaultStore(options = {}) {
     if (current && current.context && current.userId === userId && current.deviceId === deviceId) {
       context = current.context;
     } else {
-      context = await cryptoApi.unlockVault(pin, loaded.metadata);
+      const checked = await verifyPinAttempt({ pin, userId, deviceId });
+      if (checked.status === 'pin_invalid') return checked.failure;
+      if (checked.status === 'clock_rollback') return checked;
+      context = checked.context;
     }
     const cacheEntries = await adapter.list(`${generationPrefix(userId, deviceId, loaded.active.generation)}cache:`);
     await verifySnapshotRecords({
@@ -725,19 +857,14 @@ function createVaultStore(options = {}) {
     return { status: 'verified' };
   }
 
+  async function verifySnapshot(args) {
+    return serialize(args.userId, args.deviceId, () => verifySnapshotImpl(args));
+  }
+
   async function wipe({ userId, deviceId, reason = 'explicit_wipe' }) {
     assertString(userId, 'User ID');
     assertString(deviceId, 'Device ID');
-    const active = await adapter.get(activeKey(userId, deviceId));
-    if (!active) {
-      if (current && current.userId === userId && current.deviceId === deviceId) current = null;
-      return { status: 'wiped', reason };
-    }
-    const prefix = generationPrefix(userId, deviceId, active.generation);
-    const keys = await adapter.list(prefix);
-    await adapter.atomicDelete([...keys.map((entry) => entry.key), activeKey(userId, deviceId)]);
-    if (current && current.userId === userId && current.deviceId === deviceId) current = null;
-    return { status: 'wiped', reason };
+    return serialize(userId, deviceId, () => wipeRecords(userId, deviceId, reason));
   }
 
   async function replace({ userId, deviceId }) {
@@ -749,14 +876,27 @@ function createVaultStore(options = {}) {
   }
 
   async function getStatus({ userId, deviceId }) {
-    const loaded = await load(userId, deviceId);
-    if (loaded.status === 'vault_disabled') return loaded;
-    return {
-      status: loaded.status,
-      failedAttempts: loaded.journal.failedAttempts,
-      lockUntil: loaded.journal.lockUntil,
-      warning: loaded.journal.failedAttempts === 5,
-    };
+    return serialize(userId, deviceId, async () => {
+      const loaded = await load(userId, deviceId);
+      if (loaded.status === 'vault_disabled') return loaded;
+      if (loaded.status === 'vault_unlocked'
+        && (!(current && current.context)
+          || current.userId !== userId
+          || current.deviceId !== deviceId)) {
+        return {
+          status: 'vault_locked',
+          failedAttempts: loaded.journal.failedAttempts,
+          lockUntil: loaded.journal.lockUntil,
+          warning: loaded.journal.failedAttempts === 5,
+        };
+      }
+      return {
+        status: loaded.status,
+        failedAttempts: loaded.journal.failedAttempts,
+        lockUntil: loaded.journal.lockUntil,
+        warning: loaded.journal.failedAttempts === 5,
+      };
+    });
   }
 
   return Object.freeze({
