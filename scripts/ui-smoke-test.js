@@ -328,6 +328,12 @@ async function main() {
     const loginForm = page.locator('#lf');
     await loginForm.waitFor({ state: 'visible' });
     assert.equal(await page.getByLabel('Username').count(), 1, 'Login username field is missing.');
+    assert.equal(await page.locator('#login-username').getAttribute('autocapitalize'), 'off',
+      'Login username capitalization is not disabled.');
+    assert.equal(await page.locator('#login-username').getAttribute('autocorrect'), 'off',
+      'Login username autocorrect is not disabled.');
+    assert.equal(await page.locator('#login-username').getAttribute('spellcheck'), 'false',
+      'Login username spellcheck is not disabled.');
     assert.equal(await page.getByLabel('Password').count(), 1, 'Login password field is missing.');
     const loginOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     assert.equal(loginOverflow, false, 'Login page overflows horizontally at 380px.');
@@ -338,6 +344,8 @@ async function main() {
     await page.getByLabel('Password').fill(invalidPassword);
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
     await page.locator('.toast.err').last().waitFor({ state: 'visible' });
+    assert.match(await page.locator('.toast.err').last().innerText(), /Wrong username or password/i,
+      'Online invalid password no longer shows the credentials error.');
     assert.equal(await loginForm.isVisible(), true, 'Invalid login removed the login form.');
     await page.getByLabel('Password').fill(owner.password);
     await page.getByRole('button', { name: 'Log in', exact: true }).click();
@@ -931,7 +939,7 @@ async function main() {
       }, cacheTarget);
       await offlinePage.evaluate(async () => { await navigator.serviceWorker.ready; });
       await offlinePage.waitForFunction(async () => {
-        const cache = await caches.open('ecms-shell-v41');
+        const cache = await caches.open('ecms-shell-v42');
         const paths = (await cache.keys()).map((request) => new URL(request.url).pathname);
         return ['/index.html', '/app.js', '/offline-store.js', '/vault-crypto.js', '/vault-store.js', '/session-snapshot.js']
           .every((path) => paths.includes(path));
@@ -973,11 +981,43 @@ async function main() {
       assert.equal(await freshOfflinePage.locator('#view').count(), 0, 'Fresh offline start restored a session without a tab token.');
       assert.equal(await freshOfflinePage.getByText('Please update your task status before leaving the site.', { exact: false }).count(), 0,
         'Fresh offline start exposed cached chat without an authenticated tab session.');
+      await freshOfflinePage.locator('#login-username').fill(owner.username);
+      await freshOfflinePage.locator('#login-password').fill(owner.password);
+      await freshOfflinePage.locator('#lf button[type="submit"]').click();
+      await freshOfflinePage.getByText('You appear to be offline. Signing in needs an internet connection.', { exact: true }).waitFor({ state: 'visible' });
+      await freshOfflinePage.locator('#lang').click();
+      await freshOfflinePage.locator('#lf').waitFor({ state: 'visible' });
+      assert.equal(await freshOfflinePage.evaluate(() => document.body.dir), 'rtl',
+        'Urdu login did not enable RTL at 380px.');
+      await freshOfflinePage.locator('#login-username').fill(owner.username);
+      await freshOfflinePage.locator('#login-password').fill(owner.password);
+      await freshOfflinePage.locator('#lf button[type="submit"]').click();
+      await freshOfflinePage.getByText('آپ آف لائن لگ رہے ہیں۔ سائن اِن کے لیے انٹرنیٹ کنکشن چاہیے۔', { exact: true }).waitFor({ state: 'visible' });
       assert.equal(await freshOfflinePage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
         'Fresh offline login overflows at 380px.');
       assert.equal(freshOfflineIssues.length, 0, `Fresh offline start had browser errors: ${freshOfflineIssues.join('; ')}`);
       await freshOfflinePage.close();
       console.log('PASS fresh offline start requires online sign-in');
+
+      const desktopOfflineContext = await browser.newContext({
+        viewport: { width: 1360, height: 900 },
+        serviceWorkers: 'allow',
+      });
+      try {
+        const desktopOfflinePage = await desktopOfflineContext.newPage();
+        await desktopOfflinePage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+        await desktopOfflinePage.locator('#lf').waitFor({ state: 'visible' });
+        await desktopOfflinePage.locator('#login-username').fill(owner.username);
+        await desktopOfflinePage.locator('#login-password').fill(owner.password);
+        await desktopOfflineContext.setOffline(true);
+        await desktopOfflinePage.locator('#lf button[type="submit"]').click();
+        await desktopOfflinePage.getByText('You appear to be offline. Signing in needs an internet connection.', { exact: true }).waitFor({ state: 'visible' });
+        assert.equal(await desktopOfflinePage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false,
+          'Desktop offline login overflows horizontally.');
+        console.log('PASS desktop password login shows offline-network message');
+      } finally {
+        await desktopOfflineContext.close();
+      }
 
       offlinePhase = 'online';
       await offlineReloadContext.setOffline(false);
