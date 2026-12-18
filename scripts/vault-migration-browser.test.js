@@ -117,6 +117,7 @@ async function run() {
       const scopedTx = scopedDb.transaction(['mutations', 'chat_cache'], 'readwrite');
       const scopedMutations = scopedTx.objectStore('mutations');
       scopedMutations.put({ idempotencyKey: 'm-snapshot', userId: 7, sequence: 1, body: 'old' });
+      scopedMutations.put({ idempotencyKey: 'm-delete', userId: 7, sequence: 0, body: 'unchanged-delete-me' });
       scopedTx.objectStore('chat_cache').put({
         key: '7:messages:3',
         userId: 7,

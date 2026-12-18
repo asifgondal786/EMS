@@ -290,6 +290,7 @@ function createVaultStore(options = {}) {
   const cryptoApi = options.cryptoApi || globalThis.EMSVaultCrypto;
   const now = options.now || (() => Date.now());
   const injectedNow = typeof options.now === 'function';
+  const injectedMonotonicNow = typeof options.monotonicNow === 'function';
   validateAdapter(adapter);
   if (!cryptoApi || typeof cryptoApi.createVault !== 'function' || typeof cryptoApi.unlockVault !== 'function') {
     throw new TypeError('A vault crypto API is required');
@@ -319,6 +320,7 @@ function createVaultStore(options = {}) {
   }
 
   function monotonicNow() {
+    if (injectedMonotonicNow) return normalizeNow(options.monotonicNow());
     if (injectedNow) return normalizeNow(now());
     return typeof performance !== 'undefined' && typeof performance.now === 'function'
       ? performance.now()
@@ -365,7 +367,7 @@ function createVaultStore(options = {}) {
     await adapter.atomicWrite([{ key: `${generationPrefix(userId, deviceId, active.generation)}state`, value: encrypted }]);
   }
 
-  async function enroll({
+  async function enrollImpl({
     pin,
     userId,
     deviceId,
@@ -458,6 +460,12 @@ function createVaultStore(options = {}) {
       journal,
     };
     return { status: 'vault_enrolled', userId, deviceId };
+  }
+
+  async function enroll(options) {
+    assertString(options.userId, 'User ID');
+    assertString(options.deviceId, 'Device ID');
+    return serialize(options.userId, options.deviceId, () => enrollImpl(options));
   }
 
   async function verifySnapshotRecords({ context, prefix, outbox, cache, verification }) {
@@ -683,7 +691,7 @@ function createVaultStore(options = {}) {
     return { ...bindings, active: loaded.active, context: current.context, state: current.state };
   }
 
-  async function lock() {
+  async function lockImpl() {
     const bindings = currentBindings();
     const loaded = await load(bindings.userId, bindings.deviceId);
     const journal = await persistJournal(bindings.userId, bindings.deviceId, loaded.active, {
@@ -695,6 +703,11 @@ function createVaultStore(options = {}) {
     });
     current = { ...current, context: null, journal };
     return { status: 'vault_locked' };
+  }
+
+  async function lock() {
+    const bindings = currentBindings();
+    return serialize(bindings.userId, bindings.deviceId, () => lockImpl());
   }
 
   async function revalidateImpl({ pin, userId, deviceId, lastAuthenticatedAt }) {

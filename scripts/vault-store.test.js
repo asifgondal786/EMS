@@ -160,12 +160,14 @@ async function run() {
   }
 
   {
-    const { store } = makeStore();
+    const { store, adapter } = makeStore();
     await enroll(store);
     await enroll(store, { userId: 'user-b', deviceId: 'device-b', outbox: new TextEncoder().encode('user-b-outbox') });
     await store.revoke({ userId: USER_A, deviceId: DEVICE_A });
     assert.deepEqual(await store.getStatus({ userId: USER_A, deviceId: DEVICE_A }), { status: 'vault_disabled' });
     assert.equal((await store.getStatus({ userId: 'user-b', deviceId: 'device-b' })).status, 'vault_locked');
+    const activeB = await adapter.get('vault-active:user-b:device-b');
+    assert(activeB, 'Revoke removed the other user/device active record.');
   }
 
   {
@@ -205,6 +207,38 @@ async function run() {
     const restarted = createVaultStore({ adapter, cryptoApi, now: () => 1_800_000_000_000 + 60 * 1000 });
     await assert.rejects(restarted.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A }), /Vault is locked/,
       'A restarted store retains the wall-clock backoff but not the in-memory monotonic timer.');
+  }
+
+  {
+    let wallClock = 1_800_000_000_000;
+    let monoClock = 1000;
+    const adapter = createMemoryAdapter();
+    const store = createVaultStore({
+      adapter,
+      cryptoApi,
+      now: () => wallClock,
+      monotonicNow: () => monoClock,
+    });
+    await enroll(store);
+    await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    await store.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    wallClock += 11 * 60 * 1000;
+    monoClock += 60 * 1000;
+    await assert.rejects(store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A }), /Vault is locked/,
+      'Wall-clock advancement must not bypass backoff while monotonic time remains under the 10-minute lock.');
+  }
+
+  {
+    const adapter = createMemoryAdapter();
+    const first = createVaultStore({ adapter, cryptoApi, now: () => 1_800_000_000_000 });
+    await enroll(first);
+    await first.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    await first.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    await first.unlock({ pin: WRONG_PIN, userId: USER_A, deviceId: DEVICE_A });
+    const restarted = createVaultStore({ adapter, cryptoApi, now: () => 1_800_000_000_000 + 11 * 60 * 1000 });
+    assert.equal((await restarted.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A })).status, 'vault_unlocked',
+      'Characterization: after restart, only the wall-clock deadline remains; advancing wall clock beyond it ends backoff.');
   }
 
   {
@@ -262,6 +296,25 @@ async function run() {
   }
 
   {
+    const clock = { value: 1_800_000_000_000 };
+    const adapter = createMemoryAdapter();
+    const store = createVaultStore({ adapter, cryptoApi, now: () => clock.value });
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    await store.lock();
+    clock.value -= CLOCK_ROLLBACK_TOLERANCE_MS + 1;
+    assert.equal((await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A })).status, 'clock_rollback');
+
+    await assert.rejects(store.revalidate({
+      pin: PIN,
+      userId: USER_A,
+      deviceId: DEVICE_A,
+      lastAuthenticatedAt: 1_800_000_000_000,
+    }), /Vault is locked|lastAuthenticatedAt is out of range/,
+      'Characterization: clock-rollback recovery with an older wall clock and the original authenticated timestamp is blocked.');
+  }
+
+  {
     const { store } = makeStore();
     await enroll(store);
     await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
@@ -269,7 +322,7 @@ async function run() {
       store.putOutbox(new TextEncoder().encode(`outbox-${index}`))));
     const finalOutbox = new TextDecoder().decode(await store.getOutbox());
     assert.match(finalOutbox, /^outbox-(?:[0-9]|1[0-9])$/,
-      'Parallel outbox writes produced a corrupt or lost final value.');
+      'Characterization: 20 parallel writes remain ordered/corruption-free but this test does not prove lost-update safety.');
   }
 
   {
@@ -320,6 +373,17 @@ async function run() {
     }
     assert.equal(sixth.status, 'wiped');
     assert.deepEqual(await store.getStatus({ userId: USER_A, deviceId: DEVICE_A }), { status: 'vault_disabled' });
+  }
+
+  {
+    const adapter = createMemoryAdapter();
+    const store = createVaultStore({ adapter, cryptoApi, now: () => 1_800_000_000_000 });
+    const settled = await Promise.allSettled([
+      store.enroll({ pin: PIN, userId: USER_A, deviceId: DEVICE_A, retentionDays: 7 }),
+      store.enroll({ pin: PIN, userId: USER_A, deviceId: DEVICE_A, retentionDays: 7 }),
+    ]);
+    assert.equal(settled.filter((result) => result.status === 'fulfilled').length, 1,
+      'Concurrent enroll calls must not publish two competing vault generations.');
   }
 
   const logCalls = [];

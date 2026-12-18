@@ -134,7 +134,7 @@ The offline UI must not display stale role/channel data as current authorization
 
 Apply the decided policy per local vault: the first two consecutive incorrect PINs do not add a timed delay; the third starts a 10-minute local lock. The account is not blocked. Further wrong attempts must not shorten or reset an active lock. On the fifth total incorrect PIN, clearly warn that one more incorrect attempt will erase the vault, cached chat, and unsent messages. On six total incorrect attempts, wipe the wrapped DEK, vault, cache, and outbox, then require online password login and enrollment again. Never silently lose queued messages before the sixth failure. A successful unlock resets the consecutive-failure count; changing the PIN requires online password re-authentication.
 
-Persist the attempt count and lock deadline in a versioned, integrity-checked attempt journal outside the encrypted records so the local UI can enforce the policy. The journal is checked before every state transition and any invalid shape/signature fails closed. This journal is integrity-checked, not tamper-proof: a copied browser/profile or storage editor can reset or rewrite local state, so the server remains authoritative for account/device lifecycle. Use bounded backoff state and a monotonic timer while the app remains open, while persisting a wall-clock deadline for restart recovery. Do not make the user wait longer than the documented lockout due solely to clock anomalies; record the uncertainty and require online revalidation if the clock moves backwards more than five minutes.
+Persist the attempt count and lock deadline in a versioned, integrity-checked attempt journal outside the encrypted records so the local UI can enforce the policy. The journal is checked before every state transition and any invalid shape/signature fails closed. This remains a deterrent, not tamper-proof: copied IndexedDB state can be reset or modified, enabling offline brute-force against a copied vault. Persisted lock deadlines depend on the device clock and can be weakened by an attacker who changes local storage or time. Use bounded backoff state and a monotonic timer while the app remains open, while persisting a wall-clock deadline for restart recovery. Do not make the user wait longer than the documented lockout due solely to clock anomalies; record uncertainty and require online revalidation if the clock moves backwards more than five minutes.
 
 Provide a manual **Lock device** action. Lock after five minutes of inactivity or when the app has been backgrounded for five minutes. On lock, remove decrypted chat from the DOM, stop rendering, drop references to the key and plaintext data, and require the PIN again. Do not keep sensitive strings in logs, error reports, clipboard, browser notifications, or service-worker caches. JavaScript cannot promise immediate zeroization of garbage-collected memory.
 
@@ -225,6 +225,10 @@ The marker is best-effort local state: clearing all site data may also remove it
 The approved behavior in Section 11 is the baseline. These decisions remain open:
 
 No clock-tolerance decision remains open. VAULT-2 fixes the tolerance at five minutes; a larger backward move locks the vault and requires online password reauthentication before revalidation.
+
+**Clock-rollback revalidation range:** NEEDS DECISION. Option (a) keep the current upper-bound check and return a clear range error when the server-provided `lastAuthenticatedAt` is above the rolled-back local clock plus tolerance. Option (b) in `clock_rollback` recovery, skip the upper-bound check so an older local clock can accept the last valid online authentication timestamp. The original line-96 retention test was changed to a valid in-range timestamp while the characterisation test preserves the older-clock/future-authentication scenario.
+
+**Store serialization scope:** enrolling, locking, replace/revoke, PIN checks, revalidation, and outbox operations are serialized within one `createVaultStore` instance. That is single-tab/single-store protection; separate store instances/tabs remain an unresolved cross-tab issue for VAULT-OUTBOX Web Locks.
 
 Retention/expiry, legacy plaintext conversion failure/quota behavior, and sixth-attempt wipe behavior are decided in Section 11 and are no longer open questions.
 
@@ -323,7 +327,7 @@ Never silently downgrade KDF parameters. The vault version record must include a
 | `retention_expired` | Local last-reauth/clock check exceeds policy | Lock vault; preserve cache/outbox; block access and replay | Successful online password login plus server device/policy revalidation starts a new age window; failure remains locked |
 | `server_revoke_pending` | Connectivity returns for revoked/disabled device | Password reauthentication check, stop replay | Revoked/disabled -> wipe; valid -> rebind or re-enroll |
 
-The state record and attempt counter are outside the ciphertext. They are not security boundaries by themselves because copied IndexedDB can be reset. The server remains authoritative for revoke/policy/account state.
+The state record and attempt counter are outside the ciphertext. They are not security boundaries by themselves because copied IndexedDB can be reset.
 
 ### State transitions
 
