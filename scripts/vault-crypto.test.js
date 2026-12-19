@@ -5,6 +5,7 @@ const {
   FORMAT_VERSION,
   KDF_ITERATIONS,
   validatePin,
+  validatePinFormat,
   createVault,
   unlockVault,
 } = require('../public/vault-crypto');
@@ -29,11 +30,14 @@ async function run() {
   assert.equal(KDF_ITERATIONS, 600000);
   for (const pin of ['12345', '123456789', '12345a', '１２３４５６', '', null]) {
     assert.throws(() => validatePin(pin), /PIN must contain 6 to 8 digits/);
+    assert.throws(() => validatePinFormat(pin), /PIN must contain 6 to 8 digits/);
   }
   for (const pin of ['123456', '000000', '111111', '654321', '1234567', '87654321']) {
     assert.throws(() => validatePin(pin), /less predictable/);
   }
   assert.equal(validatePin(PIN), true);
+  assert.equal(validatePinFormat(PIN), true);
+  assert.equal(validatePinFormat('123456'), true, 'unlock format validation must not apply strength blocklist');
 
   const originalLog = console.log;
   const originalWarn = console.warn;

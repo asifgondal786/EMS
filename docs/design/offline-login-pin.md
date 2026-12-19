@@ -134,7 +134,7 @@ The offline UI must not display stale role/channel data as current authorization
 
 Apply the decided policy per local vault: the first two consecutive incorrect PINs do not add a timed delay; the third starts a 10-minute local lock. The account is not blocked. Further wrong attempts must not shorten or reset an active lock. On the fifth total incorrect PIN, clearly warn that one more incorrect attempt will erase the vault, cached chat, and unsent messages. On six total incorrect attempts, wipe the wrapped DEK, vault, cache, and outbox, then require online password login and enrollment again. Never silently lose queued messages before the sixth failure. A successful unlock resets the consecutive-failure count; changing the PIN requires online password re-authentication.
 
-Persist the attempt count and lock deadline in a versioned, integrity-authenticated attempt journal outside the encrypted records so the local UI can enforce the policy. The journal is checked before every state transition and any invalid shape/signature fails closed. Use bounded backoff state and a monotonic timer while the app remains open, while persisting a wall-clock deadline for restart recovery. Do not make the user wait longer than the documented lockout due solely to clock anomalies; record the uncertainty and require online revalidation if the clock moves backwards more than five minutes. This remains a deterrent, not a tamper-proof control: a copied IndexedDB can be cloned/reset and brute-forced offline. Persisted lock deadlines depend on the device clock and can be weakened by an attacker who can alter local storage or time.
+Persist the attempt count and lock deadline in a versioned, integrity-checked attempt journal outside the encrypted records so the local UI can enforce the policy. The journal is checked before every state transition and any invalid shape/signature fails closed. This remains a deterrent, not tamper-proof: copied IndexedDB state can be reset or modified, enabling offline brute-force against a copied vault. Persisted lock deadlines depend on the device clock and can be weakened by an attacker who changes local storage or time. Use bounded backoff state and a monotonic timer while the app remains open, while persisting a wall-clock deadline for restart recovery. Restart discards the in-memory monotonic timer, so a forward device-clock change after restart can make the persisted wall-clock lock expire earlier than intended. Do not make the user wait longer than the documented lockout due solely to clock anomalies; record uncertainty and require online revalidation if the clock moves backwards more than five minutes.
 
 Provide a manual **Lock device** action. Lock after five minutes of inactivity or when the app has been backgrounded for five minutes. On lock, remove decrypted chat from the DOM, stop rendering, drop references to the key and plaintext data, and require the PIN again. Do not keep sensitive strings in logs, error reports, clipboard, browser notifications, or service-worker caches. JavaScript cannot promise immediate zeroization of garbage-collected memory.
 
@@ -226,7 +226,15 @@ The approved behavior in Section 11 is the baseline. These decisions remain open
 
 No clock-tolerance decision remains open. VAULT-2 fixes the tolerance at five minutes; a larger backward move locks the vault and requires online password reauthentication before revalidation.
 
+After clock rollback, `failedAttempts` remains intact. Attempts 4, 5, and 6 may therefore occur without a completed 10-minute wall-clock wait; the sixth attempt still wipes. Option (b) is a VAULT-7 NEEDS DECISION: whether recovery should leave `backoff_locked` or switch to `clock_rollback`, and how long a device with an incorrectly backward clock may remain locked.
+
+**Clock-rollback revalidation range:** NEEDS DECISION. Option (a) keep the current upper-bound check and return a clear range error when the server-provided `lastAuthenticatedAt` is above the rolled-back local clock plus tolerance. Option (b) in `clock_rollback` recovery, skip the upper-bound check so an older local clock can accept the last valid online authentication timestamp. The original line-96 retention test was changed to a valid in-range timestamp while the characterisation test preserves the older-clock/future-authentication scenario.
+
+**Store serialization scope:** enrolling, locking, replace/revoke, PIN checks, revalidation, and outbox operations are serialized within one `createVaultStore` instance. Separate store instances/tabs remain an unresolved cross-store/cross-tab issue for VAULT-OUTBOX Web Locks.
+
 Retention/expiry, legacy plaintext conversion failure/quota behavior, and sixth-attempt wipe behavior are decided in Section 11 and are no longer open questions.
+
+Outbox storage granularity remains a NEEDS DECISION: current implementation stores the ordered mutation outbox as one encrypted record, while a future per-record outbox could reduce lost-write exposure and conflict. VAULT-HARDEN-1 keeps whole-outbox serialization and does not imply a per-record format change.
 
 ## 14. Vault data model
 
@@ -279,7 +287,7 @@ The migration does not alter `OFFLINE_SESSION_KEY`. Resolving that plaintext ses
 - Random 256-bit DEK: `crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt","decrypt"])`
 - Per-device salt: at least 16 random bytes
 - KDF: PBKDF2-HMAC-SHA-256
-- Initial work-factor candidate: 600,000 iterations
+- Fixed work factor: exactly 600,000 iterations (no dynamic calibration)
 - AES-GCM wrap: random 96-bit IV, default 128-bit authentication tag
 - Record encryption: fresh random 96-bit IV per record
 - AAD: format version, vault/device ID, user ID, record type, and opaque record key
@@ -292,7 +300,7 @@ PBKDF2 is implementable with WebCrypto without a Wasm dependency. PBKDF2 is stil
 
 Before approval, benchmark at least 8-second cold unlock and 4-second warm decrypt targets on a representative entry phone. Phone benchmark pending; do not infer phone performance from desktop measurements. If these targets cannot be met:
 
-1. Keep a conservative minimum PBKDF2 cost and reduce unrelated encrypted snapshot work, instead of silently reducing cost.
+1. Keep exactly 600,000 iterations; do not calibrate or silently reduce it for the current device. Reduce unrelated encrypted snapshot work or reject unsupported hardware instead.
 2. Record a compatibility floor and reject unsupported old browsers.
 3. Consider a dependency/Wasm Argon2 prototype in a separate NEEDS DECISION.
 
@@ -321,7 +329,7 @@ Never silently downgrade KDF parameters. The vault version record must include a
 | `retention_expired` | Local last-reauth/clock check exceeds policy | Lock vault; preserve cache/outbox; block access and replay | Successful online password login plus server device/policy revalidation starts a new age window; failure remains locked |
 | `server_revoke_pending` | Connectivity returns for revoked/disabled device | Password reauthentication check, stop replay | Revoked/disabled -> wipe; valid -> rebind or re-enroll |
 
-The state record and attempt counter are outside the ciphertext. They are not security boundaries by themselves because copied IndexedDB can be reset. The server remains authoritative for revoke/policy/account state.
+The state record and attempt counter are outside the ciphertext. They are not security boundaries by themselves because copied IndexedDB can be reset.
 
 ### State transitions
 

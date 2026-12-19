@@ -63,6 +63,42 @@ function migrationOptions(legacyAdapter, vaultAdapter, overrides = {}) {
 async function run() {
   {
     const legacy = createMemoryLegacyAdapter(legacyRecords(USER_A));
+    await assert.rejects(
+      legacy.deleteUserRecords(USER_A, { userId: 'other-user', mutations: [], chatCache: [] }),
+      /snapshot/i,
+      'Legacy cleanup silently accepted a mismatched snapshot.',
+    );
+  }
+
+  {
+    const legacy = createMemoryLegacyAdapter(legacyRecords(USER_A));
+    const vault = createMemoryAdapter();
+    await migrateLegacyData(migrationOptions(legacy, vault));
+    legacy.putRecord('mutation-after-enrollment', {
+      kind: 'mutation',
+      userId: USER_A,
+      value: {
+        idempotencyKey: 'idempotency-after-enrollment',
+        userId: 1,
+        sequence: 4,
+        createdAt: '2026-01-01T00:00:04.000Z',
+        body: 'second-migration-characterization',
+      },
+    });
+    await assert.rejects(
+      migrateLegacyData(migrationOptions(legacy, vault)),
+      /Vault migration verification failed/,
+      'Characterization: current vault is verified against only the original snapshot and does not append post-snapshot legacy data.',
+    );
+    const store = createVaultStore({ adapter: vault, cryptoApi });
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    const outbox = JSON.parse(new TextDecoder().decode(await store.getOutbox()));
+    console.log('  VAULT-3 second migration outbox contains new record:', outbox.some((item) =>
+      item.idempotencyKey === 'idempotency-after-enrollment'));
+  }
+
+  {
+    const legacy = createMemoryLegacyAdapter(legacyRecords(USER_A));
     const vault = createMemoryAdapter();
     const result = await migrateLegacyData(migrationOptions(legacy, vault));
     assert.deepEqual(result, { status: 'completed', migratedMessages: 3, migratedCacheRecords: 1 });
@@ -74,6 +110,42 @@ async function run() {
     assert.deepEqual(outbox.map((item) => item.sequence), [1, 2, 3]);
     const rerun = await migrateLegacyData(migrationOptions(legacy, vault));
     assert.deepEqual(rerun, { status: 'completed', migratedMessages: 0, migratedCacheRecords: 0 });
+  }
+
+  {
+    const legacy = createMemoryLegacyAdapter(legacyRecords(USER_A));
+    const baseVault = createMemoryAdapter();
+    let addedDuringMigration = false;
+    const vault = {
+      ...baseVault,
+      async atomicWrite(entries, deletes) {
+        if (!addedDuringMigration) {
+          addedDuringMigration = true;
+          legacy.putRecord('mutation-new', {
+            kind: 'mutation',
+            userId: USER_A,
+            value: {
+              idempotencyKey: 'idempotency-new',
+              userId: 1,
+              sequence: 4,
+              createdAt: '2026-01-01T00:00:04.000Z',
+              body: 'new-message-during-migration',
+            },
+          });
+        }
+        return baseVault.atomicWrite(entries, deletes);
+      },
+    };
+    await migrateLegacyData(migrationOptions(legacy, vault));
+    const remaining = legacy.snapshotAll();
+    assert.equal(Object.values(remaining).some((record) =>
+      record.kind === 'mutation' && record.value?.idempotencyKey === 'idempotency-new'), true,
+    'Migration deleted a mutation created after snapshot.');
+    const store = createVaultStore({ adapter: vault, cryptoApi });
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    const outbox = JSON.parse(new TextDecoder().decode(await store.getOutbox()));
+    assert.equal(outbox.some((item) => item.idempotencyKey === 'idempotency-new'), false,
+      'New post-snapshot mutation must remain in the legacy outbox, not migrate without a second pass.');
   }
 
   {
@@ -140,8 +212,8 @@ async function run() {
     const vault = createMemoryAdapter();
     const crashingLegacy = {
       ...legacy,
-      async deleteUserRecords(userId) {
-        await legacy.deleteUserRecords(userId);
+      async deleteUserRecords(userId, snapshot) {
+        await legacy.deleteUserRecords(userId, snapshot);
         throw new Error('Simulated tab close after cleanup');
       },
     };

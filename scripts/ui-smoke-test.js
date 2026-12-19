@@ -931,7 +931,7 @@ async function main() {
       }, cacheTarget);
       await offlinePage.evaluate(async () => { await navigator.serviceWorker.ready; });
       await offlinePage.waitForFunction(async () => {
-        const cache = await caches.open('ecms-shell-v41');
+        const cache = await caches.open('ecms-shell-v42');
         const paths = (await cache.keys()).map((request) => new URL(request.url).pathname);
         return ['/index.html', '/app.js', '/offline-store.js', '/vault-crypto.js', '/vault-store.js', '/session-snapshot.js']
           .every((path) => paths.includes(path));
