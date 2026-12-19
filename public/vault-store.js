@@ -442,8 +442,6 @@ function createVaultStore(options = {}) {
         { key: activeKey(userId, deviceId), value: { formatVersion: STORE_FORMAT_VERSION, generation, attemptSalt } },
       ]);
       activeCommitted = true;
-    } catch (error) {
-      throw error;
     } finally {
       if (!activeCommitted) {
         const staged = await adapter.list(prefix);
@@ -712,6 +710,12 @@ function createVaultStore(options = {}) {
     assertString(userId, 'User ID');
     assertString(deviceId, 'Device ID');
     const authenticatedAt = normalizeNow(lastAuthenticatedAt);
+    const preCheckNow = normalizeNow(now());
+    if (authenticatedAt > preCheckNow + CLOCK_ROLLBACK_TOLERANCE_MS) {
+      const error = new Error('Device clock is more than 5 minutes behind. Correct the device clock and try again.');
+      error.code = 'DEVICE_CLOCK_BEHIND';
+      throw error;
+    }
     let session;
     if (current && current.context) {
       session = await requireUnlocked();
@@ -746,7 +750,6 @@ function createVaultStore(options = {}) {
         throw new Error('Vault integrity failure');
       }
       session = { userId, deviceId, active: loaded.active, context, state };
-      current = { ...session, journal: loaded.journal };
     }
     const nowValue = normalizeNow(now());
     if (authenticatedAt > nowValue + CLOCK_ROLLBACK_TOLERANCE_MS
@@ -767,6 +770,7 @@ function createVaultStore(options = {}) {
       expiresAt: authenticatedAt + session.state.retentionDays * 24 * 60 * 60 * 1000,
     };
     await persistState(session.userId, session.deviceId, session.active, session.context, state);
+    current = { ...session, state, context: session.context, journal: session.journal };
     const journal = await persistJournal(session.userId, session.deviceId, session.active, {
       schemaVersion: STORE_FORMAT_VERSION,
       phase: 'vault_unlocked',
@@ -811,40 +815,48 @@ function createVaultStore(options = {}) {
   }
 
   async function putSnapshot(snapshot) {
-    const session = await requireUnlocked();
-    const bytes = storeTextEncoder.encode(JSON.stringify(snapshot));
-    const encrypted = await session.context.encryptRecord('chat_cache', 'session-snapshot', bytes);
-    await adapter.atomicWrite([
-      { key: `${generationPrefix(session.userId, session.deviceId, session.active.generation)}snapshot`, value: encrypted },
-    ]);
+    const bindings = currentBindings();
+    return serialize(bindings.userId, bindings.deviceId, async () => {
+      const session = await requireUnlocked();
+      const bytes = storeTextEncoder.encode(JSON.stringify(snapshot));
+      const encrypted = await session.context.encryptRecord('chat_cache', 'session-snapshot', bytes);
+      await adapter.atomicWrite([
+        { key: `${generationPrefix(session.userId, session.deviceId, session.active.generation)}snapshot`, value: encrypted },
+      ]);
+    });
   }
 
   async function getSnapshot() {
-    const session = await requireUnlocked();
-    const loaded = await load(session.userId, session.deviceId);
-    const key = `${generationPrefix(session.userId, session.deviceId, session.active.generation)}snapshot`;
-    if (!loaded || !loaded.state) return null;
-    const record = await adapter.get(key);
-    if (!record) return null;
-    let bytes;
-    try {
-      bytes = await session.context.decryptRecord(record);
-    } catch {
-      throw new Error('Vault snapshot integrity failure');
-    }
-    try {
-      return JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
-      throw new Error('Vault snapshot integrity failure');
-    }
+    const bindings = currentBindings();
+    return serialize(bindings.userId, bindings.deviceId, async () => {
+      const session = await requireUnlocked();
+      const loaded = await load(session.userId, session.deviceId);
+      const key = `${generationPrefix(session.userId, session.deviceId, session.active.generation)}snapshot`;
+      if (!loaded || !loaded.state) return null;
+      const record = await adapter.get(key);
+      if (!record) return null;
+      let bytes;
+      try {
+        bytes = await session.context.decryptRecord(record);
+      } catch {
+        throw new Error('Vault snapshot integrity failure');
+      }
+      try {
+        return JSON.parse(new TextDecoder().decode(bytes));
+      } catch {
+        throw new Error('Vault snapshot integrity failure');
+      }
+    });
   }
 
   async function deleteSnapshot({ userId, deviceId }) {
     assertString(userId, 'User ID');
     assertString(deviceId, 'Device ID');
-    const active = await adapter.get(activeKey(userId, deviceId));
-    if (!active) return;
-    await adapter.delete(`${generationPrefix(userId, deviceId, active.generation)}snapshot`);
+    return serialize(userId, deviceId, async () => {
+      const active = await adapter.get(activeKey(userId, deviceId));
+      if (!active) return;
+      await adapter.delete(`${generationPrefix(userId, deviceId, active.generation)}snapshot`);
+    });
   }
 
   async function verifySnapshotImpl({ pin, userId, deviceId, verification }) {

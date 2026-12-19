@@ -106,6 +106,26 @@ async function run() {
     await enroll(store);
     await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
     await store.lock();
+    clock.value += 7 * 24 * 60 * 60 * 1000;
+    assert.equal((await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A })).status, 'retention_expired');
+    let sixth;
+    for (let attempt = 1; attempt <= 6; attempt += 1) {
+      sixth = await store.revalidate({
+        pin: WRONG_PIN,
+        userId: USER_A,
+        deviceId: DEVICE_A,
+        lastAuthenticatedAt: clock.value,
+      });
+    }
+    assert.equal(sixth.status, 'wiped');
+    assert.deepEqual(await store.getStatus({ userId: USER_A, deviceId: DEVICE_A }), { status: 'vault_disabled' });
+  }
+
+  {
+    const { store, clock } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    await store.lock();
     clock.value = 1_800_000_000_000 - CLOCK_ROLLBACK_TOLERANCE_MS - 1;
     assert.equal((await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A })).status, 'clock_rollback');
     clock.value = 1_800_000_000_000;
@@ -270,6 +290,30 @@ async function run() {
     const { store, adapter } = makeStore();
     await enroll(store);
     await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    const operations = await Promise.allSettled([
+      store.replace({ userId: USER_A, deviceId: DEVICE_A }),
+      store.putOutbox(new TextEncoder().encode('parallel-with-replace')),
+    ]);
+    assert.equal(operations.filter((result) => result.status === 'fulfilled').length >= 1, true,
+      'Replace and putOutbox serialization must not deadlock.');
+    assert.equal((await adapter.list(`vault:${USER_A}:${DEVICE_A}:`)).length, 0,
+      'Replace must leave no encrypted generations for the target binding.');
+  }
+
+  {
+    const { store } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
+    await store.putSnapshot({ user: { id: 1, full_name: 'Test', role: 'staff', department_id: 1 }, depts: [], deptId: 1, savedAt: '2026-01-01T00:00:00.000Z' });
+    assert.equal(typeof (await store.getSnapshot()).user.full_name, 'string');
+    await store.deleteSnapshot({ userId: USER_A, deviceId: DEVICE_A });
+    assert.equal(await store.getSnapshot(), null);
+  }
+
+  {
+    const { store, adapter } = makeStore();
+    await enroll(store);
+    await store.unlock({ pin: PIN, userId: USER_A, deviceId: DEVICE_A });
     const diskOnly = createVaultStore({
       adapter,
       cryptoApi,
@@ -322,6 +366,26 @@ async function run() {
       return true;
     },
       'Characterization: clock-rollback recovery with an older wall clock and the original authenticated timestamp is blocked.');
+    assert.equal((await store.getStatus({ userId: USER_A, deviceId: DEVICE_A })).status, 'clock_rollback');
+    await assert.rejects(store.getOutbox(), /Vault is locked/,
+      'A rejected rollback recovery must not set an in-memory unlocked context.');
+    const counter = await adapter.get(`vault:${USER_A}:${DEVICE_A}:${(await adapter.get(`vault-active:${USER_A}:${DEVICE_A}`)).generation}:journal`);
+    assert.equal(counter.failedAttempts, 0,
+      'A successful PIN range rejection must not change the failure counter.');
+
+    await assert.rejects(store.revalidate({
+      pin: WRONG_PIN,
+      userId: USER_A,
+      deviceId: DEVICE_A,
+      lastAuthenticatedAt: 1_800_000_000_000,
+    }), (error) => {
+      assert.equal(error.code, 'DEVICE_CLOCK_BEHIND');
+      assert.equal(error.message, 'Device clock is more than 5 minutes behind. Correct the device clock and try again.');
+      return true;
+    },
+      'The range check must run before PIN verification, so a wrong PIN cannot increment the counter.');
+    const counterAfterWrongRange = await adapter.get(`vault:${USER_A}:${DEVICE_A}:${(await adapter.get(`vault-active:${USER_A}:${DEVICE_A}`)).generation}:journal`);
+    assert.equal(counterAfterWrongRange.failedAttempts, 0);
   }
 
   {
